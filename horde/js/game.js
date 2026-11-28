@@ -525,5 +525,25 @@ export function reduce(s0, a) {
   return s;
 }
 
+/** The deck a seat brought, rebuilt from the cards it owns (wherever they are now, whoever controls
+ * them; not tokens), as SEAT_DECK entries in the order they were loaded. */
+export function seatEntries(s, seat) {
+  return Object.values(s.cards)
+    .filter(c => !c.token && (c.orig !== undefined ? c.orig : c.owner) === seat)
+    .sort((a, b) => a.id - b.id)
+    .map(c => ({ ref: c.ref, name: c.name, type: 'card', creature: !!c.creature, spell: !!c.spell, section: c.commander ? 'commander' : 'main' }));
+}
+
+/** A rematch: the seats of `old` sit down at the fresh game `s` (from initState), each with the deck it
+ * had, reshuffled (`orders[seat]`: a shuffled list of main-deck indexes, as in SEAT_DECK) and a new hand. */
+export function reseat(s, old, orders = {}) {
+  for (const seat of Object.values(old.seats || {})) {
+    if (!seat.deckName) { s = reduce(s, { t: 'SEAT', seat: seat.id, name: seat.name }); continue; }
+    s = reduce(s, { t: 'SEAT_DECK', seat: seat.id, name: seat.name, deckName: seat.deckName, entries: seatEntries(old, seat.id),
+      order: orders[seat.id], hand: 7, freeMull: !!seat.freeMull });
+  }
+  return s;
+}
+
 /** A Survivor creature that came under its owner's control this turn (no haste check here). */
 export function survivorSick(s, c) { return !!c.creature && (c.enteredS ?? 0) >= (s.sTurn || 1); }

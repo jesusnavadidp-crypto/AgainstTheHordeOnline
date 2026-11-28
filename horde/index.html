@@ -25,6 +25,7 @@
     <button class="tb" id="btn-view" title="Card and zoom size">View</button>
     <button class="tb" id="btn-keys" title="Keyboard shortcuts (?)">Keys</button>
     <button class="tb" id="btn-undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button class="tb" id="btn-rematch-top" title="Same Horde and options, everything reshuffled">Rematch</button>
     <button class="tb" id="btn-menu">New game</button>
   </div>
   <!-- Damaging the Horde: at the top, next to the Horde -->
@@ -222,7 +223,7 @@ or
 
 <div class="modal" id="result">
   <div class="modal-card result-card"><h2 id="result-title"></h2><p id="result-text"></p>
-    <div class="result-actions"><button class="ghost-btn" id="btn-keep">Keep playing</button><button class="primary" id="btn-again">New game</button></div>
+    <div class="result-actions"><button class="ghost-btn" id="btn-keep">Keep playing</button><button class="ghost-btn" id="btn-again">New game</button><button class="primary" id="btn-rematch">Rematch</button></div>
   </div>
 </div>
 
@@ -247,7 +248,10 @@ or
     <button class="s-nav prev" data-nav="-1" aria-label="Previous Horde">‹</button>
     <button class="s-nav next" data-nav="1" aria-label="Next Horde">›</button>
     <div class="s-name">
-      <div class="s-thumbs" id="deck-grid"></div>
+      <div class="s-thumbs-row">
+        <div class="s-thumbs" id="deck-grid"></div>
+        <button class="s-dice" id="btn-random" title="Random Horde" aria-label="Pick a random Horde"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="15.5" cy="8.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="8.5" cy="15.5" r="1.5"/><circle cx="15.5" cy="15.5" r="1.5"/></svg></button>
+      </div>
       <h1 id="hero-name"></h1>
       <p class="s-credit" id="hero-credit"></p>
     </div>

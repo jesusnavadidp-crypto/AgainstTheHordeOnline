@@ -855,3 +855,15 @@ body.dock-compact .dock-board .lane-row { display: none !important; }
   top: calc(var(--cw) * 1.397 * (1 - var(--hz, 1)) - 18px);
   transition: left .28s var(--ease), top .28s var(--ease); }
 .dock-board .lane-row > .lane-stolen { margin-left: auto; }
+
+/* the mini pictures plus a dice that jumps to a random Horde */
+.s-thumbs-row { display: flex; align-items: flex-start; gap: 8px; max-width: min(1100px, calc(100vw - 32px)); }
+.s-thumbs-row .s-thumbs { min-width: 0; }
+.s-dice { flex: 0 0 auto; width: 56px; height: 56px; padding: 0; display: grid; place-items: center; border-radius: 14px; color: var(--gold2);
+  border: 1px solid rgba(255,255,255,.18); background: rgba(7,9,13,.35); backdrop-filter: blur(6px); cursor: pointer; transition: .2s var(--ease); }
+.s-dice svg { width: 26px; height: 26px; }
+.s-dice svg rect { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.s-dice svg circle { fill: currentColor; }
+.s-dice:hover { background: var(--gold); border-color: var(--gold); color: #1b1407; transform: translateY(-2px); }
+.s-dice.roll svg { animation: dice-roll .45s var(--ease); }
+@keyframes dice-roll { from { transform: rotate(-200deg) scale(.7); } to { transform: none; } }

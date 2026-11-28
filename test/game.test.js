@@ -1,7 +1,7 @@
 // The game reducer (horde/js/game.js): one or more tests per action.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reduce, status, canAttack, survivorSick, seatOf } from '../horde/js/game.js';
+import { reduce, status, canAttack, survivorSick, seatOf, seatEntries, reseat } from '../horde/js/game.js';
 import { card, token, game, run, skipSetup, castTop, idOf, idsOf, zoneOf } from './helpers.js';
 
 const zombie = token('Zombie');
@@ -376,4 +376,55 @@ test('the log keeps the last 400 entries', () => {
   for (let i = 0; i < 450; i++) s = run(s, { t: 'NOTE', msg: `note ${i}` });
   assert.equal(s.log.length, 400);
   assert.equal(s.log.at(-1).msg, 'note 449');
+});
+
+/* ----- rematch: the same seats and decks at a fresh game ----- */
+
+test('seatEntries rebuilds the deck a seat brought, wherever its cards are now (not tokens)', () => {
+  const entries = [
+    { ref: 'cmd', name: 'Cmd', type: 'card', creature: true, section: 'commander' },
+    ...Array.from({ length: 10 }, (_, i) => ({ ref: 'c' + i, name: 'C' + i, type: 'card', creature: i < 3, spell: i === 9, section: 'main' })),
+  ];
+  let s = run(game([titan]), { t: 'SEAT_DECK', seat: 's1', name: 'Ann', entries, deckName: 'Elves', hand: 7 },
+    { t: 'SEAT_DECK', seat: 's2', name: 'Bob', entries: [card('Other')], deckName: 'B', hand: 1 });
+  s = castTop(s, 1);
+  const hand = s.seats.s1.zones.hand;
+  s = run(s, { t: 'MOVE', ids: [hand[0]], to: 'battlefield' }, { t: 'MOVE', ids: [hand[1]], to: 'graveyard' },
+    { t: 'MOVE', ids: [hand[2]], to: 'battlefield' },
+    { t: 'TAKE', ids: [hand[2]], seat: null, to: 'battlefield' },                        // the Horde steals one
+    { t: 'TAKE', ids: [idOf(s, 'Grave Titan')], seat: 's1', to: 'battlefield' },         // Ann steals the Titan
+    { t: 'CREATE', owner: 's1', ref: 'elf', name: 'Elf', n: 2, creature: true });
+  const got = seatEntries(s, 's1');
+  assert.deepEqual(got.map(e => e.name).sort(), entries.map(e => e.name).sort());
+  assert.deepEqual(got.find(e => e.name === 'Cmd').section, 'commander');
+  assert.equal(got.find(e => e.name === 'C9').spell, true);
+  assert.equal(got.find(e => e.name === 'C0').creature, true);
+  assert.equal(seatEntries(s, 's2').length, 1);
+});
+
+test('reseat: every seat gets its deck back, reshuffled, commanders in the command zone, a fresh 7', () => {
+  const entries = [{ ref: 'cmd', name: 'Cmd', type: 'card', creature: true, section: 'commander' },
+    ...Array.from({ length: 10 }, (_, i) => ({ ref: 'c' + i, name: 'C' + i, type: 'card', section: 'main' }))];
+  let old = run(game([titan, zombie], { life: 40 }), { t: 'SEAT', seat: 's2', name: 'Bob' },
+    { t: 'SEAT_DECK', seat: 's1', name: 'Ann', entries, deckName: 'Elves', hand: 7, freeMull: true },
+    { t: 'SEAT_KEEP', seat: 's1', ids: [] }, { t: 'LIFE', d: -12 });
+  old = run(old, { t: 'MOVE', ids: old.seats.s1.zones.hand.slice(0, 3), to: 'graveyard' },
+    { t: 'MOVE', ids: old.seats.s1.zones.command, to: 'battlefield' });
+  const order = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
+  const s = reseat(game([titan, zombie], { life: 40 }), old, { s1: order });
+  const ann = s.seats.s1;
+  assert.equal(s.life, 40);
+  assert.equal(ann.name, 'Ann');
+  assert.equal(ann.deckName, 'Elves');
+  assert.equal(ann.kept, false);
+  assert.equal(ann.mull, 0);
+  assert.equal(ann.freeMull, true);
+  assert.deepEqual(ann.zones.command.map(id => s.cards[id].name), ['Cmd']);
+  assert.ok(s.cards[ann.zones.command[0]].commander);
+  assert.deepEqual([...ann.zones.hand, ...ann.zones.library].map(id => s.cards[id].name), order.map(i => 'C' + i));
+  assert.equal(ann.zones.hand.length, 7);
+  assert.equal(ann.zones.graveyard.length + ann.zones.battlefield.length, 0);
+  assert.deepEqual(s.seats.s2.zones.library, []);                    // a seat without a deck keeps its place
+  assert.equal(s.seats.s2.name, 'Bob');
+  assert.equal(s.zones.library.length, 2);
 });
