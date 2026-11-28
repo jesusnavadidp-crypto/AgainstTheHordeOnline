@@ -3,7 +3,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 // Code that runs both in the browser and on the room server: no DOM, no Node APIs.
-const SHARED = ['horde/js/game.js', 'horde/js/rules.js', 'horde/js/actions.js', 'horde/js/stamp.js', 'horde/js/decklist.js'];
+const SHARED = ['horde/js/game.js', 'horde/js/rules.js', 'horde/js/actions.js', 'horde/js/stamp.js', 'horde/js/decklist.js', 'horde/js/strikes.js'];
 
 export default [
   { ignores: ['**/node_modules/', '.claude/'] },              // .claude/ holds local worktrees

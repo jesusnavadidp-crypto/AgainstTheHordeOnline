@@ -54,14 +54,18 @@ export function renderAll(prev) {
     anim.cancel(); el.style.zIndex = ''; return false;
   });
 
-  // life
+  // life. While the Horde's strikes land one by one (fx.js), the counters show the countdown; the
+  // state change that ends it (END_COMBAT) was already shown hit by hit, so it gets no extra float.
+  let counted = store.counting;
+  if (counted && counted.base !== s) { store.counting = null; if (prev !== counted.base) counted = null; }
+  const shown = store.counting || s;
   const ln = $('#life-num');
-  ln.textContent = s.life;
-  ln.classList.toggle('low', s.life <= Math.max(5, s.opts.life * 0.25));
-  if (prev && prev.life !== s.life) floatNum(ln, s.life - prev.life);
+  ln.textContent = shown.life;
+  ln.classList.toggle('low', shown.life <= Math.max(5, s.opts.life * 0.25));
+  if (prev && prev.life !== s.life && counted?.life !== s.life) floatNum(ln, s.life - prev.life);
 
-  $('#poison-num').textContent = s.poison;
-  if (prev && prev.poison !== s.poison) floatNum($('#poison-num'), s.poison - prev.poison, true);
+  $('#poison-num').textContent = shown.poison;
+  if (prev && prev.poison !== s.poison && counted?.poison !== s.poison) floatNum($('#poison-num'), s.poison - prev.poison, true);
 
   $('#hlife-num').textContent = s.hordeLife ?? '';
   if (prev && prev.hordeLife != null && s.hordeLife != null && prev.hordeLife !== s.hordeLife) floatNum($('#hlife-num'), s.hordeLife - prev.hordeLife, true);

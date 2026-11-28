@@ -76,8 +76,17 @@ export function keywords(db, c) {
 // attacker, first/double strike decide who hits first, damage that isn't lethal is ignored.
 // The result is the payload of the END_COMBAT action.
 export function combatHits(s, db) {
+  const { damage, poison, kill, counters } = combat(s, db);
+  return { damage, poison, kill, counters };
+}
+/** What each attacker deals to the Survivors, in battlefield order: [{ id, damage, poison }]
+ * (unblocked attackers, and trample going through a block). Sums to combatHits' totals. */
+export const combatStrikes = (s, db) => combat(s, db).strikes;
+
+function combat(s, db) {
   let damage = 0, poison = 0;
-  const kill = new Set(), counters = [];
+  const kill = new Set(), counters = [], strikes = [];
+  const hit = (id, d, pz) => { damage += d; poison += pz; if (d || pz) strikes.push({ id, damage: d, poison: pz }); };
   const P = c => power(s, db, c);
   const onField = c => zoneOf(s, c.id) === 'battlefield';
   for (const id of s.zones.battlefield) {
@@ -88,8 +97,8 @@ export function combatHits(s, db) {
     if (a.blocked && !b) continue;                       // blocked by something off the table (or already gone)
     if (!b) {
       const dmg = pa * (ka.double ? 2 : 1);
-      if (ka.infect) poison += dmg; else damage += dmg;
-      if (pa > 0) poison += (ka.toxic + ka.poisonous) * (ka.double ? 2 : 1);
+      const extra = pa > 0 ? (ka.toxic + ka.poisonous) * (ka.double ? 2 : 1) : 0;
+      if (ka.infect) hit(id, 0, dmg + extra); else hit(id, dmg, extra);
       continue;
     }
     // Blocked: a first-strike damage step, then the regular one (double strike deals in both).
@@ -115,8 +124,8 @@ export function combatHits(s, db) {
     if (ka.trample) {                                       // excess over what's lethal goes through
       const lethal = ka.deathtouch ? 1 : Math.max(0, P(b).t);
       const excess = pa * (ka.double ? 2 : 1) - lethal;
-      if (excess > 0) { if (ka.infect) poison += excess; else damage += excess; poison += ka.toxic + ka.poisonous; }
+      if (excess > 0) { const extra = ka.toxic + ka.poisonous; if (ka.infect) hit(a.id, 0, excess + extra); else hit(a.id, excess, extra); }
     }
   }
-  return { damage, poison, kill: [...kill], counters };
+  return { damage, poison, kill: [...kill], counters, strikes };
 }

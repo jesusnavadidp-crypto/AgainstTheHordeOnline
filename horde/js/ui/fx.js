@@ -1,6 +1,9 @@
 // Animations and feedback: strikes and impacts, floating numbers, banners and toasts.
 import { $, wait } from './dom.js';
 import { store } from './store.js';
+import { db } from '../scryfall.js';
+import { combatStrikes } from '../rules.js';
+import { fitStrikes, groupStrikes, HIT_AT, strikePlan } from '../strikes.js';
 
 export function toast(text) {
   const t = document.createElement('div');
@@ -9,14 +12,87 @@ export function toast(text) {
   t.animate([{ opacity: 0, transform: 'translate(-50%, 10px)' }, { opacity: 1, transform: 'translate(-50%, 0)', offset: .1 }, { opacity: 1, offset: .85 }, { opacity: 0 }],
     { duration: 2600 }).onfinish = () => t.remove();
 }
-// Unblocked attackers lunge at the Survivors' life total along a curved path.
-// Strike animations hold the card at the impact point (fill: forwards) until the board
-// redraws after damage; renderAll then cancels them so no card keeps that offset.
-export function strikeAnimation() {
-  const els = [...document.querySelectorAll('#attack-lane .card')]
-    .filter(el => el._ids?.some(id => store.state.cards[id]?.attacking && !store.state.cards[id].blocked));
-  return strikeAt(els, $('#life-box'));
+// The Horde's unblocked attackers strike the Survivors one after another (a stack of identical
+// tokens is one hit, ×N): each lunges at the life total and springs back, and at each impact the
+// life (or poison) counter ticks by that hit. Display only: the caller then applies END_COMBAT with
+// the totals, and the countdown ends exactly on them. Runs one volley at a time: a second call for
+// the same state (two players pressed at once) waits for the running one.
+export function strikeAnimation(totals) {
+  const s = store.state;
+  if (store.counting?.base === s) return store.counting.done;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+  const els = [...document.querySelectorAll('#attack-lane .card')];
+  const hits = fitStrikes(groupStrikes(combatStrikes(s, db), els.map(el => el._ids || [])), totals.damage, totals.poison);
+  if (!hits.length) return Promise.resolve();
+  const run = { base: s, life: s.life, poison: s.poison };
+  run.done = volley(run, hits, els);
+  store.counting = run;
+  return run.done;
 }
+async function volley(run, hits, els) {
+  const lifeBox = $('#life-box'), poisonBox = $('#poison-box');
+  const plan = strikePlan(hits.length);
+  if (hits.some(h => h.poison)) poisonBox.classList.add('on');    // show the poison counter before the first poison lands
+  const live = () => store.counting === run;        // renderAll drops the countdown once the state moves on
+  hits.forEach((h, i) => {
+    const { at, dur } = plan[i];
+    const gap = (plan[i + 1]?.at ?? at + 400) - at;
+    const target = h.damage ? lifeBox : poisonBox;
+    const el = els.find(e => e._ids?.includes(h.ids[0]));
+    if (el) lunge(el, target, at, dur);
+    setTimeout(() => {
+      if (!live()) return;
+      const r = target.getBoundingClientRect();
+      impact(r.left + r.width / 2, r.top + r.height / 2, target);
+      const note = h.n > 1 ? `×${h.n}` : '';
+      if (h.damage) { run.life -= h.damage; tick($('#life-num'), run.life, gap, live); floatNum($('#life-num'), -h.damage, false, note, true); }
+      if (h.poison) { run.poison += h.poison; tick($('#poison-num'), run.poison, gap, live); floatNum($('#poison-num'), h.poison, true, h.damage ? '' : note, true); shake(poisonBox); }
+    }, at + dur * HIT_AT);
+  });
+  const end = plan.at(-1);
+  await wait(end.at + end.dur + 80);
+}
+// One attacker's lunge: wind up, fly to the target along an arc, then spring back to its place.
+function lunge(el0, targetEl, delay, dur) {
+  const t = targetEl.getBoundingClientRect(), r = el0.getBoundingClientRect();
+  let el = el0;
+  if (el0.closest('.dock-board')) el = flyCopy(el0, r, delay + dur + 60);
+  const dx = t.left + t.width / 2 - (r.left + r.width / 2), dy = t.top + t.height / 2 - (r.top + r.height / 2);
+  const lift = -Math.min(140, Math.hypot(dx, dy) * 0.35), side = dx >= 0 ? 1 : -1;
+  const at = (k, scale, rot) => `translate(${dx * k}px, ${dy * k + lift * 4 * k * (1 - k)}px) scale(${scale}) rotate(${rot}deg)`;
+  const frames = [{ transform: 'none', offset: 0 },
+    { transform: `translate(${-dx * 0.05}px, ${-dy * 0.05 + 10}px) scale(1.12) rotate(${-side * 5}deg)`, offset: 0.18, easing: 'cubic-bezier(.5,0,.9,.5)' },
+    { transform: at(0.5, 1.02, side * 6), offset: 0.34 },
+    { transform: at(0.92, 0.82, side * 12), offset: HIT_AT - 0.02 },
+    { transform: at(0.86, 0.85, side * 8), offset: HIT_AT + 0.04, easing: 'cubic-bezier(.3,.7,.3,1)' },
+    { transform: 'none', offset: 1 }];
+  el.style.zIndex = 50;
+  el.animate(frames, { duration: dur, delay, fill: 'backwards' }).onfinish = () => { if (el === el0) el.style.zIndex = ''; };
+}
+function flyCopy(el0, r, life) {
+  const el = el0.cloneNode(true);
+  el.classList.add('strike-copy');
+  Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', margin: 0, zIndex: 55, pointerEvents: 'none' });
+  document.body.appendChild(el);
+  el0.style.opacity = '.25';
+  setTimeout(() => { el.remove(); el0.style.opacity = ''; }, life);
+  return el;
+}
+// Count a number down (or up) to `to` over most of the time before the next hit, with a pop.
+// A newer hit takes over from wherever the count is, so overlapping hits never fight over it.
+function tick(numEl, to, gap, live) {
+  const from = parseInt(numEl.textContent) || 0, ms = Math.max(120, Math.min(360, gap * 0.8)), t0 = performance.now();
+  const me = numEl._tick = {};
+  numEl.animate([{ transform: 'scale(1.35)', color: 'var(--blood2)' }, { transform: 'scale(1)' }], { duration: Math.max(260, ms), easing: 'ease-out' });
+  const frame = now => {
+    if (!live() || numEl._tick !== me) return;
+    const k = Math.min(1, (now - t0) / ms);
+    numEl.textContent = k < 1 ? Math.round(from + (to - from) * k) : to;
+    if (k < 1) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+function shake(box) { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); }
 // The Survivors' attackers (on the board being shown) lunge at the Horde's library.
 export function survivorStrike(ids) {
   const lib = store.state?.hordeLife > 0 ? $('#hlife-box') : $('#pile-library .pile-top');
@@ -34,14 +110,7 @@ async function strikeAt(els, targetEl) {
     let el = el0;
     const r = el0.getBoundingClientRect();
     // Cards inside a scrolling board would be clipped on the way: fly a copy instead.
-    if (el0.closest('.dock-board')) {
-      el = el0.cloneNode(true);
-      el.classList.add('strike-copy');
-      Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', margin: 0, zIndex: 55, pointerEvents: 'none' });
-      document.body.appendChild(el);
-      el0.style.opacity = '.25';
-      setTimeout(() => { el.remove(); el0.style.opacity = ''; }, i * GAP + DUR + 120);
-    }
+    if (el0.closest('.dock-board')) el = flyCopy(el0, r, i * GAP + DUR + 120);
     const dx = tx - (r.left + r.width / 2), dy = ty - (r.top + r.height / 2);
     const lift = -Math.min(180, Math.hypot(dx, dy) * 0.45);           // arc height
     const side = dx >= 0 ? 1 : -1;
@@ -70,12 +139,14 @@ function impact(x, y, hitEl = $('#life-box')) {
   box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
 }
 
-export function floatNum(anchor, d, good) {
+// strike: a hit of the Horde's volley, drawn bigger (and nudged sideways, since hits can overlap).
+export function floatNum(anchor, d, good, note = '', strike = false) {
   const r = anchor.getBoundingClientRect();
   const el = document.createElement('div');
-  el.className = 'float-num' + (d > 0 || good ? ' good' : '');
+  el.className = 'float-num' + (d > 0 || good ? ' good' : '') + (strike ? ' strike' : '');
   el.textContent = (d > 0 ? '+' : '') + d;
-  el.style.left = r.left + r.width / 2 - 20 + 'px';
+  if (note) { const n = document.createElement('small'); n.textContent = note; el.appendChild(n); }
+  el.style.left = r.left + r.width / 2 - 20 + (strike ? (Math.random() - .5) * 50 : 0) + 'px';
   el.style.top = r.top - 10 + 'px';
   document.body.appendChild(el);
   el.animate([{ transform: 'translateY(0) scale(.6)', opacity: 0 }, { transform: 'translateY(-20px) scale(1.2)', opacity: 1, offset: .25 }, { transform: 'translateY(-60px)', opacity: 0 }],

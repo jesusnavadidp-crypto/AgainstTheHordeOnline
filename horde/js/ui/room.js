@@ -56,7 +56,7 @@ async function handleNet(m) {
       store.lastActAt = Date.now();
       store.online.seq = m.seq; store.online.canUndo = m.canUndo;
       const mine = pending.has(m.nonce);
-      if (!mine && m.a.t === 'END_COMBAT' && store.state.phase === 'combat') await strikeAnimation();
+      if (!mine && m.a.t === 'END_COMBAT' && store.state.phase === 'combat') await strikeAnimation(m.a);
       if (!mine && m.a.t === 'SURVIVOR_ATTACK') { banner('THE SURVIVORS STRIKE'); await survivorStrike(m.a.ids || []); }
       if (m.a.t === 'CREATE' && !db[m.a.ref]) await ensure([m.a.ref]).catch(() => {});
       if (m.a.t === 'SEAT_DECK') await ensure([...new Set(m.a.entries.map(e => e.ref))]).catch(() => {});
