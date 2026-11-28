@@ -428,3 +428,15 @@ test('reseat: every seat gets its deck back, reshuffled, commanders in the comma
   assert.equal(s.seats.s2.name, 'Bob');
   assert.equal(s.zones.library.length, 2);
 });
+
+test('life, poison and Horde life changes by hand log one line per run of changes', () => {
+  let s = run(game([card('A')], { hordeLife: true }), { t: 'LIFE', d: -1 }, { t: 'LIFE', d: -1 }, { t: 'LIFE', d: -12 });
+  assert.equal(s.life, 6);
+  assert.equal(s.log.at(-1).msg, "Survivors' life 20 → 6.");
+  assert.equal(s.log.filter(l => l.total === 'life').length, 1);
+  s = run(s, { t: 'POISON', d: 3 }, { t: 'HORDE_LIFE', d: -5 }, { t: 'LIFE', d: 2 });
+  assert.deepEqual(s.log.slice(-3).map(l => l.msg), ['Poison 0 → 3.', 'Horde life 20 → 15.', "Survivors' life 6 → 8."]);
+  // Back to where the run started: no line at all.
+  s = run(s, { t: 'LIFE', d: -2 });
+  assert.equal(s.log.at(-1).msg, 'Horde life 20 → 15.');
+});

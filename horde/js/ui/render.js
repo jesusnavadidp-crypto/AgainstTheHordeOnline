@@ -10,6 +10,7 @@ import { dispatch } from './dispatch.js';
 import { floatNum } from './fx.js';
 import { renderLog, renderTokens, renderViewer } from './panels.js';
 import { fitBoards, layoutTable } from './layout.js';
+import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers } from './dock.js';
 
 /* =================== rendering =================== */
@@ -136,4 +137,12 @@ function hudClick(e) {
 document.querySelector('.hud').addEventListener('click', hudClick);
 $('#survivor-life').addEventListener('click', hudClick);
 $('#top-dmg').addEventListener('click', hudClick);
+// Click a number to type it. Changes go out as a difference (like the +/− buttons), so they animate and log the same way.
+const typed = (get, t, min, max) => ({ min, max,
+  get: () => store.state ? get(store.state) : null,
+  set: v => { const d = v - get(store.state); if (d) dispatch({ t, d }); } });
+numberField($('#life-num'), typed(s => s.life, 'LIFE', -999, 9999));
+numberField($('#hlife-num'), typed(s => s.hordeLife, 'HORDE_LIFE', 0, 999));
+numberField($('#poison-num'), typed(s => s.poison, 'POISON', 0, 99));
+numberField($('#anthem-num'), typed(s => s.anthem, 'ANTHEM', -99, 99));
 $('#life-box').addEventListener('wheel', e => { e.preventDefault(); if (store.state) dispatch({ t: 'LIFE', d: e.deltaY < 0 ? 1 : -1 }); }, { passive: false });

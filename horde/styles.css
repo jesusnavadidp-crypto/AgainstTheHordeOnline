@@ -660,11 +660,17 @@ body.dragging #seat-hand .card .tilt { transform: none; }
 .dock-board .lane.drop-hot { outline: 2px solid var(--gold); outline-offset: -2px; background: rgba(217,180,91,.06); }
 /* transform button on double-faced cards */
 .card.dfc .face.front::after { content: none; }
-.flipb { position: absolute; top: -8px; left: -8px; z-index: 4; display: none; width: 24px; height: 24px; padding: 0; border-radius: 50%;
-  font-size: 14px; line-height: 1; color: var(--gold2); border-color: rgba(217,180,91,.6); background: #12161f; box-shadow: 0 2px 6px rgba(0,0,0,.6); }
-.card.dfc .flipb { display: grid; place-items: center; }
-.flipb:hover { background: var(--gold); color: #1b1407; }
-#seat-hand .card.dfc:hover .flipb { display: none; }
+.flipb { --fb: clamp(28px, calc(var(--cw) * .38), 42px);
+  position: absolute; top: calc(var(--fb) * -.35); left: calc(var(--fb) * -.35); z-index: 6; display: none; place-items: center; width: var(--fb); height: var(--fb); padding: 0;
+  border-radius: 50%; font-size: calc(var(--fb) * .55); font-weight: 700; line-height: 1; color: var(--gold2); border: 2px solid var(--gold);
+  background: radial-gradient(circle at 50% 35%, var(--bg2), var(--bg0)); box-shadow: 0 4px 14px rgba(0,0,0,.7), 0 0 14px rgba(217,180,91,.35);
+  opacity: 0; transform: scale(.6) rotate(-90deg); pointer-events: none;
+  transition: opacity .18s, transform .25s var(--ease), background .15s, color .15s, left .28s var(--ease), top .28s var(--ease); }
+/* only on the card under the mouse: a big round button, easy to hit */
+.card.dfc .flipb { display: grid; }
+.card.dfc:hover .flipb { opacity: 1; transform: none; pointer-events: auto; }
+.card.dfc .flipb:hover { background: var(--gold); color: var(--bg0); transform: scale(1.1); box-shadow: 0 4px 14px rgba(0,0,0,.7), 0 0 22px rgba(243,217,143,.6); }
+body.dragging .card .flipb { display: none; }
 .drag-ghost .flipb { display: none !important; }
 /* the Horde's attackers centred */
 .attack-zone #attack-lane { justify-content: center; }
@@ -850,10 +856,9 @@ body.dragging .dock-board .lane-row { display: flex; }
 body.dragging .dock-board .lane-row > .lane { display: block; }
 body.dock-compact .dock-board .lane-row { display: none !important; }
 /* the flip button follows a hand card when it grows on hover: top-left corner of the big card */
-#seat-hand .card.dfc:hover .flipb { display: grid; z-index: 30; width: 34px; height: 34px; font-size: 19px;
-  left: calc(var(--cw) * (1 - var(--hz, 1)) / 2 - 10px);
-  top: calc(var(--cw) * 1.397 * (1 - var(--hz, 1)) - 18px);
-  transition: left .28s var(--ease), top .28s var(--ease); }
+#seat-hand .card.dfc:hover .flipb { z-index: 30; width: 46px; height: 46px; font-size: 25px;
+  left: calc(var(--cw) * (1 - var(--hz, 1)) / 2 - 16px);
+  top: calc(var(--cw) * 1.397 * (1 - var(--hz, 1)) - 24px); }
 .dock-board .lane-row > .lane-stolen { margin-left: auto; }
 
 /* the mini pictures plus a dice that jumps to a random Horde */
@@ -867,3 +872,13 @@ body.dock-compact .dock-board .lane-row { display: none !important; }
 .s-dice:hover { background: var(--gold); border-color: var(--gold); color: #1b1407; transform: translateY(-2px); }
 .s-dice.roll svg { animation: dice-roll .45s var(--ease); }
 @keyframes dice-roll { from { transform: rotate(-200deg) scale(.7); } to { transform: none; } }
+/* numbers you can click to type a value (life, Horde life, poison, bonus, "apply to") */
+.num-edit { cursor: text; border-radius: 8px; transition: background .15s, box-shadow .15s; }
+.num-edit:hover { background: rgba(255,255,255,.07); box-shadow: 0 0 0 1px rgba(217,180,91,.45); }
+.num-input { position: fixed; z-index: 120; transform: translateY(-50%); padding: 2px 6px; text-align: center; font-variant-numeric: tabular-nums;
+  color: var(--gold2); background: var(--bg1); border: 2px solid var(--gold); border-radius: 10px; outline: none;
+  box-shadow: 0 10px 30px rgba(0,0,0,.65), 0 0 0 4px rgba(217,180,91,.18); -webkit-user-select: text; user-select: text; animation: fade .15s; }
+/* start page: a custom value at the end of an option row */
+.seg .seg-custom { min-width: 64px; border-style: dashed; color: var(--ink3); }
+.seg .seg-custom.on { border-style: solid; }
+.seg .seg-custom:not(.on):hover { color: var(--ink); border-color: var(--gold); }

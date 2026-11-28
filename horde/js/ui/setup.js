@@ -8,6 +8,7 @@ import { SAVE, store } from './store.js';
 import { launch } from './room.js';
 import { renderAll } from './render.js';
 import { banner, toast } from './fx.js';
+import { editNumber } from './numedit.js';
 
 /* =================== setup screen =================== */
 const OPTS = [
@@ -24,6 +25,14 @@ const TOGGLES = [
 ];
 const opts = { players: 1, life: 20, size: 0.5, draws: 1, tokenMult: 1, safeZoneSize: 0.3, hordeLife: false, tokensPersist: false };
 const PRESET_SIZE = { 1: 0.5, 2: 0.75, 3: 1, 4: 1 };
+// Rows that also take a typed value (the "Custom" chip): the range allowed, and how it's shown.
+const CUSTOM = {
+  life: { min: 1, max: 999 },
+  size: { min: 10, max: 500, show: v => Math.round(v * 100), read: v => v / 100, unit: '%' },
+  draws: { min: 1, max: 10 },
+  tokenMult: { min: 1, max: 10, pre: '×' },
+};
+const customShow = (k, v) => (CUSTOM[k].show ? CUSTOM[k].show(v) : v);
 let selDeck = DECKS[0].key;
 
 // Custom Hordes the player saved (this browser only): [{ key: 'u:…', name, text }]
@@ -36,8 +45,15 @@ const deckText = {};
 
 function renderOpts() {
   $('#opts').innerHTML = OPTS.map(o => `<div class="opt"><label>${o.label}</label><div class="seg">${
-    o.vals.map(([v, t]) => `<button data-k="${o.k}" data-v="${v}" class="${opts[o.k] === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`).join('')
+    o.vals.map(([v, t]) => `<button data-k="${o.k}" data-v="${v}" class="${opts[o.k] === v ? 'on' : ''}">${t}</button>`).join('')}${customChip(o)}</div></div>`).join('')
     + `<div class="opt">${TOGGLES.map(t => `<label class="toggle"><input type="checkbox" data-t="${t.k}" ${opts[t.k] ? 'checked' : ''}>${t.label}</label>`).join('')}</div>`;
+}
+function customChip(o) {
+  const cu = CUSTOM[o.k];
+  if (!cu) return '';
+  const own = !o.vals.some(([v]) => v === opts[o.k]);
+  return `<button data-custom="${o.k}" class="seg-custom ${own ? 'on' : ''}" title="Type your own value (${cu.min}–${cu.max}${cu.unit || ''})">${
+    own ? `${cu.pre || ''}${customShow(o.k, opts[o.k])}${cu.unit || ''}` : 'Custom'}</button>`;
 }
 // Every choice, in carousel order: the original Hordes, community ones, saved custom lists, a new list.
 function deckOrder() {
@@ -110,6 +126,12 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') stepDeck(1); else if (e.key === 'ArrowLeft') stepDeck(-1);
 });
 $('#opts').addEventListener('click', e => {
+  const c = e.target.closest('button[data-custom]');
+  if (c) {
+    const k = c.dataset.custom, cu = CUSTOM[k];
+    editNumber(c, { get: () => customShow(k, opts[k]), min: cu.min, max: cu.max, set: v => { opts[k] = cu.read ? cu.read(v) : v; renderOpts(); } });
+    return;
+  }
   const b = e.target.closest('button[data-k]');
   if (!b) return;
   const k = b.dataset.k, v = +b.dataset.v;
