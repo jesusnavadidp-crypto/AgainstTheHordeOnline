@@ -40,7 +40,7 @@ export function showZoom(t) {
     else tags.push('<span class="tag">Haste</span>');
   }
   if (c.flashback) tags.push('<span class="tag">Recast from graveyard</span>');
-  if (db[c.ref]?.back) tags.push(`<span class="tag hot">Double-faced · F to transform${c.flipped ? ' back' : ''}</span>`);
+  if (db[c.ref]?.back) tags.push(`<span class="tag hot">Double-faced · R to transform${c.flipped ? ' back' : ''}</span>`);
   if (isWalker(db, c) && zone === 'battlefield') tags.push(`<span class="tag hot">Loyalty ${(parseInt(d.loyalty) || 0) + (c.loy || 0)}</span>`);
   if (c.marks) tags.push(`<span class="tag">${c.marks} counter${c.marks > 1 ? 's' : ''}</span>`);
   if (c.commander && c.deaths) tags.push(`<span class="tag">Died ${c.deaths}×</span>`);

@@ -51,7 +51,8 @@ function letterKey(k) {
       case 'p': if (zone === 'hand' || (c.owner && zone === 'command')) { castIds([id]); return true; } break;
       case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors') { dispatch({ t: 'ATTACK', ids: [id], v: !c.attacking }, false); return true; } break;
       case 'b': if (!c.owner && c.attacking && store.state.phase === 'combat') { const r = el.getBoundingClientRect(); chooseBlocker(id, r.left + r.width / 2, r.top + r.height / 2); return true; } break;
-      case 'f': if (db[c.ref]?.back) { dispatch({ t: 'FLIP', ids: [id] }); return true; } break;
+      // R transforms (F is kept for "show the card full screen", see docs/BACKLOG.md).
+      case 'r': if (db[c.ref]?.back) { dispatch({ t: 'FLIP', ids: [id] }); return true; } break;
       case '+': case '=': case '-': {
         if (!['battlefield', 'exile'].includes(zone)) break;
         const d = k === '-' ? -1 : 1;
