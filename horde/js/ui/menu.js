@@ -14,7 +14,9 @@ export function openMenu(x, y, { title, max = 1, items }) {
     m.innerHTML = `<h5><span>${esc(title)}</span>${max > 1 ? `<span>×${max}</span>` : ''}</h5>` +
       (max > 1 ? `<div class="amt">Apply to <button class="step sm" data-amt="-1">−</button><b class="num-edit" data-amt-edit title="Click to type a number">${store.menuState.amt}</b><button class="step sm" data-amt="1">+</button><button class="chip" data-amt="all">All</button></div>` : '') +
       items.map((it, i) => it === 'sep' ? '<div class="sep"></div>'
-        : `<button class="mi ${it.danger ? 'danger' : ''}" data-i="${i}"><span>${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}</button>`).join('');
+        : it.head ? `<div class="mh">${esc(it.head)}</div>`          // a section title
+        : it.note ? `<div class="mnote">${esc(it.note)}</div>`
+        : `<button class="mi ${it.danger ? 'danger' : ''} ${it.check ? 'checked' : ''}" data-i="${i}"><span>${it.check !== undefined ? '<i class="ck"></i>' : ''}${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}</button>`).join('');
   };
   draw();
   m._draw = draw;

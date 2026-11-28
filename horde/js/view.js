@@ -1,7 +1,7 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
 import { PILES, canAttack, survivorSick } from './game.js';
-import { face, hasKw, autoLane, isWalker, power } from './rules.js';
+import { face, hasKw, autoLane, isWalker, power, survivorCanAttack } from './rules.js';
 
 const els = new Map();          // entity key -> element
 let prevZone = {};              // card id -> zone at last render
@@ -13,6 +13,7 @@ let view = { me: null, seat: null };   // whose board is shown in the Survivor d
 
 const LANE_CONT = { cre: 'seat-creatures', oth: 'seat-other', land: 'seat-lands' };
 const onBattlefield = (s, c) => (c.owner ? s.seats?.[c.owner]?.zones.battlefield : s.zones.battlefield)?.includes(c.id);
+const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '');      // abilities set by hand keep a card out of a stack
 const isLib = z => z === 'library' || /:library$/.test(z || '');
 
 function entities(s, db) {
@@ -39,7 +40,7 @@ function entities(s, db) {
       const land = ln === 'land';
       const cont = LANE_CONT[ln];
       if ((c.token || land) && !attachedTo.has(id)) {           // identical tokens and lands stack (Forest ×5)
-        const key = `g:${seat.id}:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${c.blocking || 0}|${ln}|${+!!c.flipped}|${c.marks || 0}`;
+        const key = `g:${seat.id}:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${c.blocking || 0}|${ln}|${+!!c.flipped}|${c.marks || 0}|${kwKey(c)}`;
         let g = groups.get(key);
         if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
         g.ids.push(id);
@@ -53,7 +54,7 @@ function entities(s, db) {
     const c = s.cards[id];
     const cont = c.attacking ? 'attack-lane' : c.creature ? 'bf-creatures' : 'bf-other';
     if (c.token && !attachedTo.has(id)) {
-      const key = `g:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}`;
+      const key = `g:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${kwKey(c)}`;
       let g = groups.get(key);
       if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
       g.ids.push(id);
@@ -137,7 +138,7 @@ function update(el, e, s, db) {
   } else if (e.cont === 'stack-lane') {
     acts = `<button class="act primary" data-act="resolve">Resolved</button><button class="act" data-act="counter">Countered</button>`;
   } else if (seatBoard && c.creature && c.owner === view.me && s.phase === 'survivors') {
-    const ready = !c.tapped && (!survivorSick(s, c) || hasKw(db, c, 'haste'));
+    const ready = survivorCanAttack(s, db, c);
     if (c.attacking) acts = `<button class="act danger" data-act="s-attack">Attacking ✕</button>`;
     else if (ready) acts = `<button class="act" data-act="s-attack">${n > 1 ? 'Attack 1' : 'Attack'}</button>`;
   } else if (c.blocking && seatBoard) {

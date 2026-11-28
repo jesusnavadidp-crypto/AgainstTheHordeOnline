@@ -2,7 +2,7 @@
 import { db } from '../scryfall.js';
 import { status } from '../game.js';
 import { render } from '../view.js';
-import { combatHits as computeCombat } from '../rules.js';
+import { autoKw, combatHits as computeCombat } from '../rules.js';
 import { $, $$ } from './dom.js';
 import { mySeat, SAVE, store } from './store.js';
 import { showSetup } from './setup.js';
@@ -12,6 +12,7 @@ import { renderLog, renderTokens, renderViewer } from './panels.js';
 import { fitBoards, layoutTable } from './layout.js';
 import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers } from './dock.js';
+import { sideSettings } from './cards.js';
 
 /* =================== rendering =================== */
 const PHASE_TEXT = {
@@ -94,6 +95,10 @@ export function renderAll(prev) {
   }
   else if (s.phase === 'horde-ready') btn.textContent = 'Start Horde turn';
 
+  const hk = autoKw(s), hb = $('#btn-horde-set');
+  hb.classList.toggle('off', !hk);
+  hb.lastChild.textContent = `Abilities: ${hk ? 'auto' : 'by hand'}`;
+
   // spotlight
   const z = s.zones;
   $('#spot-title').textContent = z.reveal.length ? 'The Horde reveals…' : z.stack.length ? (z.stack.length > 1 ? 'Spells on the stack' : 'Spell on the stack') : '';
@@ -136,6 +141,11 @@ function hudClick(e) {
 }
 document.querySelector('.hud').addEventListener('click', hudClick);
 $('#survivor-life').addEventListener('click', hudClick);
+$('#btn-horde-set').addEventListener('click', e => {
+  if (!store.state) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  sideSettings(r.right + 8, r.top, null);
+});
 $('#top-dmg').addEventListener('click', hudClick);
 // Click a number to type it. Changes go out as a difference (like the +/− buttons), so they animate and log the same way.
 const typed = (get, t, min, max) => ({ min, max,

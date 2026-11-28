@@ -2,6 +2,8 @@
 // same reducer can later run on a server and be broadcast to all players.
 
 export const PILES = ['library', 'graveyard', 'exile'];
+// Keyword abilities players can force on or off per card (KW); missing means "from the card text".
+export const KW_TOGGLES = ['vigilance', 'defender'];
 // Each Survivor ("seat") has their own zones. Their cards carry `owner: seatId`.
 export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stolen'];
 // 'stolen': cards a Survivor exiled from someone else (usually the Horde's library) and may play.
@@ -98,7 +100,7 @@ function names(s, ids) {
 function put(s, id, to, pos) {
   const c = s.cards[id];
   const from = detach(s, id);
-  if (from !== to) { c.loy = 0; c.marks = 0; c.flipped = false; c.lane = null; }
+  if (from !== to) { c.loy = 0; c.marks = 0; c.flipped = false; c.lane = null; delete c.kw; }
   if (to !== 'battlefield') {
     // Leaving the battlefield: it falls off what it was attached to, and what was attached to it
     // falls off too (Auras go to the graveyard with it, Equipment stays).
@@ -549,6 +551,28 @@ export function reduce(s0, a) {
       const key = l => [...l].sort((x, y) => x - y).join();
       if (!Array.isArray(a.order) || key(a.order) !== key(z.library)) break;
       z.library = [...a.order]; log(s, 'Horde library shuffled.');
+      break;
+    }
+    case 'KW': {
+      // Force a keyword on (true) or off (false) on cards, or back to automatic (null).
+      if (!KW_TOGGLES.includes(a.kw)) break;
+      const ids = [...new Set(a.ids || [])].filter(id => s.cards[id]);
+      if (!ids.length) break;
+      for (const id of ids) {
+        const c = s.cards[id];
+        if (typeof a.on === 'boolean') c.kw = { ...c.kw, [a.kw]: a.on };
+        else if (c.kw) { delete c.kw[a.kw]; if (!Object.keys(c.kw).length) delete c.kw; }
+      }
+      log(s, `${names(s, ids)}: ${a.kw} ${a.on === true ? 'always on' : a.on === false ? 'always off' : 'from the card text'}.`);
+      break;
+    }
+    case 'AUTO_KW': {
+      // Whether a side (a seat, or the Horde without one) applies keyword abilities from card text.
+      const seat = a.seat === undefined ? null : seatOf(s, a.seat);
+      if (a.seat !== undefined && !seat) break;
+      const o = seat || s;
+      if (a.on) delete o.autoKw; else o.autoKw = false;
+      log(s, `${seat ? seat.name : 'The Horde'}: abilities ${a.on ? 'applied automatically' : 'handled by hand'}.`);
       break;
     }
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;

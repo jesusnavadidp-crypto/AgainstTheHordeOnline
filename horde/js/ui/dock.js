@@ -2,13 +2,13 @@
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { esc } from '../view.js';
-import { hasKw, power } from '../rules.js';
+import { attackTaps, autoKw, hasKw, power } from '../rules.js';
 import { $ } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
 import { banner, survivorStrike } from './fx.js';
-import { graveyardMenu, itemsFor } from './cards.js';
+import { graveyardMenu, itemsFor, sideSettings } from './cards.js';
 import { openMenu } from './menu.js';
 import { openTokens, openViewer } from './panels.js';
 import { mulligan, openDeckDrawer, renderCmdDeaths, renderMull } from './mydeck.js';
@@ -60,6 +60,13 @@ export function renderDock(s) {
     : `<span>${esc(seat?.name || 'This player')} hasn't brought a deck yet.</span>`;
   if ($('#dock-empty').innerHTML !== eh) $('#dock-empty').innerHTML = eh;
   document.body.classList.toggle('dock-compact', empty);
+  const kb = $('#seat-kw'), kwAuto = autoKw(s, store.viewSeat);
+  kb.hidden = !seat;
+  kb.disabled = !mine;
+  kb.classList.toggle('off', !kwAuto);
+  kb.title = mine ? 'Your settings: keyword abilities' : `${seat?.name || 'This player'}'s setting`;
+  const kt = `Abilities: ${kwAuto ? 'auto' : 'by hand'}`;
+  if (kb.lastChild?.textContent !== kt) kb.innerHTML = `<span class="gear">⚙</span><span>${kt}</span>`;
   renderCmdDeaths(s, store.viewSeat, mine);
   renderMull(s);
 }
@@ -95,6 +102,12 @@ $('#dock-piles').addEventListener('click', e => {
   ] });
 });
 
+$('#seat-kw').addEventListener('click', e => {
+  if (!store.state || store.viewSeat !== mySeat()) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  sideSettings(r.left, r.bottom + 6, mySeat());
+});
+
 // "Block" on a Horde attacker: pick which of your creatures blocks it.
 export function chooseBlocker(attackerId, x, y) {
   const a = store.state.cards[attackerId];
@@ -118,7 +131,7 @@ export function survivorAttackDamage() {
 export async function survivorAttack() {
   const ids = survivorAttackers();
   const damage = survivorAttackDamage();
-  const tap = ids.filter(id => !hasKw(db, store.state.cards[id], 'vigilance'));
+  const tap = attackTaps(store.state, db, ids);
   banner('THE SURVIVORS STRIKE');
   store.busy = true;
   try { await survivorStrike(); await dispatch({ t: 'SURVIVOR_ATTACK', ids, tap, damage }); }

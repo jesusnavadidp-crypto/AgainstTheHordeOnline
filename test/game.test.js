@@ -222,6 +222,36 @@ test('a creature added to the attack taps; taken back out, it untaps (but stays 
   assert.ok(s.cards[z].tapped);
 });
 
+test('KW forces a keyword on or off per card, or back to automatic; unknown keywords are ignored', () => {
+  const s = castTop(game([titan, zombie]), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie');
+  let n = run(s, { t: 'KW', ids: [t, z], kw: 'vigilance', on: true }, { t: 'KW', ids: [t], kw: 'defender', on: false });
+  assert.deepEqual(n.cards[t].kw, { vigilance: true, defender: false });
+  assert.deepEqual(n.cards[z].kw, { vigilance: true });
+  n = run(n, { t: 'KW', ids: [t], kw: 'vigilance', on: null }, { t: 'KW', ids: [z], kw: 'vigilance', on: null });
+  assert.deepEqual(n.cards[t].kw, { defender: false });
+  assert.equal(n.cards[z].kw, undefined);                              // nothing left: automatic again
+  assert.deepEqual(run(s, { t: 'KW', ids: [t], kw: 'flying', on: true }), s);
+});
+
+test('a keyword set by hand ends when the card leaves the battlefield', () => {
+  let s = castTop(game([titan]), 1);
+  const t = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'KW', ids: [t], kw: 'defender', on: true }, { t: 'MOVE', ids: [t], to: 'hand' });
+  assert.equal(s.cards[t].kw, undefined);
+});
+
+test('AUTO_KW switches automatic abilities per side: the Horde, or one seat', () => {
+  let s = withSeat(game([zombie]));
+  s = run(s, { t: 'AUTO_KW', on: false });
+  assert.equal(s.autoKw, false);
+  assert.equal(s.seats.s1.autoKw, undefined);
+  s = run(s, { t: 'AUTO_KW', seat: 's1', on: false }, { t: 'AUTO_KW', on: true });
+  assert.equal(s.autoKw, undefined);
+  assert.equal(s.seats.s1.autoKw, false);
+  assert.deepEqual(run(s, { t: 'AUTO_KW', seat: 'nobody', on: true }), s);
+});
+
 test('poison: 10 counters lose the game, except against a poison Horde', () => {
   const s = run(game([zombie]), { t: 'POISON', d: 10 });
   assert.equal(status(s), 'lose');
