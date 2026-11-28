@@ -1,7 +1,7 @@
 // Card sizes that fit a space, and spreading stacks of identical cards over the free space.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chunks, flowNeed, lanesNeed, largest, perLine, splitStacks, spreadIn } from '../horde/js/stacks.js';
+import { MAX_PILES, chunks, flowNeed, lanesNeed, largest, perLine, splitStacks, spreadIn } from '../horde/js/stacks.js';
 
 test('cards per line: tapped cards take more room, and there is always at least one', () => {
   assert.equal(perLine(1000, 88), 10);                 // 10 × (88 + 12) = 1000 + the last gap
@@ -32,8 +32,8 @@ test('the biggest card size that fits, never below the minimum', () => {
 });
 
 test('stacks split while they fit, the biggest pile first', () => {
-  assert.deepEqual(splitStacks([30], k => k[0] <= 6), [6]);
-  assert.deepEqual(splitStacks([20, 5], k => k[0] + k[1] <= 10), [8, 2]);
+  assert.deepEqual(splitStacks([30], k => k[0] <= 6, Infinity), [6]);
+  assert.deepEqual(splitStacks([20, 5], k => k[0] + k[1] <= 10, Infinity), [8, 2]);
   assert.deepEqual(splitStacks([3, 1], () => true), [3, 1]);                // all spread out, one card each
   assert.deepEqual(splitStacks([12, 12], () => false), [1, 1]);             // no room: stay stacked
 });
@@ -42,13 +42,27 @@ test('spreading: at the comfortable size while there is room, never onto more li
   const W = 1000, rows = k => [{ n: 2 + k.reduce((a, b) => a + b, 0), tapped: 0 }];
   const need = (k, cw) => flowNeed(rows(k), cw, W);
   // A big empty board: 30 Zombies and 2 other cards all spread out.
-  assert.deepEqual(spreadIn([30], need, 2000, 58, 92), [30]);
+  assert.deepEqual(spreadIn([30], need, 2000, 58, 92, Infinity), [30]);
   // Room for two lines of comfortable cards: 2 + 16 piles = 18 = 2 lines of 9.
   const two = 2 * (92 * 88 / 63 + 18);
-  assert.deepEqual(spreadIn([30], need, two, 58, 92), [16]);
+  assert.deepEqual(spreadIn([30], need, two, 58, 92, Infinity), [16]);
   // A board too short even for one line: the stack still spreads along that one line.
-  const k = spreadIn([30], need, 10, 58, 92)[0];
+  const k = spreadIn([30], need, 10, 58, 92, Infinity)[0];
   assert.ok(k > 1 && need([k], 58) === need([1], 58), String(k));
+});
+
+test('a stack spreads to at most 5 piles: 5 copies side by side, 21 Zombies in 5 even piles', () => {
+  assert.equal(MAX_PILES, 5);
+  const roomy = () => true;
+  assert.deepEqual(splitStacks([5], roomy), [5]);
+  assert.deepEqual(splitStacks([21], roomy), [5]);
+  assert.deepEqual(chunks([...Array(21).keys()], 5).map(p => p.length), [5, 4, 4, 4, 4]);
+  assert.deepEqual(splitStacks([21, 3, 8], roomy), [5, 3, 5]);          // each stack on its own
+  // On a big empty board too, and still fewer piles when space runs out.
+  const W = 1000, need = (k, cw) => flowNeed([{ n: k.reduce((a, b) => a + b, 0), tapped: 0 }], cw, W);
+  assert.deepEqual(spreadIn([30], need, 2000, 58, 92), [5]);
+  assert.deepEqual(spreadIn([30, 30], need, 10, 58, 92), [5, 5]);       // 10 piles: one line of small cards
+  assert.deepEqual(splitStacks([21, 21], k => k[0] + k[1] <= 6), [3, 3]);
 });
 
 test('a stack splits into even runs, bigger first', () => {
