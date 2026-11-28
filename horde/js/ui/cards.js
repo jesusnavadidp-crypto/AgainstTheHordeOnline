@@ -2,7 +2,7 @@
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { seatOf, zoneOf } from '../game.js';
-import { attackTaps, autoKw, autoLane, defender, hasKw, isWalker, kwOn } from '../rules.js';
+import { attackTaps, autoKw, autoLane, defender, face, hasKw, isWalker, kwOn } from '../rules.js';
 import { $, wait } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -17,12 +17,15 @@ import { afterContinue, revealAck } from './reveal.js';
 /* =================== card actions =================== */
 export function castIds(ids) {
   // The Horde's spells go on the stack; a Survivor's stay on their battlefield until they clear them.
-  const spells = ids.filter(id => store.state.cards[id].spell && !store.state.cards[id].owner), perms = ids.filter(id => !spells.includes(id));
+  const spells = ids.filter(id => isSpell(store.state.cards[id]) && !store.state.cards[id].owner), perms = ids.filter(id => !spells.includes(id));
   const done = [];
   if (spells.length) done.push(dispatch({ t: 'MOVE', ids: spells, to: 'stack' }));
   if (perms.length) done.push(dispatch({ t: 'MOVE', ids: perms, to: 'battlefield' }));
   return Promise.all(done);
 }
+
+// An instant or sorcery, on the face it shows (the back of Agadeem's Awakening is a land).
+const isSpell = c => db[c.ref]?.back ? /\b(Instant|Sorcery)\b/.test(face(db, c).type || '') : c.spell;
 
 export function afterResolve() {
   if (store.state.phase === 'resolve' && !store.state.zones.stack.length) setTimeout(() => { if (store.state.phase === 'resolve' && !store.state.zones.stack.length) enterMain('resolve'); }, 450);
@@ -36,7 +39,7 @@ document.addEventListener('click', e => {
   const ids = card._ids;
   const c = store.state.cards[ids[0]];
   switch (b.dataset.act) {
-    case 'flip': dispatch({ t: 'FLIP', ids: [ids[0]] }); break;
+    case 'flip': dispatch({ t: 'FLIP', ids: [ids[0]] }, !store.busy); break;
     case 'block': chooseBlocker(ids[0], e.clientX, e.clientY); break;
     case 's-attack': {
       const id = c.attacking ? ids.find(i => store.state.cards[i].attacking) : ids.find(i => !store.state.cards[i].attacking);
@@ -55,6 +58,9 @@ export function itemsFor(ids, zone) {
   const I = (label, fn, extra = {}) => ({ label, fn, ...extra });
   const mv = (to, pos) => k => dispatch({ t: 'MOVE', ids: ids.slice(0, k), to, pos });
   const out = [];
+  // Double-faced cards: turn to the other face, in any zone (a hand card is then played on that face).
+  const d = db[c.ref];
+  if (d?.back) out.push(I(`Transform to ${c.flipped ? d.name.split(' // ')[0] : d.back.name}`, () => dispatch({ t: 'FLIP', ids: [c.id] }, !store.busy), { kbd: 'F' }));
   if (!c.token && db[c.ref]?.parts?.length) out.push(I('Create its tokens…', () => openTokens(c.owner ? 'me' : 'horde')));
   if (c.commander && zone !== 'command') out.push(I('Return to command zone', mv('command')));
   if (zone === 'battlefield' && ids.length) {
@@ -107,11 +113,11 @@ export function itemsFor(ids, zone) {
     out.push(I('Countered', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id, countered: true }).then(afterResolve); }));
     out.push(I('Exile it', () => { dispatch({ t: 'MOVE', ids: [c.id], to: 'exile' }).then(afterResolve); }));
   } else if (zone === 'reveal') {
-    return [];
+    return out.filter(it => it.kbd === 'F');
   } else {
     // hand, graveyard, exile, library
-    out.push(I(c.owner ? (c.spell ? 'Cast it' : zone === 'hand' || zone === 'command' ? 'Play it' : 'Put onto the battlefield')
-      : c.spell ? 'Cast it now' : 'Put onto the battlefield', k => castIds(ids.slice(0, k))));
+    out.push(I(c.owner ? (isSpell(c) ? 'Cast it' : zone === 'hand' || zone === 'command' ? 'Play it' : 'Put onto the battlefield')
+      : isSpell(c) ? 'Cast it now' : 'Put onto the battlefield', k => castIds(ids.slice(0, k))));
     if (zone !== 'hand') out.push(I(c.owner ? 'Put into hand' : "Put into Horde's hand", mv('hand')));
     if (zone !== 'graveyard') out.push(I(zone === 'hand' ? 'Discard' : 'Put into graveyard', mv('graveyard'), { danger: zone === 'hand' }));
     if (zone !== 'exile') out.push(I('Exile', mv('exile')));

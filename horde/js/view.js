@@ -96,7 +96,7 @@ function cardShell() {
   const el = document.createElement('div');
   el.className = 'card';
   el.innerHTML = `<div class="tilt"><div class="inner"><div class="face front"><img alt="" draggable="false"><div class="fallback"></div></div><div class="face back"></div></div></div>
-    <div class="origin"></div><div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><button class="act flipb" data-act="flip" title="Transform (R)">⟲</button><div class="acts"></div>`;
+    <div class="origin"></div><div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><button class="act flipb" data-act="flip" title="Transform (F)">⟲</button><div class="acts"></div>`;
   return el;
 }
 

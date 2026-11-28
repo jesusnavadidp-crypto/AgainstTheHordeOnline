@@ -50,7 +50,7 @@ export function showZoom(t) {
     }
   }
   if (c.flashback) tags.push('<span class="tag">Recast from graveyard</span>');
-  if (db[c.ref]?.back) tags.push(`<span class="tag hot">Double-faced · R to transform${c.flipped ? ' back' : ''}</span>`);
+  if (db[c.ref]?.back) tags.push(`<span class="tag hot">Double-faced · F to transform${c.flipped ? ' back' : ''}</span>`);
   if (isWalker(db, c) && zone === 'battlefield') tags.push(`<span class="tag hot">Loyalty ${(parseInt(d.loyalty) || 0) + (c.loy || 0)}</span>`);
   if (c.marks) tags.push(`<span class="tag">${c.marks} counter${c.marks > 1 ? 's' : ''}</span>`);
   if (c.commander && c.deaths) tags.push(`<span class="tag">Died ${c.deaths}×</span>`);
@@ -58,6 +58,11 @@ export function showZoom(t) {
   const r = t.getBoundingClientRect();
   z.classList.toggle('left', r.left + r.width / 2 > innerWidth * 0.58);
   z.classList.add('on');
+}
+// After a change (a card transformed, tapped, got counters), the preview shows the card as it is now.
+export function refreshZoom() {
+  if (!zoomFor || !$('#zoom').classList.contains('on')) return;
+  if (zoomFor.isConnected && store.state?.cards[cardIdOf(zoomFor)]) showZoom(zoomFor); else hideZoom();
 }
 export function hideZoom() { $('#zoom').classList.remove('on'); zoomFor = null; clearTimeout(zoomTimer); }
 const ZOOMABLE = '.card:not(.ghost), .vcard, #pile-graveyard .pile-top.has, #pile-exile .pile-top.has';
