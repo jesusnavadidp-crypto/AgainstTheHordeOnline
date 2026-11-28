@@ -31,6 +31,7 @@ export function showZoom(t) {
   if (n > 1) tags.push(`<span class="tag hot">${n} in this stack</span>`);
   if (c.token) tags.push('<span class="tag">Token</span>');
   const zone = zoneOf(store.state, id);
+  if (c.castFromGy && (zone === 'reveal' || zone === 'stack')) tags.push(`<span class="tag">Flashback: cast from the graveyard${c.flashbackExile ? ', exiled after' : ''}</span>`);
   if (c.creature && zone === 'battlefield') {
     const { p, t: tt } = power(store.state, db, c);
     tags.push(`<span class="tag hot">${p}/${tt}</span>`);

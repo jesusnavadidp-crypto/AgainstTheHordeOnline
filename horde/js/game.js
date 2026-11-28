@@ -192,7 +192,7 @@ export function reduce(s0, a) {
       for (const id of fromHand) { detach(s, id); z.reveal.push(id); }
       for (const id of fromGy) { detach(s, id); s.cards[id].castFromGy = true; z.reveal.push(id); }
       if (fromHand.length) log(s, `Horde casts from hand: ${names(s, fromHand)}.`);
-      if (fromGy.length) log(s, `Horde casts from graveyard: ${names(s, fromGy)}.`);
+      if (fromGy.length) log(s, `Flashback: Horde casts from its graveyard: ${names(s, fromGy)}.`);
       break;
     }
     case 'CAST_REVEALED': {
@@ -204,7 +204,9 @@ export function reduce(s0, a) {
         else { z.battlefield.push(id); c.enteredTurn = s.turn; }
       }
       s.lastCast = [...(s.lastCast || []), ...ids];
-      if (ids.length) log(s, `Horde casts ${names(s, ids)}.`);
+      // Name flashback casts apart, so the log says which cards came back from the graveyard.
+      const fb = ids.filter(id => s.cards[id].castFromGy), fresh = ids.filter(id => !s.cards[id].castFromGy);
+      if (ids.length) log(s, `Horde casts ${[fresh.length && names(s, fresh), fb.length && `${names(s, fb)} (flashback, from the graveyard)`].filter(Boolean).join(', ')}.`);
       break;
     }
     case 'RESOLVE_STACK': {
@@ -212,9 +214,11 @@ export function reduce(s0, a) {
       if (!c) break;
       detach(s, a.id);
       const to = a.countered ? 'graveyard' : (c.castFromGy && c.flashbackExile ? 'exile' : 'graveyard');
+      const fb = c.castFromGy && !a.countered;
       c.castFromGy = false;
       z[to].push(a.id);
-      log(s, `${c.name} ${a.countered ? 'was countered' : 'resolved'}.`);
+      log(s, a.countered ? `${c.name} was countered.`
+        : fb ? `${c.name} resolved (flashback) and ${to === 'exile' ? 'was exiled' : 'went back to the graveyard'}.` : `${c.name} resolved.`);
       break;
     }
     case 'START_HORDE_TURN': {

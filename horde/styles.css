@@ -127,6 +127,29 @@ body.show-attack .attack-zone { display: flex; }
 .act.danger { border-color: rgba(216,71,61,.6); color: #ffb3aa; }
 .act.primary { background: var(--gold); color: #1b1407; border-color: var(--gold); }
 
+/* Where a card the Horde casts came from: flashback (spectral, from the graveyard) or its hand. */
+.origin { position: absolute; left: 50%; top: 0; transform: translate(-50%, -45%); z-index: 3; pointer-events: none; white-space: nowrap;
+  display: flex; align-items: center; gap: .35em; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+  font-size: max(10px, calc(var(--cw) * .085)); padding: .25em .8em .25em .6em; border-radius: 999px; box-shadow: 0 3px 10px rgba(0,0,0,.6); }
+.origin:empty { display: none; }
+.card.fb .origin { color: var(--ink); border: 1px solid color-mix(in srgb, var(--shield) 80%, var(--ink));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--shield) 85%, var(--bg0)), color-mix(in srgb, var(--shield) 45%, var(--bg0)));
+  text-shadow: 0 1px 2px var(--bg0); box-shadow: 0 0 14px color-mix(in srgb, var(--shield) 60%, transparent), 0 3px 10px rgba(0,0,0,.6); }
+/* a tombstone, drawn in the text color */
+.card.fb .origin::before { content: ''; width: 1.05em; height: 1.05em; flex: none; background: currentColor;
+  -webkit-mask: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2a7 7 0 0 0-7 7v11H3v2h18v-2h-2V9a7 7 0 0 0-7-7zm-1 4h2v3h3v2h-3v6h-2v-6H8V9h3z'/%3E%3C/svg%3E");
+  mask: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2a7 7 0 0 0-7 7v11H3v2h18v-2h-2V9a7 7 0 0 0-7-7zm-1 4h2v3h3v2h-3v6h-2v-6H8V9h3z'/%3E%3C/svg%3E"); }
+.card.from-hand .origin { color: var(--gold2); background: var(--glass); border: 1px solid color-mix(in srgb, var(--gold) 70%, transparent);
+  font-size: max(9px, calc(var(--cw) * .07)); font-weight: 700; }
+.card.fb .face.front { filter: saturate(.5) brightness(1.06); animation: spectral-ring 2.4s ease-in-out infinite;
+  box-shadow: 0 0 0 2px var(--shield), 0 0 26px color-mix(in srgb, var(--shield) 55%, transparent); }
+.card.fb .face.front::after { content: ''; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen;
+  background: linear-gradient(0deg, color-mix(in srgb, var(--shield) 55%, transparent), transparent 60%),
+    radial-gradient(ellipse at 50% 110%, color-mix(in srgb, var(--shield) 45%, transparent), transparent 70%);
+  animation: spectral 2.4s ease-in-out infinite; }
+@keyframes spectral { 50% { opacity: .5; } }
+@keyframes spectral-ring { 50% { box-shadow: 0 0 0 2px var(--shield), 0 0 40px 4px color-mix(in srgb, var(--shield) 70%, transparent); } }
+
 /* ---------- spotlight (reveal / stack) ---------- */
 .spotlight { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
   background: radial-gradient(ellipse at center, rgba(5,8,12,.55), rgba(5,8,12,.88)); backdrop-filter: blur(3px);
@@ -325,6 +348,7 @@ body.dragging .pile-top { outline: 2px dashed rgba(217,180,91,.35); outline-offs
 }
 @media (prefers-reduced-motion: reduce) {
   .card.attacking .tilt { animation: none; }
+  .card.fb .face.front, .card.fb .face.front::after { animation: none; }
 }
 
 /* token buttons stand out; card-made tokens get highlighted */
