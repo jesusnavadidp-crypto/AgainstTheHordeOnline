@@ -1,6 +1,12 @@
 // WebSocket link to the room server (see server/PROTOCOL.md).
 // Reconnects on its own and re-joins the room it was last in.
 
+// The build of the code this page was loaded with (the server writes it into index.html).
+// It goes with every create/join, so a tab left open across a deploy is told to reload
+// instead of running old rules against the new server.
+export const BUILD = document.querySelector('meta[name="build"]')?.content || 'dev';
+const withBuild = msg => (msg && (msg.t === 'create' || msg.t === 'join') ? { ...msg, build: BUILD } : msg);
+
 export function clientId() {
   let id = null;
   try { id = sessionStorage.getItem('horde.clientId'); } catch {}
@@ -22,7 +28,7 @@ export function connectNet({ onMessage, onStatus }) {
     ws.onopen = () => {
       tries = 0; everOpen = true;
       onStatus('online');
-      if (joinMsg) ws.send(JSON.stringify(joinMsg));
+      if (joinMsg) ws.send(JSON.stringify(withBuild(joinMsg)));
       while (queue.length) ws.send(queue.shift());
     };
     ws.onmessage = e => { try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); } };
@@ -46,7 +52,7 @@ export function connectNet({ onMessage, onStatus }) {
 
   return {
     send(msg) {
-      const s = JSON.stringify(msg);
+      const s = JSON.stringify(withBuild(msg));
       if (ws.readyState === 1) ws.send(s); else queue.push(s);
     },
     // The message to resend after every reconnect.

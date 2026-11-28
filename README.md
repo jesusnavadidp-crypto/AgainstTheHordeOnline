@@ -53,16 +53,29 @@ Free-tier notes: the server sleeps after 15 minutes with no one playing and take
 - **Keyboard:** Space/Enter main button, Ctrl/⌘ Z undo, N draw, U untap all, K tokens, L log, and on the card under the mouse T tap, D destroy, E exile, H hand, P play, A attack, B block, F transform, +/− counters (loyalty on planeswalkers, ◆ on other cards). Press ? for the list.
 - **Other:** hover to zoom, graveyard/exile/library viewers, undo (Ctrl+Z), game log, autosave (offline), and Space as the main action.
 
+## Develop
+
+Run `npm install` (linter) and `npm run build` (server dependency) once, then:
+
+```bash
+npm run check
+```
+
+That runs the linter and every test, and GitHub runs the same check on each push. Work on a branch: Render deploys whatever lands on `main`. Project rules for contributors (and Claude) are in `CLAUDE.md`.
+
 ## Code layout
 
 - `horde/js/game.js` is a pure reducer. Every change is a serializable action; the room server runs the same reducer.
+- `horde/js/rules.js` holds card rules that need card data: faces, keywords, power/toughness and combat.
+- `horde/js/actions.js` lists every action and the checks the server runs on them.
+- `test/` tests the reducer, the combat rules and the action list (`node --test`).
 - `horde/js/view.js` holds the keyed card elements and FLIP animations, so every zone change animates.
 - `horde/js/app.js` covers setup, the Horde turn sequence, menus, drag & drop, zoom, drawers and the online room client.
 - `horde/js/net.js` is the WebSocket link (reconnects and rejoins on its own); `horde/js/stamp.js` tags log entries with who caused them.
 - `horde/js/deck.js` parses deck lists and builds the library (deck size, safe zone).
 - `horde/js/scryfall.js` fetches and caches card data, and looks up players' decks (exact printings when known).
 - `horde/js/decklist.js` parses pasted deck lists; `server/importers.js` imports Moxfield and Archidekt links (MTGGoldfish and TappedOut block automated requests, so paste their text export).
-- `server/` is the room server (Node + `ws`): `server.js`, protocol in `PROTOCOL.md`, tests with `node test.js`.
+- `server/` is the room server (Node + `ws`): `server.js`, protocol in `PROTOCOL.md`, tests in `test.js`. It writes a build hash into the page, and a tab left open across a deploy is asked to reload.
 
 Unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards.
 

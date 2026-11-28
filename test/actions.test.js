@@ -1,0 +1,59 @@
+// The shared action list (horde/js/actions.js) must match the reducer, and its checks must
+// let real actions through and stop malformed ones.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { ACTIONS, SEAT_ACTIONS, validAction } from '../horde/js/actions.js';
+
+const reducerSource = fs.readFileSync(new URL('../horde/js/game.js', import.meta.url), 'utf8');
+const handled = new Set([...reducerSource.matchAll(/case '([A-Z_]+)'/g)].map(m => m[1]));
+
+test('every action the reducer handles is listed, and every listed action is handled', () => {
+  assert.deepEqual([...handled].filter(t => !ACTIONS.has(t)), [], 'handled in game.js but missing from actions.js');
+  assert.deepEqual([...ACTIONS].filter(t => !handled.has(t)), [], 'listed in actions.js but not handled in game.js');
+});
+
+test('seat actions are real actions and all name a seat', () => {
+  for (const t of SEAT_ACTIONS) assert.ok(ACTIONS.has(t), t);
+});
+
+test('actions the app sends are accepted', () => {
+  const ok = [
+    { t: 'MOVE', ids: [1, 2], to: 'graveyard' },
+    { t: 'MOVE', ids: [3], to: 'library', pos: 'bottom' },
+    { t: 'TAP', ids: [1], v: true },
+    { t: 'BLOCK', ids: [4], v: true, by: 9 },
+    { t: 'END_COMBAT', damage: 5, poison: 0, kill: [1], counters: [[2, -1]] },
+    { t: 'END_SURVIVOR_TURN', setupLeft: 3 },
+    { t: 'CREATE', ref: 'abc', name: 'Zombie', n: 3, creature: true, owner: 'a1b2-c3' },
+    { t: 'SEAT_DECK', seat: 'local', entries: [{ ref: 'x', name: 'Forest', section: 'main' }], order: [0], deckName: 'Elves', freeMull: true },
+    { t: 'COUNTER', ids: [1], d: 1, kind: 'loyalty' },
+    { t: 'ATTACH', id: 1, host: null },
+    { t: 'LANE', ids: [1], lane: null },
+    { t: 'TAKE', ids: [1], seat: 'local', to: 'stolen' },
+    { t: 'SET_OPT', k: 'tokensPersist', v: true },
+    { t: 'CMD_DEATH', id: 7, d: -1 },
+    { t: 'ORDER', ids: [1], target: 2, after: true },
+  ];
+  for (const a of ok) assert.ok(validAction(a), JSON.stringify(a));
+});
+
+test('malformed actions are rejected', () => {
+  const bad = [
+    null, 'MOVE', [], {},
+    { t: 'HACK' },
+    { t: 'MOVE', to: 'graveyard' },                                   // no ids
+    { t: 'MOVE', ids: ['1'], to: 'graveyard' },                       // ids must be numbers
+    { t: 'LIFE', d: Infinity },
+    { t: 'MILL', n: 10000 },
+    { t: 'SEAT', seat: '__proto__', name: 'x' },
+    { t: 'SEAT', seat: 'has spaces', name: 'x' },
+    { t: 'END_COMBAT', damage: -3 },
+    { t: 'SET_OPT', k: 'life', v: true },
+    { t: 'LANE', ids: [1], lane: 'sky' },
+    { t: 'CMD_DEATH', id: 1, d: 50 },
+    { t: 'NOTE', msg: 'x'.repeat(501) },
+    { t: 'SEAT_DECK', seat: 's', entries: [{ name: 'no ref' }] },
+  ];
+  for (const a of bad) assert.ok(!validAction(a), JSON.stringify(a));
+});

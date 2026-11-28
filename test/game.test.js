@@ -1,0 +1,379 @@
+// The game reducer (horde/js/game.js): one or more tests per action.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { reduce, status, canAttack, survivorSick, seatOf } from '../horde/js/game.js';
+import { card, token, game, run, skipSetup, castTop, idOf, idsOf, zoneOf } from './helpers.js';
+
+const zombie = token('Zombie');
+const titan = card('Grave Titan', { creature: true });
+const bolt = card('Bolt', { spell: true });
+
+test('a new game: library in order, setup phase, Survivor life from options', () => {
+  const s = game([titan, zombie, bolt], { life: 30 });
+  assert.deepEqual(s.zones.library.map(id => s.cards[id].name), ['Grave Titan', 'Zombie', 'Bolt']);
+  assert.equal(s.phase, 'setup');
+  assert.equal(s.setupLeft, 3);
+  assert.equal(s.life, 30);
+  assert.equal(s.hordeLife, null);
+  assert.equal(game([zombie], { hordeLife: true }).hordeLife, 20);
+});
+
+test('reduce never changes the state it is given', () => {
+  const s = game([titan, zombie]);
+  const copy = structuredClone(s);
+  run(s, { t: 'REVEAL' }, { t: 'CAST_REVEALED' }, { t: 'LIFE', d: -5 });
+  assert.deepEqual(s, copy);
+});
+
+test('unknown actions change nothing', () => {
+  const s = game([zombie]);
+  assert.deepEqual(reduce(s, { t: 'NOPE' }), s);
+});
+
+/* ----- turn structure ----- */
+
+test('three setup turns, then the Horde is ready; a repeated press is ignored', () => {
+  let s = game([zombie]);
+  s = run(s, { t: 'END_SURVIVOR_TURN', setupLeft: 3 });
+  assert.equal(s.setupLeft, 2);
+  s = run(s, { t: 'END_SURVIVOR_TURN', setupLeft: 3 });               // a second press of the same button
+  assert.equal(s.setupLeft, 2);
+  s = run(s, { t: 'END_SURVIVOR_TURN', setupLeft: 2 }, { t: 'END_SURVIVOR_TURN', setupLeft: 1 });
+  assert.equal(s.phase, 'horde-ready');
+});
+
+test('START_HORDE_TURN starts turn 1 once, untapping the Horde', () => {
+  let s = skipSetup(castTop(game([titan]), 1));
+  s = run(s, { t: 'TAP', ids: [idOf(s, 'Grave Titan')], v: true });
+  s = run(s, { t: 'START_HORDE_TURN' });
+  assert.equal(s.turn, 1);
+  assert.equal(s.phase, 'horde');
+  assert.equal(s.cards[idOf(s, 'Grave Titan')].tapped, false);
+  assert.equal(run(s, { t: 'START_HORDE_TURN' }).turn, 1);           // two players pressed it at once
+});
+
+test('PHASE with `from` only moves on from that phase', () => {
+  const s = skipSetup(game([zombie]));
+  assert.equal(run(s, { t: 'PHASE', phase: 'main', from: 'combat' }).phase, 'horde-ready');
+  assert.equal(run(s, { t: 'PHASE', phase: 'main', from: 'horde-ready' }).phase, 'main');
+});
+
+/* ----- the Horde casting ----- */
+
+test('cast revealed cards: permanents to the battlefield, instants and sorceries to the stack', () => {
+  const s = castTop(game([titan, bolt]), 2);
+  assert.equal(zoneOf(s, idOf(s, 'Grave Titan')), 'battlefield');
+  assert.equal(zoneOf(s, idOf(s, 'Bolt')), 'stack');
+  assert.deepEqual(s.lastCast, [idOf(s, 'Grave Titan'), idOf(s, 'Bolt')]);
+});
+
+test('a resolved or countered spell goes to the graveyard', () => {
+  const s = castTop(game([bolt]), 1);
+  const id = idOf(s, 'Bolt');
+  assert.equal(zoneOf(run(s, { t: 'RESOLVE_STACK', id }), id), 'graveyard');
+  assert.equal(zoneOf(run(s, { t: 'RESOLVE_STACK', id, countered: true }), id), 'graveyard');
+});
+
+test('flashback: the Horde recasts it from the graveyard, then it is exiled', () => {
+  let s = castTop(game([card('Ghoulcaller', { spell: true, flashback: true })]), 1);
+  const id = idOf(s, 'Ghoulcaller');
+  s = run(s, { t: 'RESOLVE_STACK', id }, { t: 'GATHER_CASTS' });
+  assert.equal(zoneOf(s, id), 'reveal');
+  s = run(s, { t: 'CAST_REVEALED' }, { t: 'RESOLVE_STACK', id });
+  assert.equal(zoneOf(s, id), 'exile');
+});
+
+test('the Horde casts its hand at the start of its turn', () => {
+  let s = run(game([titan, zombie]), { t: 'DRAW', n: 1 });
+  assert.equal(zoneOf(s, idOf(s, 'Grave Titan')), 'hand');
+  s = run(s, { t: 'GATHER_CASTS' }, { t: 'CAST_REVEALED' });
+  assert.equal(zoneOf(s, idOf(s, 'Grave Titan')), 'battlefield');
+});
+
+/* ----- moving cards ----- */
+
+test('a token that leaves the battlefield ceases to exist, unless tokens persist', () => {
+  let s = castTop(game([zombie]), 1);
+  const id = idOf(s, 'Zombie');
+  assert.equal(run(s, { t: 'MOVE', ids: [id], to: 'graveyard' }).cards[id], undefined);
+  s = run(s, { t: 'SET_OPT', k: 'tokensPersist', v: true }, { t: 'MOVE', ids: [id], to: 'graveyard' });
+  assert.equal(zoneOf(s, id), 'graveyard');
+});
+
+test('MOVE to the library: top by default, or bottom', () => {
+  let s = castTop(game([titan, zombie, bolt]), 1);
+  const id = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'TAP', ids: [id], v: true });
+  const top = run(s, { t: 'MOVE', ids: [id], to: 'library' });
+  assert.equal(top.zones.library[0], id);
+  assert.equal(top.cards[id].tapped, false);                         // leaving play resets it
+  const bottom = run(s, { t: 'MOVE', ids: [id], to: 'library', pos: 'bottom' });
+  assert.equal(bottom.zones.library.at(-1), id);
+});
+
+test("moving a Survivor's cards between hand and library doesn't name them in the log", () => {
+  const s = withSeat(game([zombie]));
+  const id = s.seats.s1.zones.hand[0];
+  const after = run(s, { t: 'MOVE', ids: [id], to: 'library' });
+  assert.match(after.log.at(-1).msg, /^1 card →/);
+  assert.doesNotMatch(after.log.at(-1).msg, /Forest|Elf/);
+});
+
+test('MILL and DAMAGE_HORDE put the top of the library into the graveyard', () => {
+  const s = game([titan, zombie, bolt]);
+  const milled = run(s, { t: 'MILL', n: 2 });
+  assert.equal(milled.zones.library.length, 1);
+  assert.deepEqual(milled.zones.graveyard, [idOf(s, 'Grave Titan')]);   // the token ceased to exist
+  assert.equal(run(s, { t: 'DAMAGE_HORDE', n: 3 }).zones.library.length, 0);
+});
+
+test('with Horde life, damage takes life first and mills the rest', () => {
+  let s = game([titan, zombie, bolt], { hordeLife: true });
+  s = run(s, { t: 'HORDE_LIFE', d: -18 }, { t: 'DAMAGE_HORDE', n: 3 });
+  assert.equal(s.hordeLife, 0);
+  assert.equal(s.zones.library.length, 2);
+});
+
+test('SHUFFLE only accepts a reordering of the current library', () => {
+  const s = game([titan, zombie, bolt]);
+  const [a, b, c] = s.zones.library;
+  assert.deepEqual(run(s, { t: 'SHUFFLE', order: [c, a, b] }).zones.library, [c, a, b]);
+  assert.deepEqual(run(s, { t: 'SHUFFLE', order: [c, a] }).zones.library, [a, b, c]);
+});
+
+test('ORDER puts cards just before or after another card', () => {
+  const s = castTop(game([titan, card('Wall', { creature: true }), card('Ooze', { creature: true })]), 3);
+  const [t, w, o] = ['Grave Titan', 'Wall', 'Ooze'].map(n => idOf(s, n));
+  assert.deepEqual(run(s, { t: 'ORDER', ids: [o], target: t }).zones.battlefield, [o, t, w]);
+  assert.deepEqual(run(s, { t: 'ORDER', ids: [t], target: o, after: true }).zones.battlefield, [w, o, t]);
+});
+
+/* ----- combat ----- */
+
+test('only creatures that can attack: haste rules and "can\'t attack"', () => {
+  let s = skipSetup(game([titan, zombie]));
+  s = run(s, { t: 'START_HORDE_TURN' });
+  s = castTop(s, 2);
+  const t = s.cards[idOf(s, 'Grave Titan')], z = s.cards[idOf(s, 'Zombie')];
+  assert.ok(canAttack(s, t));                                        // deck haste: all
+  s.deck.haste = 'tokens';
+  assert.ok(!canAttack(s, t) && canAttack(s, z));
+  s.deck.haste = 'none';
+  assert.ok(!canAttack(s, z));
+  assert.ok(!canAttack(s, { ...t, cantAttack: true, enteredTurn: 0 }));
+});
+
+test('a full Horde attack: blocks, deaths, damage, then the Survivors untap and draw', () => {
+  let s = withSeat(skipSetup(game([titan, zombie, zombie])));
+  s = run(s, { t: 'START_HORDE_TURN' });
+  s = castTop(s, 3);
+  const [z1, z2] = idsOf(s, 'Zombie'), t = idOf(s, 'Grave Titan');
+  const wall = s.seats.s1.zones.battlefield[0];
+  s = run(s, { t: 'TAP', ids: [wall], v: true }, { t: 'TAP', ids: [wall], v: false });
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [t, z1, z2] }, { t: 'BLOCK', ids: [z1], v: true, by: wall });
+  assert.equal(s.cards[z1].blockedBy, wall);
+  assert.equal(s.cards[wall].blocking, z1);
+  const hand = s.seats.s1.zones.hand.length;
+  s = run(s, { t: 'END_COMBAT', damage: 8, kill: [z1], counters: [] });
+  assert.equal(s.life, 12);
+  assert.equal(s.cards[z1], undefined);                              // dead token is gone
+  assert.equal(s.phase, 'survivors');
+  assert.equal(s.seats.s1.zones.hand.length, hand + 1);
+  assert.ok(!s.cards[t].attacking && !s.cards[z2].attacking);
+});
+
+test('blocking with a new creature frees the old blocker', () => {
+  let s = withSeat(skipSetup(game([titan])), 2);
+  s = run(s, { t: 'START_HORDE_TURN' });
+  s = castTop(s, 1);
+  const t = idOf(s, 'Grave Titan'), [w1, w2] = s.seats.s1.zones.battlefield;
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [t] }, { t: 'BLOCK', ids: [t], v: true, by: w1 }, { t: 'BLOCK', ids: [t], v: true, by: w2 });
+  assert.equal(s.cards[t].blockedBy, w2);
+  assert.equal(s.cards[w1].blocking ?? null, null);
+});
+
+test('poison: 10 counters lose the game, except against a poison Horde', () => {
+  const s = run(game([zombie]), { t: 'POISON', d: 10 });
+  assert.equal(status(s), 'lose');
+  assert.equal(status({ ...s, deck: { ...s.deck, poison: true } }), null);
+});
+
+test('win when the Horde has nothing left to play or attack with; lose at 0 life', () => {
+  let s = skipSetup(game([zombie]));
+  assert.equal(status(s), null);
+  s = run(s, { t: 'MILL', n: 1 });
+  assert.equal(status(s), 'win');
+  assert.equal(status(run(s, { t: 'LIFE', d: -20 })), 'lose');
+});
+
+test('Survivors attacking the Horde mill it and tap the attackers', () => {
+  let s = withSeat(game([titan, zombie, bolt]));
+  const wall = s.seats.s1.zones.battlefield[0];
+  s = run(s, { t: 'SURVIVOR_ATTACK', ids: [wall], tap: [wall], damage: 2 });
+  assert.equal(s.zones.library.length, 1);
+  assert.equal(s.cards[wall].tapped, true);
+});
+
+/* ----- counters, tokens, attachments ----- */
+
+test('counters: +1/+1 by default, loyalty, and generic marks that stay at 0 or more', () => {
+  let s = castTop(game([titan]), 1);
+  const id = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'COUNTER', ids: [id], d: 2 }, { t: 'COUNTER', ids: [id], d: 3, kind: 'loyalty' }, { t: 'COUNTER', ids: [id], d: -4, kind: 'generic' });
+  assert.equal(s.cards[id].counters, 2);
+  assert.equal(s.cards[id].loy, 3);
+  assert.equal(s.cards[id].marks, 0);
+});
+
+test('CREATE makes N tokens for the Horde or for a Survivor', () => {
+  let s = withSeat(game([titan]));
+  s = run(s, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 3, creature: true });
+  assert.equal(s.zones.battlefield.length, 3);
+  s = run(s, { t: 'CREATE', ref: 'squirrel', name: 'Squirrel', n: 1, creature: true, owner: 's1' });
+  const elf = idOf(s, 'Squirrel');
+  assert.equal(s.cards[elf].owner, 's1');
+  assert.ok(survivorSick(s, s.cards[elf]));
+});
+
+test('an Aura goes to the graveyard with its host; Equipment stays on the battlefield', () => {
+  let s = run(castTop(game([titan, card('Rancor'), card('Sword')]), 3), { t: 'SET_OPT', k: 'tokensPersist', v: true });
+  const [t, aura, sword] = ['Grave Titan', 'Rancor', 'Sword'].map(n => idOf(s, n));
+  s = run(s, { t: 'ATTACH', id: aura, host: t, aura: true }, { t: 'ATTACH', id: sword, host: t, aura: false });
+  assert.equal(s.cards[aura].attachedTo, t);
+  s = run(s, { t: 'MOVE', ids: [t], to: 'graveyard' });
+  assert.equal(zoneOf(s, aura), 'graveyard');
+  assert.equal(zoneOf(s, sword), 'battlefield');
+  assert.equal(s.cards[sword].attachedTo, null);
+});
+
+test('no attachment chains: you cannot attach to something that is itself attached', () => {
+  let s = castTop(game([titan, card('Rancor'), card('Sword')]), 3);
+  const [t, aura, sword] = ['Grave Titan', 'Rancor', 'Sword'].map(n => idOf(s, n));
+  s = run(s, { t: 'ATTACH', id: aura, host: t, aura: true }, { t: 'ATTACH', id: sword, host: aura });
+  assert.equal(s.cards[sword].attachedTo ?? null, null);
+});
+
+test('FLIP transforms a double-faced card and back', () => {
+  let s = castTop(game([titan]), 1);
+  const id = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'FLIP', ids: [id] });
+  assert.equal(s.cards[id].flipped, true);
+  assert.equal(run(s, { t: 'FLIP', ids: [id] }).cards[id].flipped, false);
+});
+
+/* ----- Survivor seats ----- */
+
+// A seat 's1' with a 12-card deck (one commander), the hand drawn, and `walls` Wall tokens in play.
+function withSeat(s, walls = 1) {
+  const entries = [{ ref: 'cmdr', name: 'Commander', section: 'commander' },
+    ...Array.from({ length: 11 }, (_, i) => ({ ref: `c${i}`, name: i % 2 ? 'Forest' : 'Elf', section: 'main' }))];
+  s = run(s, { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'SEAT_DECK', seat: 's1', entries, deckName: 'Elves' });
+  for (let i = 0; i < walls; i++) s = run(s, { t: 'CREATE', ref: 'wall', name: 'Wall', n: 1, creature: true, owner: 's1' });
+  return s;
+}
+
+test('SEAT_DECK: commander to the command zone, library in the given order, 7 cards drawn', () => {
+  const entries = [{ ref: 'cmdr', name: 'Commander', section: 'commander' },
+    ...Array.from({ length: 9 }, (_, i) => ({ ref: `c${i}`, name: `Card ${i}`, section: 'main' }))];
+  const order = [8, 7, 6, 5, 4, 3, 2, 1, 0];
+  const s = run(game([zombie]), { t: 'SEAT_DECK', seat: 's1', name: 'Ann', entries, order, deckName: 'Test' });
+  const seat = seatOf(s, 's1');
+  assert.equal(seat.zones.command.length, 1);
+  assert.ok(s.cards[seat.zones.command[0]].commander);
+  assert.equal(seat.zones.hand.length, 7);
+  assert.equal(s.cards[seat.zones.hand[0]].name, 'Card 8');
+  assert.equal(seat.zones.library.length, 2);
+});
+
+test('SEAT_DECK ignores an order that is not a shuffle of the deck', () => {
+  const entries = Array.from({ length: 3 }, (_, i) => ({ ref: `c${i}`, name: `Card ${i}` }));
+  const s = run(game([zombie]), { t: 'SEAT_DECK', seat: 's1', entries, order: [0, 0, 1], hand: 0 });
+  assert.deepEqual(s.seats.s1.zones.library.map(id => s.cards[id].name), ['Card 0', 'Card 1', 'Card 2']);
+});
+
+test('mulligan, then keep with cards on the bottom', () => {
+  let s = withSeat(game([zombie]), 0);
+  const seat = () => s.seats.s1;
+  const all = [...seat().zones.library, ...seat().zones.hand];
+  s = run(s, { t: 'SEAT_MULLIGAN', seat: 's1', order: [...all].reverse(), n: 7 });
+  assert.equal(seat().mull, 1);
+  assert.equal(seat().zones.hand.length, 7);
+  const bottom = seat().zones.hand[0];
+  s = run(s, { t: 'SEAT_KEEP', seat: 's1', ids: [bottom] });
+  assert.equal(seat().kept, true);
+  assert.equal(seat().zones.hand.length, 6);
+  assert.equal(seat().zones.library.at(-1), bottom);
+});
+
+test('a mulligan with a stale library order is ignored', () => {
+  const s = withSeat(game([zombie]), 0);
+  assert.deepEqual(run(s, { t: 'SEAT_MULLIGAN', seat: 's1', order: [1, 2, 3] }), s);
+});
+
+test('Survivors untap and draw at the start of their turn; UNTAP_ALL and SEAT_DRAW', () => {
+  let s = withSeat(game([zombie]));
+  const wall = s.seats.s1.zones.battlefield[0];
+  s = run(s, { t: 'TAP', ids: [wall], v: true }, { t: 'UNTAP_ALL', seat: 's1' });
+  assert.equal(s.cards[wall].tapped, false);
+  const hand = s.seats.s1.zones.hand.length;
+  assert.equal(run(s, { t: 'SEAT_DRAW', seat: 's1', n: 2 }).seats.s1.zones.hand.length, hand + 2);
+});
+
+test('gaining control of a Horde creature; it goes back to the Horde when it dies', () => {
+  let s = withSeat(castTop(game([titan]), 1));
+  const t = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'TAKE', ids: [t], seat: 's1', to: 'battlefield' });
+  assert.equal(s.cards[t].owner, 's1');
+  assert.ok(s.seats.s1.zones.battlefield.includes(t));
+  s = run(s, { t: 'MOVE', ids: [t], to: 'graveyard' });
+  assert.equal(s.cards[t].owner, undefined);
+  assert.ok(s.zones.graveyard.includes(t));
+});
+
+test('exiling the top of the Horde library for a Survivor ("Exiled by you")', () => {
+  let s = withSeat(game([titan, zombie]));
+  const t = s.zones.library[0];
+  s = run(s, { t: 'TAKE', ids: [t], seat: 's1', to: 'stolen' });
+  assert.ok(s.seats.s1.zones.stolen.includes(t));
+  s = run(s, { t: 'MOVE', ids: [t], to: 'battlefield' });             // the Survivor plays it
+  assert.ok(s.seats.s1.zones.battlefield.includes(t));
+});
+
+test('a borrowed card goes home when its Survivor loads a new deck', () => {
+  let s = withSeat(castTop(game([titan]), 1));
+  const t = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'TAKE', ids: [t], seat: 's1', to: 'battlefield' }, { t: 'SEAT_DECK', seat: 's1', entries: [], hand: 0 });
+  assert.ok(s.zones.graveyard.includes(t));
+});
+
+test('GY_TO_LIBRARY shuffles chosen graveyard cards back in, in the given order', () => {
+  let s = run(game([titan, card('Ooze'), card('Wall')]), { t: 'MILL', n: 2 });
+  const [t, o] = [idOf(s, 'Grave Titan'), idOf(s, 'Ooze')];
+  const w = idOf(s, 'Wall');
+  s = run(s, { t: 'GY_TO_LIBRARY', ids: [t], order: [t, w] });
+  assert.deepEqual(s.zones.library, [t, w]);
+  assert.deepEqual(s.zones.graveyard, [o]);
+});
+
+test('commander deaths are counted, never below 0', () => {
+  let s = withSeat(game([zombie]));
+  const c = s.seats.s1.zones.command[0];
+  s = run(s, { t: 'CMD_DEATH', id: c, d: 1 }, { t: 'CMD_DEATH', id: c, d: 1 });
+  assert.equal(s.cards[c].deaths, 2);
+  assert.equal(run(s, { t: 'CMD_DEATH', id: c, d: -5 }).cards[c].deaths, 0);
+});
+
+test('LANE: a card can be moved to another lane, or back to automatic', () => {
+  let s = withSeat(game([zombie]));
+  const wall = s.seats.s1.zones.battlefield[0];
+  s = run(s, { t: 'LANE', ids: [wall], lane: 'oth' });
+  assert.equal(s.cards[wall].lane, 'oth');
+  assert.equal(run(s, { t: 'LANE', ids: [wall], lane: 'bogus' }).cards[wall].lane, null);
+});
+
+test('the log keeps the last 400 entries', () => {
+  let s = game([zombie]);
+  for (let i = 0; i < 450; i++) s = run(s, { t: 'NOTE', msg: `note ${i}` });
+  assert.equal(s.log.length, 400);
+  assert.equal(s.log.at(-1).msg, 'note 449');
+});

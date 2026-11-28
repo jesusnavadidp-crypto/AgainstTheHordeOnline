@@ -3,6 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { importDeck } from './importers.js';
 
@@ -10,6 +11,19 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.resolve(here, '../horde');
 const { reduce } = await import(pathToFileURL(path.join(WEB, 'js/game.js')).href);
 const { stampLog } = await import(pathToFileURL(path.join(WEB, 'js/stamp.js')).href);
+const { validAction, SEAT_ACTIONS } = await import(pathToFileURL(path.join(WEB, 'js/actions.js')).href);
+
+// The build: a hash of the web files this server started with. It's written into index.html,
+// and clients send it back on create/join, so a tab loaded before a deploy is told to reload
+// (old rules running against the new server would desync the room).
+function hashDir(dir, h) {
+  for (const f of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const p = path.join(dir, f.name);
+    if (f.isDirectory()) hashDir(p, h); else { h.update(f.name); h.update(fs.readFileSync(p)); }
+  }
+  return h;
+}
+const BUILD = hashDir(WEB, crypto.createHash('sha256')).digest('hex').slice(0, 12);
 
 const PORT = process.env.PORT ?? 8787;
 const ROOMS_FILE = process.env.ROOMS_FILE ?? path.join(here, 'rooms.json'); // env override is for tests
@@ -47,6 +61,10 @@ const server = http.createServer((req, res) => {
   if (file !== WEB && !file.startsWith(WEB + path.sep)) return fail(404);
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return fail(404);
+    if (file === path.join(WEB, 'index.html')) {
+      res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store' });
+      return res.end(fs.readFileSync(file, 'utf8').replace('<meta name="build" content="dev">', `<meta name="build" content="${BUILD}">`));
+    }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   });
@@ -104,46 +122,6 @@ const cleanName = (n) => (typeof n === 'string' ? n.trim().slice(0, 24) : '') ||
 const stampAll = (state, name) => { for (const e of state.log ?? []) if (e.by === undefined) e.by = name; return state; };
 const isState = (s) => s && typeof s === 'object' && !Array.isArray(s) && s.zones && s.cards && Array.isArray(s.log);
 
-// Reject malformed actions before they reach the reducer (a bad one could corrupt or hang a room).
-const ACTIONS = new Set(['MOVE', 'REVEAL', 'DRAW', 'GATHER_CASTS', 'CAST_REVEALED', 'RESOLVE_STACK', 'START_HORDE_TURN', 'PHASE',
-  'BEGIN_COMBAT', 'ATTACK', 'BLOCK', 'END_COMBAT', 'END_SURVIVOR_TURN', 'LIFE', 'POISON', 'HORDE_LIFE', 'MILL', 'DAMAGE_HORDE',
-  'TAP', 'COUNTER', 'CREATE', 'SHUFFLE', 'ANTHEM', 'NOTE',
-  'SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SURVIVOR_ATTACK', 'GY_TO_LIBRARY', 'SET_OPT', 'ATTACH', 'FLIP', 'CMD_DEATH', 'SEAT_KEEP', 'LANE', 'ORDER', 'TAKE']);
-const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-const num = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e6;
-const str = (v, max = 500) => typeof v === 'string' && v.length <= max;
-const idList = (v) => Array.isArray(v) && v.length <= 5000 && v.every(x => int(x, 0, 1e7));
-const SECTIONS = new Set(['commander', 'main', 'side', 'maybe']);
-const entry = (e) => e && typeof e === 'object' && str(e.ref, 64) && str(e.name, 200) && (e.section === undefined || SECTIONS.has(e.section))
-  && (e.type === undefined || str(e.type, 20));
-function validAction(a) {
-  if (!a || typeof a !== 'object' || !ACTIONS.has(a.t)) return false;
-  for (const k of ['d', 'damage', 'poison']) if (k in a && !num(a[k])) return false;
-  if ('v' in a && !num(a.v) && typeof a.v !== 'boolean') return false;          // TAP/BLOCK/ATTACK use booleans
-  for (const k of ['ids', 'order', 'kill', 'tap']) if (k in a && !idList(a[k])) return false;
-  if ('n' in a && !int(a.n, 0, 500)) return false;
-  for (const k of ['id', 'by', 'host', 'target']) if (k in a && a[k] !== null && !int(a[k], 0, 1e7)) return false;
-  if ('hand' in a && !int(a.hand, 0, 30)) return false;
-  if ('aura' in a && typeof a.aura !== 'boolean') return false;
-  if ('after' in a && typeof a.after !== 'boolean') return false;
-  if (a.t === 'ORDER' && !int(a.target, 0, 1e7)) return false;
-  if (['ATTACH', 'CMD_DEATH'].includes(a.t) && !int(a.id, 0, 1e7)) return false;
-  if ('lane' in a && a.lane !== null && !['cre', 'oth', 'land'].includes(a.lane)) return false;
-  if ('freeMull' in a && typeof a.freeMull !== 'boolean') return false;
-  if ('kind' in a && !['loyalty', 'generic'].includes(a.kind)) return false;
-  if (a.t === 'CMD_DEATH' && !int(Math.abs(a.d), 1, 10)) return false;
-  if (a.t === 'SET_OPT' && !(a.k === 'tokensPersist' && typeof a.v === 'boolean')) return false;
-  if ('setupLeft' in a && !int(a.setupLeft, 0, 3)) return false;
-  for (const k of ['to', 'pos', 'phase', 'from', 'ref', 'name', 'msg', 'deckName']) if (k in a && !str(a[k])) return false;
-  // Seat ids are client ids (UUIDs, or 'local'): never anything like __proto__.
-  for (const k of ['seat', 'owner']) if (k in a && a[k] !== undefined && !(typeof a[k] === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(a[k]))) return false;
-  if (['END_COMBAT', 'SURVIVOR_ATTACK'].includes(a.t) && !(num(a.damage) && a.damage >= 0)) return false;
-  if (['MOVE', 'TAP', 'COUNTER', 'BLOCK', 'ATTACK', 'BEGIN_COMBAT', 'FLIP', 'LANE', 'ORDER', 'TAKE'].includes(a.t) && !Array.isArray(a.ids)) return false;
-  if ('entries' in a && !(Array.isArray(a.entries) && a.entries.length <= 400 && a.entries.every(entry))) return false;
-  if ('counters' in a && !(Array.isArray(a.counters) && a.counters.length <= 200 && a.counters.every(x => Array.isArray(x) && int(x[0], 0, 1e7) && num(x[1])))) return false;
-  return true;
-}
-
 function leave(ws) {
   const c = conns.get(ws);
   if (!c) return;
@@ -176,6 +154,7 @@ function handle(ws, m) {
     case 'create': case 'join': {
       const id = typeof m.clientId === 'string' ? m.clientId.slice(0, 64) : '';
       if (!id) return err('bad-message', 'clientId required');
+      if (m.build !== BUILD) return err('outdated', 'A new version of the game is out: reload the page');
       const name = cleanName(m.name);
       if (m.t === 'create') {
         if (!isState(m.state)) return err('bad-message', 'state required');
@@ -194,7 +173,7 @@ function handle(ws, m) {
         const bad = (msg) => send(ws, { t: 'error', code: 'bad-action', msg, nonce: m.nonce });
         if (!validAction(m.a)) return bad('Invalid action');
         // Players may only change their own seat (their deck, draws, name).
-        if (['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP'].includes(m.a.t) && m.a.seat !== c.id) return bad('That is another player\'s seat');
+        if (SEAT_ACTIONS.has(m.a.t) && m.a.seat !== c.id) return bad('That is another player\'s seat');
         let next;
         try { next = stampLog(reduce(room.state, structuredClone(m.a)), c.name); } catch (e) { return bad(String(e.message ?? e)); }
         // Only real changes become undo steps (a no-op, e.g. a duplicate button press, must not).
@@ -237,4 +216,4 @@ wss.on('connection', (ws) => {
   ws.on('error', () => {});
 });
 
-server.listen(PORT, () => console.log(`Horde Table on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Horde Table on http://localhost:${PORT} (build ${BUILD})`));

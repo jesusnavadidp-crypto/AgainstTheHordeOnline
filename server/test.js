@@ -15,6 +15,9 @@ const port = await new Promise(r => { const s = net.createServer().listen(0, () 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'horde-test-'));
 const child = spawn('node', ['server.js'], { cwd: here, env: { ...process.env, PORT: port, ROOMS_FILE: path.join(tmp, 'rooms.json') }, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise(r => child.stdout.on('data', d => String(d).includes('Horde Table on') && r()));
+// The build the server writes into index.html; clients must send it on create/join.
+const build = (await (await fetch(`http://localhost:${port}/`)).text()).match(/<meta name="build" content="([0-9a-f]{12})">/)?.[1];
+assert.ok(build, 'index.html carries the server build');
 
 // A client queues incoming messages; next(pred) resolves with the first matching one.
 function client() {
@@ -29,7 +32,8 @@ function client() {
     return new Promise((res, rej) => { waiters.push({ pred, res }); setTimeout(() => rej(new Error('timeout')), ms); });
   };
   const open = new Promise(r => ws.on('open', r));
-  return { ws, next, open, send: o => ws.send(typeof o === 'string' ? o : JSON.stringify(o)) };
+  const send = o => ws.send(typeof o === 'string' ? o : JSON.stringify(['create', 'join'].includes(o.t) && !('build' in o) ? { ...o, build } : o));
+  return { ws, next, open, send };
 }
 const is = t => m => m.t === t;
 
@@ -115,14 +119,14 @@ await check('join unknown room -> no-room', async () => {
 
 await check('disconnect -> players online:false; reconnect keeps one entry', async () => {
   B.ws.close();
-  let p = await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cb')?.online === false);
+  await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cb')?.online === false);
   const B2 = client(); await B2.open;
   B2.send({ t: 'join', clientId: 'cb', name: 'Bob', room: code });
   const j = await B2.next(is('joined'));
   assert.equal(j.players.length, 3);
   assert.equal(j.players.filter(x => x.id === 'cb').length, 1);
   assert.equal(j.players.find(x => x.id === 'cb').online, true);
-  p = await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cb')?.online === true);
+  await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cb')?.online === true);
   B2.ws.close();
 });
 
@@ -130,6 +134,15 @@ await check('reset replaces state, clears undo', async () => {
   A.send({ t: 'reset', state: { ...state, life: 40 } });
   const s = await A.next(is('state'));
   assert.equal(s.reason, 'reset'); assert.equal(s.state.life, 40); assert.equal(s.canUndo, false);
+});
+
+await check('outdated build -> told to reload', async () => {
+  const C = client(); await C.open;
+  C.send({ t: 'join', clientId: 'cc', name: 'Cy', room: code, build: 'old' });
+  assert.equal((await C.next(is('error'))).code, 'outdated');
+  C.send({ t: 'create', clientId: 'cc', name: 'Cy', state, build: undefined });
+  assert.equal((await C.next(is('error'))).code, 'outdated');
+  C.ws.close();
 });
 
 const get = (p) => fetch(`http://localhost:${port}${p}`);
@@ -158,7 +171,7 @@ await check('static: missing file 404', async () => { const r = await get('/nope
 await check('healthz: 204 keep-alive', async () => { const r = await get('/healthz'); assert.equal(r.status, 204); await r.arrayBuffer(); });
 
 A.ws.close();
-child.kill();
+await new Promise(r => { child.on('exit', r); child.kill(); });   // let its last save finish first
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `\n${failed} check(s) FAILED` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

@@ -13,7 +13,7 @@ const HEADERS = {
 
 function headerOf(line) {
   let s = line.trim().replace(/^(\/\/|#)+\s*/, '').replace(/[:\s]+$/, '');
-  s = s.replace(/\s*[\(\[]\s*\d+\s*[\)\]]$/, '').replace(/^\*+|\*+$/g, '').trim(); // "Mainboard (60)"
+  s = s.replace(/\s*[([]\s*\d+\s*[)\]]$/, '').replace(/^\*+|\*+$/g, '').trim(); // "Mainboard (60)"
   return HEADERS[s.toLowerCase()] ?? null;
 }
 
@@ -24,7 +24,7 @@ export function parseDecklist(text) {
   const entries = []; // { count, name, set, collector, section, block, explicit }
   let section = 'main', explicit = false, block = 0, sawBlank = false;
 
-  const lines = String(text ?? '').replace(/^﻿/, '').split(/\r?\n/);
+  const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/);
   lines.forEach((raw, i) => {
     let line = raw.trim();
     if (!line) { sawBlank = true; return; }
@@ -44,7 +44,7 @@ export function parseDecklist(text) {
     // Strip decoration: foil markers, ^tags^, [Category], trailing (SET) collector.
     rest = rest.replace(/\s*\*[FfEe]\*\s*/g, ' ').replace(/\s*\^[^^]*\^/g, '').trim();
     let set, collector;
-    const sc = rest.match(/^(.*?)\s+[\(\[]([A-Za-z0-9]{2,6})[\)\]](?:\s+([A-Za-z0-9★†\-]+))?(?:\s+\*?[FfEe]\*?)?(?:\s+\[[^\]]*\])*$/);
+    const sc = rest.match(/^(.*?)\s+[([]([A-Za-z0-9]{2,6})[)\]](?:\s+([A-Za-z0-9★†-]+))?(?:\s+\*?[FfEe]\*?)?(?:\s+\[[^\]]*\])*$/);
     if (sc && sc[1]) { rest = sc[1]; set = sc[2].toLowerCase(); collector = sc[3]; }
     rest = rest.replace(/\s*\[[^\]]*\]\s*$/, '').replace(/\s+/g, ' ').trim();
 

@@ -1,6 +1,7 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
-import { PILES, canAttack, survivorSick } from './game.js?v=19';
+import { PILES, canAttack, survivorSick } from './game.js';
+import { face, hasKw, autoLane, isWalker, power } from './rules.js';
 
 const els = new Map();          // entity key -> element
 let prevZone = {};              // card id -> zone at last render
@@ -10,35 +11,9 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DUR = reduced ? 0 : 520;
 let view = { me: null, seat: null };   // whose board is shown in the Survivor dock, and who "I" am
 
-// The face a card shows: the back of a double-faced card once it has transformed.
-export function face(db, c) {
-  const d = db[c?.ref] || {};
-  if (!d.back) return d;
-  return c?.flipped ? { ...d, ...d.back } : { ...d, name: d.name.split(' // ')[0] };
-}
-// Keyword on the card's own keyword line (e.g. "Flying, haste").
-export function hasKw(db, c, kw) {
-  return new RegExp(`^(?:[\\w' -]+, )*${kw}\\b`, 'im').test(face(db, c).text || '');
-}
-// Lane on a Survivor's board: the player's choice, else by the face that's up.
-export function autoLane(db, c) {
-  const t = face(db, c).type || '';
-  return /\bCreature\b/.test(t) || (!t && c.creature) ? 'cre' : /\bLand\b/.test(t) ? 'land' : 'oth';
-}
 const LANE_CONT = { cre: 'seat-creatures', oth: 'seat-other', land: 'seat-lands' };
-export const isWalker = (db, c) => /\bPlaneswalker\b/.test(face(db, c).type || '');
 const onBattlefield = (s, c) => (c.owner ? s.seats?.[c.owner]?.zones.battlefield : s.zones.battlefield)?.includes(c.id);
 const isLib = z => z === 'library' || /:library$/.test(z || '');
-
-export function power(s, db, c) {
-  const d = face(db, c);
-  const p = parseInt(d.power), t = parseInt(d.toughness);
-  return {
-    p: (isNaN(p) ? 0 : p) + c.counters + (c.owner ? 0 : s.anthem),
-    t: (isNaN(t) ? 0 : t) + c.counters + (c.owner ? 0 : s.anthem),
-    raw: d.power != null,
-  };
-}
 
 function entities(s, db) {
   const out = { 'bf-creatures': [], 'bf-other': [], 'attack-lane': [], 'reveal-lane': [], 'stack-lane': [], 'hand-row': [],

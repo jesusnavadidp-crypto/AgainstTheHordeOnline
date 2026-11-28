@@ -5,10 +5,19 @@
   "description": "Animated online table for Magic: The Gathering Horde mode",
   "scripts": {
     "build": "npm --prefix server ci",
-    "start": "node server/server.js"
+    "start": "node server/server.js",
+    "test": "node --test test/*.test.js && node server/test.js && OFFLINE=1 node server/test-import.js",
+    "test:live": "node server/test-import.js",
+    "lint": "eslint .",
+    "check": "npm run lint && npm test"
   },
   "engines": {
     "node": ">=20"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.14.0"
+  }
 }

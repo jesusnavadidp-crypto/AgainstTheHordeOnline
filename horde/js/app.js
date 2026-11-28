@@ -1,10 +1,12 @@
-import { DECKS, parseDeck, buildLibrary, shuffle } from './deck.js?v=19';
-import { db, ensure, resolveNames, searchTokens, resolveDeck } from './scryfall.js?v=19';
-import { parseDecklist } from './decklist.js?v=19';
-import { initState, reduce, zoneOf, canAttack, status, PILES, survivorSick, seatOf } from './game.js?v=19';
-import { render, resetView, power, esc, hasKw, face, isWalker, autoLane } from './view.js?v=19';
-import { stampLog } from './stamp.js?v=19';
-import { connectNet, clientId } from './net.js?v=19';
+import { DECKS, parseDeck, buildLibrary, shuffle } from './deck.js';
+import { db, ensure, resolveNames, searchTokens, resolveDeck } from './scryfall.js';
+import { parseDecklist } from './decklist.js';
+import { initState, reduce, zoneOf, canAttack, status, survivorSick, seatOf } from './game.js';
+import { render, resetView, esc } from './view.js';
+import { stampLog } from './stamp.js';
+import { power, hasKw, face, isWalker, autoLane, combatHits as computeCombat } from './rules.js';
+import { connectNet, clientId } from './net.js';
+import { validAction } from './actions.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -229,6 +231,8 @@ function dispatch(a, undoable = true) {
     const nonce = `${online.me.id}:${++nonceN}`;
     return new Promise(res => { pending.set(nonce, res); net.send({ t: 'act', a, checkpoint: undoable, nonce }); });
   }
+  // A room server would reject this action: flag it here, so it shows up when testing solo too.
+  if (!validAction(a)) console.error('This action would be rejected online:', a);
   if (undoable) { history.push(state); if (history.length > 100) history.shift(); }
   const prev = state;
   state = reduce(state, a);
@@ -321,6 +325,7 @@ async function handleNet(m) {
       else if (m.code === 'busy') toast(m.msg);
       else if (m.code === 'bad-action') { if (pending.has(m.nonce)) { pending.get(m.nonce)({ before: null }); pending.delete(m.nonce); } else dropPending(); console.warn('server rejected an action:', m.msg); }
       else if (m.code === 'not-in-room') dropPending();
+      else if (m.code === 'outdated') { net.close(); net = null; online = null; dropPending(); renderRoom(); showUpdateBar(); }
       else if (m.code === 'replaced') { net.close(); net = null; online = null; dropPending(); renderRoom(); showSetup(); setNetMsg('This game was opened in another tab.'); }
       else console.warn('server:', m);
       break;
@@ -333,6 +338,16 @@ function cueRemote(a, prev) {
   else if (a.t === 'BEGIN_COMBAT' && a.ids.length && prev.phase !== 'combat') banner('THE HORDE ATTACKS');
   else if (a.t === 'END_SURVIVOR_TURN' && state.phase === 'setup') banner(`SETUP TURN ${4 - state.setupLeft}`);
   else if (a.t === 'PHASE' && a.phase === 'main' && madeTokenRefs().length) openTokens();
+}
+
+// The server runs newer code than this tab: reloading picks it up (and rejoins the room from the link).
+function showUpdateBar() {
+  if ($('#update-bar')) return;
+  const bar = document.createElement('div');
+  bar.id = 'update-bar';
+  bar.innerHTML = '<span>A new version of Horde Table is out.</span><button class="btn">Reload</button>';
+  bar.querySelector('button').addEventListener('click', () => location.reload());
+  document.body.appendChild(bar);
 }
 
 function toast(text) {
@@ -415,69 +430,8 @@ const PHASE_TEXT = {
   survivors: s => `Survivors turn ${s.turn}`,
 };
 
-// Combat keywords read from the card's own keyword line in its rules text.
-function kw(c) {
-  const t = db[c.ref]?.text || '';
-  const line = name => new RegExp(`^(?:[\\w' -]+, )*${name}\\b`, 'im');
-  return {
-    wither: line('wither').test(t), deathtouch: line('deathtouch').test(t), trample: line('trample').test(t),
-    firstStrike: line('first strike').test(t) || line('double strike').test(t), double: line('double strike').test(t),
-    indestructible: line('indestructible').test(t),
-    infect: line('infect').test(t),
-    toxic: +(t.match(new RegExp(`^(?:[\\w' -]+, )*toxic (\\d+)`, 'im'))?.[1] || 0),
-    poisonous: +(t.match(/^Poisonous (\d+)/im)?.[1] || 0),
-  };
-}
-
-// What combat does: damage/poison to the Survivors, and the results of each block
-// (creatures that die, -1/-1 counters from infect/wither). Simplified: one blocker per
-// attacker, first/double strike decide who hits first, damage that isn't lethal is ignored.
-function combatHits() {
-  let damage = 0, poison = 0;
-  const kill = new Set(), counters = [];
-  const P = c => power(state, db, c);
-  const onField = c => zoneOf(state, c.id) === 'battlefield';
-  for (const id of state.zones.battlefield) {
-    const a = state.cards[id];
-    if (!a.attacking) continue;
-    const ka = kw(a), pa = Math.max(0, P(a).p);
-    const b = a.blocked && a.blockedBy && state.cards[a.blockedBy] && onField(state.cards[a.blockedBy]) ? state.cards[a.blockedBy] : null;
-    if (a.blocked && !b) continue;                       // blocked by something off the table (or already gone)
-    if (!b) {
-      const dmg = pa * (ka.double ? 2 : 1);
-      if (ka.infect) poison += dmg; else damage += dmg;
-      if (pa > 0) poison += (ka.toxic + ka.poisonous) * (ka.double ? 2 : 1);
-      continue;
-    }
-    // Blocked: a first-strike damage step, then the regular one (double strike deals in both).
-    const kb = kw(b), pb = Math.max(0, P(b).p);
-    const side = (c, k, p) => ({ c, k, p, t: P(c).t, dmg: 0, minus: 0, dead: false });
-    const A = side(a, ka, pa), B = side(b, kb, pb);
-    const deal = (src, dst) => {
-      if (src.dead || src.p <= 0) return;
-      if (src.k.infect || src.k.wither) dst.minus += src.p; else dst.dmg += src.p;
-      if (src.k.deathtouch && !dst.k.indestructible) dst.deathtouched = true;
-    };
-    const settle = x => { x.dead = x.minus >= x.t || (!x.k.indestructible && (x.dmg >= x.t - x.minus || x.deathtouched)); };
-    if (ka.firstStrike) deal(A, B);
-    if (kb.firstStrike) deal(B, A);
-    settle(A); settle(B);
-    if (!ka.firstStrike || ka.double) deal(A, B);
-    if (!kb.firstStrike || kb.double) deal(B, A);
-    settle(A); settle(B);
-    if (A.minus) counters.push([a.id, -A.minus]);
-    if (B.minus) counters.push([b.id, -B.minus]);
-    if (A.dead) kill.add(a.id);
-    if (B.dead) kill.add(b.id);
-    if (ka.trample) {                                       // excess over what's lethal goes through
-      const lethal = ka.deathtouch ? 1 : Math.max(0, P(b).t);
-      const excess = pa * (ka.double ? 2 : 1) - lethal;
-      if (excess > 0) { if (ka.infect) poison += excess; else damage += excess; poison += ka.toxic + ka.poisonous; }
-    }
-  }
-  return { damage, poison, kill: [...kill], counters };
-}
-function incoming() { return combatHits().damage; }
+// What combat does (see rules.js): the END_COMBAT payload for the current state.
+const combatHits = () => computeCombat(state, db);
 
 // The Horde's turn is mid-way but nobody is driving it (this player isn't, and no action
 // has arrived for a few seconds): offer to resume it.
