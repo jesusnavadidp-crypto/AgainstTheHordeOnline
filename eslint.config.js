@@ -6,7 +6,7 @@ import globals from 'globals';
 const SHARED = ['horde/js/game.js', 'horde/js/rules.js', 'horde/js/actions.js', 'horde/js/stamp.js', 'horde/js/decklist.js'];
 
 export default [
-  { ignores: ['**/node_modules/'] },
+  { ignores: ['**/node_modules/', '.claude/'] },              // .claude/ holds local worktrees
   js.configs.recommended,
   {
     languageOptions: { ecmaVersion: 2024, sourceType: 'module' },
