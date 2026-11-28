@@ -35,7 +35,7 @@ export function power(s, db, c) {
 
 // Combat keywords read from the card's own keyword line in its rules text.
 export function keywords(db, c) {
-  const t = db[c.ref]?.text || '';
+  const t = face(db, c).text || '';
   const line = name => new RegExp(`^(?:[\\w' -]+, )*${name}\\b`, 'im');
   return {
     wither: line('wither').test(t), deathtouch: line('deathtouch').test(t), trample: line('trample').test(t),

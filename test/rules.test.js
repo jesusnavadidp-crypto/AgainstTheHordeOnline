@@ -70,6 +70,12 @@ test('trample: damage beyond lethal goes through; with deathtouch, 1 is lethal',
   assert.equal(combatHits(fight(['golem'], ['wall'], [[0, 0]]).s, db).damage, 2);
 });
 
+test('a transformed card fights with its back face keywords', () => {
+  let { s, a } = fight(['wolf'], ['bear'], [[0, 0]]);
+  s = run(s, { t: 'FLIP', ids: [a[0]] });                            // a 4/4 trampler blocked by a 2/2
+  assert.equal(combatHits(s, db).damage, 2);
+});
+
 test('wither leaves -1/-1 counters instead of damage', () => {
   const { s, b } = fight(['wither'], ['wall'], [[0, 0]]);
   const r = combatHits(s, db);
