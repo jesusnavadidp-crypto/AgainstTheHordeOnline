@@ -34,6 +34,12 @@ test('actions the app sends are accepted', () => {
     { t: 'SET_OPT', k: 'tokensPersist', v: true },
     { t: 'CMD_DEATH', id: 7, d: -1 },
     { t: 'ORDER', ids: [1], target: 2, after: true },
+    { t: 'BEGIN_COMBAT', ids: [1, 2], tap: [1] },
+    { t: 'ATTACK', ids: [3], v: true, tap: [3] },
+    { t: 'KW', ids: [1, 2], kw: 'vigilance', on: true },
+    { t: 'KW', ids: [1], kw: 'defender', on: null },
+    { t: 'AUTO_KW', on: false },
+    { t: 'AUTO_KW', seat: 'a1b2-c3', on: true },
   ];
   for (const a of ok) assert.ok(validAction(a), JSON.stringify(a));
 });
@@ -54,6 +60,13 @@ test('malformed actions are rejected', () => {
     { t: 'CMD_DEATH', id: 1, d: 50 },
     { t: 'NOTE', msg: 'x'.repeat(501) },
     { t: 'SEAT_DECK', seat: 's', entries: [{ name: 'no ref' }] },
+    { t: 'BEGIN_COMBAT', ids: [1], tap: 'all' },
+    { t: 'ATTACK', ids: [1], v: true, tap: [-1] },
+    { t: 'KW', ids: [1], kw: 'flying', on: true },
+    { t: 'KW', ids: [1], kw: 'vigilance', on: 'yes' },
+    { t: 'KW', kw: 'vigilance', on: true },                            // no ids
+    { t: 'AUTO_KW', on: 1 },
+    { t: 'AUTO_KW', seat: '__proto__', on: true },
   ];
   for (const a of bad) assert.ok(!validAction(a), JSON.stringify(a));
 });

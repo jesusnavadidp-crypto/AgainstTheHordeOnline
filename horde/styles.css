@@ -882,3 +882,27 @@ body.dock-compact .dock-board .lane-row { display: none !important; }
 .seg .seg-custom { min-width: 64px; border-style: dashed; color: var(--ink3); }
 .seg .seg-custom.on { border-style: solid; }
 .seg .seg-custom:not(.on):hover { color: var(--ink); border-color: var(--gold); }
+/* menu sections, check marks and notes (card abilities, side settings) */
+.menu .mh { margin: 8px 10px 2px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
+.menu .mnote { max-width: 250px; margin: 2px 10px 6px; font-size: 11px; line-height: 1.4; color: var(--ink3); }
+.menu .mi > span { display: flex; align-items: center; gap: 8px; }
+.menu .mi .ck { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--ink3); transition: .15s var(--ease); }
+.menu .mi.checked .ck { border-color: var(--gold); background: var(--gold) radial-gradient(circle, var(--bg0) 0 2.5px, transparent 3px); box-shadow: 0 0 0 3px rgba(217,180,91,.18); }
+/* a side's settings button: the Horde's under its piles, each Survivor's next to their board title */
+.side-set { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 7px; border-radius: 999px; font-size: 11px; white-space: nowrap;
+  color: var(--ink2); background: rgba(255,255,255,.04); border: 1px solid var(--line); transition: .15s var(--ease); }
+.side-set[hidden] { display: none; }
+.side-set .gear { font-size: 13px; color: var(--gold); transition: transform .3s var(--ease); }
+.side-set:not(:disabled):hover { color: var(--ink); background: rgba(255,255,255,.1); border-color: rgba(217,180,91,.5); }
+.side-set:not(:disabled):hover .gear { transform: rotate(60deg); }
+.side-set.off { color: var(--gold2); border-color: rgba(217,180,91,.55); }
+.side-set:disabled { cursor: default; opacity: .7; }
+.board > .horde-set { position: absolute; top: 10px; left: 12px; z-index: 3; background: var(--glass); backdrop-filter: blur(6px); }
+.dock-head .side-set { margin-right: auto; }
+.tag.kw { background: rgba(217,180,91,.16); color: var(--gold2); }
+.tag.kw.off { background: rgba(255,255,255,.05); color: var(--ink3); }
+body:not(.phase-combat) #btn-all-attack { display: none; }
+/* a tapped attacker keeps bobbing, turned sideways */
+.card.attacking.tapped .tilt { animation-name: menace-tapped; }
+@keyframes menace-tapped { 0%,100% { transform: rotate(90deg) scale(.86) translateX(0); } 50% { transform: rotate(90deg) scale(.86) translateX(-4px); } }
+@media (prefers-reduced-motion: reduce) { .card.attacking.tapped .tilt { animation: none; } }

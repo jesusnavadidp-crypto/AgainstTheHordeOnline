@@ -2,7 +2,7 @@
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { seatOf, zoneOf } from '../game.js';
-import { autoLane, isWalker } from '../rules.js';
+import { attackTaps, autoKw, autoLane, defender, hasKw, isWalker, kwOn } from '../rules.js';
 import { $, wait } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -82,13 +82,17 @@ export function itemsFor(ids, zone) {
     }
     out.push(I('Add a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1, kind: 'generic' }), { hint: c.marks ? '◆ ' + c.marks : 'any kind' }));
     if (c.marks) out.push(I('Remove a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1, kind: 'generic' })));
-    if (c.owner && c.creature && store.state.phase === 'survivors')
+    if (c.owner && c.creature && store.state.phase === 'survivors' && (c.attacking || !defender(store.state, db, c)))
       out.push(I(c.attacking ? 'Stop attacking' : 'Attack the Horde', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: !c.attacking }, false)));
     if (store.state.phase === 'combat' && c.creature && !c.owner) {
       out.push(c.attacking
         ? I('Remove from combat', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: false }))
-        : I('Add to the attack', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: true })));
+        : I('Add to the attack', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: true, tap: attackTaps(store.state, db, ids.slice(0, k)) })));
       if (c.attacking) out.push(I(c.blocked ? 'Unblock' : 'Block', k => dispatch({ t: 'BLOCK', ids: ids.slice(0, k), v: !c.blocked })));
+    }
+    if (c.creature) {
+      out.push({ head: 'Abilities' });
+      for (const kw of ['vigilance', 'defender']) out.push(I(KW_NAME[kw], k => abilityMenu(ids.slice(0, k), kw), { hint: kwState(c, kw) }));
     }
     out.push('sep');
     out.push(I(c.creature ? 'Destroy' : 'Destroy / sacrifice', mv('graveyard'), { danger: true, kbd: 'D' }));
@@ -118,6 +122,37 @@ export function itemsFor(ids, zone) {
     out.push(I('Put on bottom of library', mv('library', 'bottom')));
   }
   return out;
+}
+
+// Keyword abilities on a card: automatic (from its text, if its side applies them), or forced on or off.
+const KW_NAME = { vigilance: 'Vigilance', defender: 'Defender' };
+function kwState(c, kw) {
+  const f = c.kw?.[kw];
+  if (typeof f === 'boolean') return f ? 'On · set by hand' : 'Off · set by hand';
+  return `Auto · ${kwOn(store.state, db, c, kw) ? 'on' : 'off'}`;
+}
+function abilityMenu(ids, kw) {
+  const c = store.state.cards[ids[0]];
+  if (!c) return;
+  const f = c.kw?.[kw], side = autoKw(store.state, c.owner);
+  const set = on => dispatch({ t: 'KW', ids, kw, on });
+  openMenu(store.lastMenuAt[0], store.lastMenuAt[1], { title: `${KW_NAME[kw]} · ${c.name}${ids.length > 1 ? ` ×${ids.length}` : ''}`, items: [
+    { label: 'Automatic', check: typeof f !== 'boolean', fn: () => set(null),
+      hint: !side ? 'off for this side' : hasKw(db, c, kw) ? 'card has it' : "card doesn't have it" },
+    { label: 'Always on', check: f === true, fn: () => set(true) },
+    { label: 'Always off', check: f === false, fn: () => set(false) },
+  ] });
+}
+
+// A side's settings: whether keyword abilities (vigilance, defender) apply from card text.
+export function sideSettings(x, y, seat) {
+  const on = autoKw(store.state, seat);
+  openMenu(x, y, { title: seat ? 'Your settings' : 'Horde settings', items: [
+    { head: 'Abilities' },
+    { label: 'Apply automatically', hint: 'vigilance, defender', check: on,
+      fn: () => dispatch({ t: 'AUTO_KW', ...(seat ? { seat } : {}), on: !on }) },
+    { note: on ? 'Read from the card text. Change one card from its menu.' : 'Off: handle them by hand. Cards set by hand still count.' },
+  ] });
 }
 
 // Auras and Equipment can be attached to a permanent: from the card menu, or by dropping them on it.

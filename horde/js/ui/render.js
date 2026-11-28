@@ -2,16 +2,17 @@
 import { db } from '../scryfall.js';
 import { status } from '../game.js';
 import { render } from '../view.js';
-import { combatHits as computeCombat } from '../rules.js';
+import { allAttackers, attackTaps, autoKw, combatHits as computeCombat } from '../rules.js';
 import { $, $$ } from './dom.js';
 import { mySeat, SAVE, store } from './store.js';
 import { showSetup } from './setup.js';
 import { dispatch } from './dispatch.js';
-import { floatNum } from './fx.js';
+import { floatNum, toast } from './fx.js';
 import { renderLog, renderTokens, renderViewer } from './panels.js';
 import { fitBoards, layoutTable } from './layout.js';
 import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers } from './dock.js';
+import { sideSettings } from './cards.js';
 
 /* =================== rendering =================== */
 const PHASE_TEXT = {
@@ -94,6 +95,10 @@ export function renderAll(prev) {
   }
   else if (s.phase === 'horde-ready') btn.textContent = 'Start Horde turn';
 
+  const hk = autoKw(s), hb = $('#btn-horde-set');
+  hb.classList.toggle('off', !hk);
+  hb.lastChild.textContent = `Horde abilities: ${hk ? 'auto' : 'by hand'}`;
+
   // spotlight
   const z = s.zones;
   $('#spot-title').textContent = z.reveal.length ? 'The Horde reveals…' : z.stack.length ? (z.stack.length > 1 ? 'Spells on the stack' : 'Spell on the stack') : '';
@@ -131,11 +136,21 @@ function hudClick(e) {
   else if (b.dataset.dmg) { const i = $('#dmg-num'); i.value = Math.max(1, (+i.value || 1) + +b.dataset.dmg * mult); }
   else if (b.id === 'btn-mill') { const n = Math.max(1, +$('#dmg-num').value || 1); dispatch({ t: 'MILL', n }); $('#dmg-num').value = 1; }
   else if (b.id === 'btn-dmg') { const n = Math.max(1, +$('#dmg-num').value || 1); dispatch({ t: 'DAMAGE_HORDE', n }); $('#dmg-num').value = 1; }
+  else if (b.id === 'btn-all-attack') {
+    const ids = allAttackers(store.state, db);
+    if (!ids.length) toast('No other untapped Horde creature can join the attack.');
+    else dispatch({ t: 'ATTACK', ids, v: true, tap: attackTaps(store.state, db, ids) });
+  }
   else if (b.id === 'btn-block-all') dispatch({ t: 'BLOCK', ids: store.state.zones.battlefield.filter(id => store.state.cards[id].attacking), v: true });
   else if (b.id === 'btn-block-none') dispatch({ t: 'BLOCK', ids: store.state.zones.battlefield.filter(id => store.state.cards[id].attacking), v: false });
 }
 document.querySelector('.hud').addEventListener('click', hudClick);
 $('#survivor-life').addEventListener('click', hudClick);
+$('#btn-horde-set').addEventListener('click', e => {
+  if (!store.state) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  sideSettings(r.right + 8, r.top, null);
+});
 $('#top-dmg').addEventListener('click', hudClick);
 // Click a number to type it. Changes go out as a difference (like the +/− buttons), so they animate and log the same way.
 const typed = (get, t, min, max) => ({ min, max,

@@ -192,6 +192,76 @@ test('blocking with a new creature frees the old blocker', () => {
   assert.equal(s.cards[w1].blocking ?? null, null);
 });
 
+test('Horde attackers in `tap` tap when they attack, and untap at the next Horde turn', () => {
+  let s = skipSetup(game([titan, zombie]));
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie');
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [t, z], tap: [t] });             // the Zombie has vigilance
+  assert.ok(s.cards[t].tapped && s.cards[t].attacking);
+  assert.ok(!s.cards[z].tapped && s.cards[z].attacking);
+  s = run(s, { t: 'END_COMBAT', damage: 4 }, { t: 'END_SURVIVOR_TURN' }, { t: 'START_HORDE_TURN' });
+  assert.ok(!s.cards[t].tapped);
+});
+
+test('BEGIN_COMBAT without `tap` (an older client) taps nothing; `tap` only taps attackers', () => {
+  let s = skipSetup(game([titan, zombie]));
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie');
+  assert.ok(!run(s, { t: 'BEGIN_COMBAT', ids: [t, z] }).cards[t].tapped);
+  assert.ok(!run(s, { t: 'BEGIN_COMBAT', ids: [t], tap: [t, z] }).cards[z].tapped);
+});
+
+test('a creature added to the attack taps; taken back out, it untaps (but stays tapped if it was before)', () => {
+  let s = skipSetup(game([titan, zombie]));
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie');
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [] }, { t: 'ATTACK', ids: [t], v: true, tap: [t] });
+  assert.ok(s.cards[t].tapped && s.cards[t].attacking);
+  assert.ok(!run(s, { t: 'ATTACK', ids: [t], v: false }).cards[t].tapped);
+  s = run(s, { t: 'TAP', ids: [z], v: true }, { t: 'ATTACK', ids: [z], v: true, tap: [z] }, { t: 'ATTACK', ids: [z], v: false });
+  assert.ok(s.cards[z].tapped);
+});
+
+test('"All attack" is one ATTACK: everyone listed joins and taps (but those left out of `tap`), with one log line', () => {
+  let s = skipSetup(game([titan, zombie, zombie]));
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 3);
+  const t = idOf(s, 'Grave Titan'), [z1, z2] = idsOf(s, 'Zombie');
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [t], tap: [t] }, { t: 'ATTACK', ids: [z1, z2], v: true, tap: [z1] });
+  assert.ok([t, z1, z2].every(id => s.cards[id].attacking));
+  assert.ok(s.cards[z1].tapped && !s.cards[z2].tapped);
+  assert.equal(s.log.at(-1).msg, '2× Zombie join the attack.');
+});
+
+test('KW forces a keyword on or off per card, or back to automatic; unknown keywords are ignored', () => {
+  const s = castTop(game([titan, zombie]), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie');
+  let n = run(s, { t: 'KW', ids: [t, z], kw: 'vigilance', on: true }, { t: 'KW', ids: [t], kw: 'defender', on: false });
+  assert.deepEqual(n.cards[t].kw, { vigilance: true, defender: false });
+  assert.deepEqual(n.cards[z].kw, { vigilance: true });
+  n = run(n, { t: 'KW', ids: [t], kw: 'vigilance', on: null }, { t: 'KW', ids: [z], kw: 'vigilance', on: null });
+  assert.deepEqual(n.cards[t].kw, { defender: false });
+  assert.equal(n.cards[z].kw, undefined);                              // nothing left: automatic again
+  assert.deepEqual(run(s, { t: 'KW', ids: [t], kw: 'flying', on: true }), s);
+});
+
+test('a keyword set by hand ends when the card leaves the battlefield', () => {
+  let s = castTop(game([titan]), 1);
+  const t = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'KW', ids: [t], kw: 'defender', on: true }, { t: 'MOVE', ids: [t], to: 'hand' });
+  assert.equal(s.cards[t].kw, undefined);
+});
+
+test('AUTO_KW switches automatic abilities per side: the Horde, or one seat', () => {
+  let s = withSeat(game([zombie]));
+  s = run(s, { t: 'AUTO_KW', on: false });
+  assert.equal(s.autoKw, false);
+  assert.equal(s.seats.s1.autoKw, undefined);
+  s = run(s, { t: 'AUTO_KW', seat: 's1', on: false }, { t: 'AUTO_KW', on: true });
+  assert.equal(s.autoKw, undefined);
+  assert.equal(s.seats.s1.autoKw, false);
+  assert.deepEqual(run(s, { t: 'AUTO_KW', seat: 'nobody', on: true }), s);
+});
+
 test('poison: 10 counters lose the game, except against a poison Horde', () => {
   const s = run(game([zombie]), { t: 'POISON', d: 10 });
   assert.equal(status(s), 'lose');

@@ -1,7 +1,7 @@
 // Keyboard shortcuts.
 import { db } from '../scryfall.js';
 import { zoneOf } from '../game.js';
-import { isWalker } from '../rules.js';
+import { isWalker, survivorCanAttack } from '../rules.js';
 import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch, undo } from './dispatch.js';
@@ -49,7 +49,7 @@ function letterKey(k) {
       case 'e': if (['battlefield', 'hand', 'graveyard', 'stack'].includes(zone)) { mv('exile').then(afterResolve); return true; } break;
       case 'h': if (['battlefield', 'graveyard', 'exile'].includes(zone)) { mv('hand'); return true; } break;
       case 'p': if (zone === 'hand' || (c.owner && zone === 'command')) { castIds([id]); return true; } break;
-      case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors') { dispatch({ t: 'ATTACK', ids: [id], v: !c.attacking }, false); return true; } break;
+      case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors' && (c.attacking || survivorCanAttack(store.state, db, c))) { dispatch({ t: 'ATTACK', ids: [id], v: !c.attacking }, false); return true; } break;
       case 'b': if (!c.owner && c.attacking && store.state.phase === 'combat') { const r = el.getBoundingClientRect(); chooseBlocker(id, r.left + r.width / 2, r.top + r.height / 2); return true; } break;
       // R transforms (F is kept for "show the card full screen", see docs/BACKLOG.md).
       case 'r': if (db[c.ref]?.back) { dispatch({ t: 'FLIP', ids: [id] }); return true; } break;

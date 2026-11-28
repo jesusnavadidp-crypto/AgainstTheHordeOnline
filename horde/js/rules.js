@@ -1,6 +1,6 @@
 // Card rules that need Scryfall data (`db`, keyed by card ref) but no DOM: faces, keywords,
 // power/toughness and combat. Pure functions, so the tests in test/ can run them in Node.
-import { zoneOf } from './game.js';
+import { canAttack, seatOf, survivorSick, zoneOf } from './game.js';
 
 // The face a card shows: the back of a double-faced card once it has transformed.
 export function face(db, c) {
@@ -12,6 +12,30 @@ export function face(db, c) {
 // Keyword on the card's own keyword line (e.g. "Flying, haste").
 export function hasKw(db, c, kw) {
   return new RegExp(`^(?:[\\w' -]+, )*${kw}\\b`, 'im').test(face(db, c).text || '');
+}
+
+// Keyword abilities players can switch (see KW and AUTO_KW in game.js): a value forced on the card
+// wins; otherwise the card's text counts if its side applies abilities automatically.
+export const autoKw = (s, owner) => (owner ? seatOf(s, owner)?.autoKw : s.autoKw) !== false;
+export function kwOn(s, db, c, kw) {
+  const f = c?.kw?.[kw];
+  if (typeof f === 'boolean') return f;
+  return autoKw(s, c?.owner) && hasKw(db, c, kw);
+}
+export const vigilant = (s, db, c) => kwOn(s, db, c, 'vigilance');
+export const defender = (s, db, c) => kwOn(s, db, c, 'defender');
+/** The Horde creatures that attack on their own when combat begins. */
+export const hordeAttackers = (s, db) => s.zones.battlefield.filter(id => canAttack(s, s.cards[id]) && !defender(s, db, s.cards[id]));
+/** Of these attackers, the ones that tap (all but vigilance): the `tap` list of BEGIN_COMBAT, ATTACK and SURVIVOR_ATTACK. */
+export const attackTaps = (s, db, ids) => ids.filter(id => s.cards[id] && !vigilant(s, db, s.cards[id]));
+/** "All attack": every untapped Horde creature not attacking yet, sick or not (a card let them), but no defenders. */
+export const allAttackers = (s, db) => s.zones.battlefield.filter(id => {
+  const c = s.cards[id];
+  return c.creature && !c.cantAttack && !c.tapped && !c.attacking && !defender(s, db, c);
+});
+/** A Survivor creature that may be marked to attack the Horde. */
+export function survivorCanAttack(s, db, c) {
+  return !!c.creature && !c.tapped && (!survivorSick(s, c) || hasKw(db, c, 'haste')) && !defender(s, db, c);
 }
 
 // Lane on a Survivor's board: the player's choice, else by the face that's up.

@@ -1,7 +1,7 @@
 // Card rules and combat (horde/js/rules.js), with a fake Scryfall `db`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combatHits, keywords, power, face, autoLane, hasKw, isWalker } from '../horde/js/rules.js';
+import { combatHits, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack } from '../horde/js/rules.js';
 import { card, game, run, skipSetup, castTop } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });
@@ -12,6 +12,9 @@ const db = {
   wall: cr(0, 4), bear: cr(2, 2), elf: cr(1, 1), giant: cr(5, 5), stone: cr(1, 1, 'Indestructible'),
   wolf: { type: 'Creature — Wolf', power: '2', toughness: '2', text: '',
     back: { name: 'Werewolf', type: 'Creature — Werewolf', power: '4', toughness: '4', text: 'Trample' }, name: 'Wolf // Werewolf' },
+  angel: cr(4, 4, 'Flying, vigilance'), barrier: cr(0, 5, 'Defender'),
+  scout: { type: 'Creature — Human', power: '1', toughness: '1', text: '',
+    back: { name: 'Sentry', type: 'Creature — Human', power: '1', toughness: '3', text: 'Defender, vigilance' }, name: 'Scout // Sentry' },
   forest: { type: 'Basic Land — Forest' }, sword: { type: 'Artifact — Equipment' }, jace: { type: 'Legendary Planeswalker — Jace' },
 };
 
@@ -124,4 +127,70 @@ test('automatic lanes: creatures, lands, everything else', () => {
   assert.equal(autoLane(db, { ref: 'sword' }), 'oth');
   assert.equal(autoLane({}, { ref: 'unknown', creature: true }), 'cre');
   assert.ok(isWalker(db, { ref: 'jace' }));
+});
+
+/* ----- vigilance and defender ----- */
+
+// A Horde turn with `refs` on the battlefield (all able to attack), and Survivor 's1' seated.
+function hordeBoard(refs) {
+  let s = game(refs.map(r => card(r, { ref: r, creature: true })));
+  s = run(skipSetup(s), { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'START_HORDE_TURN' });
+  return castTop(s, refs.length);
+}
+
+test('vigilance and defender come from the face that is up', () => {
+  const s = game([]);
+  assert.ok(vigilant(s, db, { ref: 'angel' }) && !defender(s, db, { ref: 'angel' }));
+  assert.ok(defender(s, db, { ref: 'barrier' }));
+  assert.ok(!defender(s, db, { ref: 'scout' }) && defender(s, db, { ref: 'scout', flipped: true }));
+  assert.ok(vigilant(s, db, { ref: 'scout', flipped: true }));
+});
+
+test('a value forced on the card wins over its text, either way', () => {
+  const s = game([]);
+  assert.ok(!kwOn(s, db, { ref: 'angel', kw: { vigilance: false } }, 'vigilance'));
+  assert.ok(kwOn(s, db, { ref: 'bear', kw: { defender: true } }, 'defender'));
+  assert.ok(kwOn(s, db, { ref: 'angel', kw: { defender: false } }, 'vigilance'));     // other keywords stay automatic
+});
+
+test('a side with automatic abilities off ignores the text, but cards set by hand still count', () => {
+  let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'AUTO_KW', on: false });
+  assert.ok(!vigilant(s, db, { ref: 'angel' }));
+  assert.ok(vigilant(s, db, { ref: 'angel', owner: 's1' }));                         // the Survivor's switch is separate
+  assert.ok(vigilant(s, db, { ref: 'bear', kw: { vigilance: true } }));
+  s = run(s, { t: 'AUTO_KW', seat: 's1', on: false });
+  assert.ok(!defender(s, db, { ref: 'barrier', owner: 's1' }));
+});
+
+test('defenders don\'t attack when the Horde attacks; vigilance attackers don\'t tap', () => {
+  const s = hordeBoard(['bear', 'barrier', 'angel']);
+  const [bear, barrier, angel] = s.zones.battlefield;
+  const ids = hordeAttackers(s, db);
+  assert.deepEqual(ids, [bear, angel]);
+  assert.deepEqual(attackTaps(s, db, ids), [bear]);
+  const after = run(s, { t: 'BEGIN_COMBAT', ids, tap: attackTaps(s, db, ids) });
+  assert.ok(after.cards[bear].tapped && !after.cards[angel].tapped && !after.cards[barrier].attacking);
+  assert.deepEqual(hordeAttackers(run(s, { t: 'KW', ids: [barrier], kw: 'defender', on: false }), db), [bear, barrier, angel]);
+  assert.deepEqual(hordeAttackers(run(s, { t: 'AUTO_KW', on: false }), db), [bear, barrier, angel]);
+});
+
+test('all attack: untapped Horde creatures not attacking yet, even summoning sick, but not defenders', () => {
+  let s = hordeBoard(['bear', 'barrier', 'angel', 'zombie']);
+  const [bear, barrier, angel, zombie] = s.zones.battlefield;
+  s.deck.haste = 'none';                                                // all of them are summoning sick
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [] }, { t: 'ATTACK', ids: [bear], v: true }, { t: 'TAP', ids: [zombie], v: true });
+  assert.deepEqual(allAttackers(s, db), [angel]);
+  assert.deepEqual(allAttackers(run(s, { t: 'AUTO_KW', on: false }), db), [barrier, angel]);
+});
+
+test('Survivors can\'t mark a defender to attack, nor a tapped or summoning-sick creature', () => {
+  let s = hordeBoard([]);
+  s = run(s, ...['barrier', 'angel', 'bear'].map(ref => ({ t: 'CREATE', owner: 's1', ref, name: ref, n: 1, creature: true })));
+  const [barrier, angel, bear] = s.seats.s1.zones.battlefield.map(id => s.cards[id]);
+  assert.ok(!survivorCanAttack(s, db, angel));                          // came in this turn
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [] }, { t: 'END_COMBAT', damage: 0 });   // the Survivors' next turn
+  assert.ok(survivorCanAttack(s, db, s.cards[angel.id]) && !survivorCanAttack(s, db, s.cards[barrier.id]));
+  const tapped = run(s, { t: 'TAP', ids: [bear.id], v: true });
+  assert.ok(!survivorCanAttack(tapped, db, tapped.cards[bear.id]));
+  assert.ok(survivorCanAttack(run(s, { t: 'AUTO_KW', seat: 's1', on: false }), db, s.cards[barrier.id]));
 });

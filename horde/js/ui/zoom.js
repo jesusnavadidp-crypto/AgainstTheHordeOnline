@@ -2,7 +2,7 @@
 import { db } from '../scryfall.js';
 import { canAttack, survivorSick, zoneOf } from '../game.js';
 import { esc } from '../view.js';
-import { face, hasKw, isWalker, power } from '../rules.js';
+import { defender, face, hasKw, isWalker, power, vigilant } from '../rules.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
 
@@ -36,8 +36,17 @@ export function showZoom(t) {
     tags.push(`<span class="tag hot">${p}/${tt}</span>`);
     if (c.owner) { if (survivorSick(store.state, c) && !hasKw(db, c, 'haste')) tags.push('<span class="tag">Summoning sick</span>'); }
     else if (c.cantAttack) tags.push('<span class="tag">Can\'t attack or block</span>');
+    else if (defender(store.state, db, c)) tags.push('<span class="tag">Doesn\'t attack</span>');
     else if (!canAttack(store.state, { ...c, tapped: false })) tags.push('<span class="tag">Summoning sick</span>');
     else tags.push('<span class="tag">Haste</span>');
+  }
+  if (c.creature && zone === 'battlefield') {
+    // Keyword abilities the table applies: from the text (unless that side handles them by hand) or set on this card.
+    for (const [kw, label, on] of [['vigilance', 'Vigilance', vigilant], ['defender', 'Defender', defender]]) {
+      const set = typeof c.kw?.[kw] === 'boolean';
+      if (on(store.state, db, c)) tags.push(`<span class="tag kw">${label}${set ? ' · set by hand' : ''}</span>`);
+      else if (set || hasKw(db, c, kw)) tags.push(`<span class="tag kw off">No ${kw}${set ? ' · set by hand' : ' · by hand'}</span>`);
+    }
   }
   if (c.flashback) tags.push('<span class="tag">Recast from graveyard</span>');
   if (db[c.ref]?.back) tags.push(`<span class="tag hot">Double-faced · R to transform${c.flipped ? ' back' : ''}</span>`);

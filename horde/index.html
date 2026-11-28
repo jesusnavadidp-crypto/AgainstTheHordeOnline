@@ -53,6 +53,7 @@
   </aside>
 
   <section class="board" data-drop="battlefield">
+    <button class="side-set horde-set" id="btn-horde-set" title="Horde settings: keyword abilities"><span class="gear">⚙</span><span>Horde abilities: auto</span></button>
     <div class="hand-wrap" data-drop="hand">
       <span class="lane-label">Horde hand</span>
       <div class="row" id="hand-row"></div>
@@ -91,6 +92,7 @@
 <section class="dock" id="dock">
   <div class="dock-head">
     <div class="seat-tabs" id="seat-tabs"></div>
+    <button class="side-set" id="seat-kw" hidden><span class="gear">⚙</span><span>Abilities: auto</span></button>
     <div class="cmd-deaths" id="cmd-deaths"></div>
     <div class="dock-tools" id="dock-tools">
       <button class="chip" data-seat-act="draw">Draw</button>
@@ -123,7 +125,7 @@
     <div class="combat-tools" id="combat-tools">
       <span>Horde bonus</span>
       <button class="step sm" data-anthem="-1">−</button><b id="anthem-num">+0</b><button class="step sm" data-anthem="1">+</button>
-      <button class="chip gold" id="btn-tokens-hud">✦ Add tokens</button><button class="chip" id="btn-block-all">Block all</button><button class="chip" id="btn-block-none">Clear blocks</button>
+      <button class="chip gold" id="btn-tokens-hud">✦ Add tokens</button><button class="chip" id="btn-all-attack" title="Every untapped Horde creature joins the attack (not defenders)">All attack</button><button class="chip" id="btn-block-all">Block all</button><button class="chip" id="btn-block-none">Clear blocks</button>
     </div>
     <button class="primary" id="btn-primary">…</button>
   </div>
