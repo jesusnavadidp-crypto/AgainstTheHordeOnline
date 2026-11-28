@@ -54,6 +54,7 @@ Free-tier notes: the server sleeps after 15 minutes with no one playing and take
 - **Rematch:** from the result screen or the top bar (next to New game): the same Horde and options, the Horde library rebuilt and reshuffled, life back to the start, and every Survivor's deck reshuffled with commanders in the command zone and a new opening hand. In a room, everyone stays.
 - **Online rooms:** everyone sees and controls the same table live, with all animations. The log shows who did what, undo works for the whole room, and refreshing puts you back in your seat. Rooms survive a server restart and expire after 12 hours with nobody connected.
 - **Space and size:** solo, the Horde fills the table; with your deck the screen splits 50/50. Cards resize and wrap to fit the window, from 1024×768 up, and nothing runs off the edge. **View** offers small/medium/large cards (smaller cards spread more before stacking, larger ones stack sooner) and zoomed card. Your board spreads identical lands out the same way and stacks them as it fills.
+- **Horde life at a glance:** the Horde's library is its life, so the cards left show as a big number on the library pile, readable across the room, with a bar for how much of the starting library is left and Horde life (when that option is on) right under it. The number counts down and the pile flashes when the Horde is milled or takes damage.
 - **Quick actions:** Mill X (next to Deal), shuffle X random cards from a graveyard back into the library (click the graveyard), and a switch in the Tokens panel so destroyed tokens go to the graveyard.
 - **Keyboard:** Space/Enter main button, Ctrl/⌘ Z undo, N draw, U untap all, K tokens, L log, and on the card under the mouse T tap, D destroy, E exile, H hand, P play, A attack, B block, R transform, +/− counters (loyalty on planeswalkers, ◆ on other cards). Press ? for the list.
 - **Other:** hover to zoom, graveyard/exile/library viewers, undo (Ctrl+Z), game log, autosave (offline), and Space as the main action.
@@ -75,6 +76,7 @@ That runs the linter and every test, and GitHub runs the same check on each push
 - `horde/js/actions.js` lists every action and the checks the server runs on them.
 - `test/` tests the reducer, the combat rules and the action list (`node --test`).
 - `horde/js/view.js` holds the keyed card elements and FLIP animations, so every zone change animates.
+- `horde/js/ui/hordelife.js` draws the Horde's life on its library pile.
 - `horde/js/stacks.js` works out card sizes that fit a space and how far stacks of identical cards spread out (pure, tested).
 - `horde/js/app.js` covers setup, the Horde turn sequence, menus, drag & drop, zoom, drawers and the online room client.
 - `horde/js/net.js` is the WebSocket link (reconnects and rejoins on its own); `horde/js/stamp.js` tags log entries with who caused them.

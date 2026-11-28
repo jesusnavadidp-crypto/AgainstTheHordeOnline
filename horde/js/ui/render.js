@@ -13,6 +13,7 @@ import { fitBoards, layoutTable, planStacks } from './layout.js';
 import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers } from './dock.js';
 import { sideSettings } from './cards.js';
+import { renderHordeLife } from './hordelife.js';
 
 /* =================== rendering =================== */
 const PHASE_TEXT = {
@@ -64,6 +65,7 @@ export function renderAll(prev) {
   $('#poison-num').textContent = s.poison;
   if (prev && prev.poison !== s.poison) floatNum($('#poison-num'), s.poison - prev.poison, true);
 
+  renderHordeLife(s, !!prev);
   $('#hlife-num').textContent = s.hordeLife ?? '';
   if (prev && prev.hordeLife != null && s.hordeLife != null && prev.hordeLife !== s.hordeLife) floatNum($('#hlife-num'), s.hordeLife - prev.hordeLife, true);
   $('#anthem-num').textContent = (s.anthem >= 0 ? '+' : '') + s.anthem;
@@ -153,6 +155,7 @@ $('#btn-horde-set').addEventListener('click', e => {
   sideSettings(r.right + 8, r.top, null);
 });
 $('#top-dmg').addEventListener('click', hudClick);
+$('#hlife-box').addEventListener('click', hudClick);
 // Click a number to type it. Changes go out as a difference (like the +/− buttons), so they animate and log the same way.
 const typed = (get, t, min, max) => ({ min, max,
   get: () => store.state ? get(store.state) : null,

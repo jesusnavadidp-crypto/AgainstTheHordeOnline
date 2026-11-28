@@ -30,7 +30,6 @@
   </div>
   <!-- Damaging the Horde: at the top, next to the Horde -->
   <div class="top-dmg" id="top-dmg">
-    <div class="mini" id="hlife-box"><span>Horde life</span><button class="step sm" data-hlife="-1">−</button><b id="hlife-num">20</b><button class="step sm" data-hlife="1">+</button></div>
     <span class="life-label">Damage the Horde</span>
     <button class="step sm" data-dmg="-1">−</button><input id="dmg-num" type="number" min="1" value="1"><button class="step sm" data-dmg="1">+</button>
     <button class="go" id="btn-dmg">Deal</button>
@@ -41,8 +40,14 @@
 
 <main class="table">
   <aside class="rail">
-    <div class="pile" id="pile-library" data-drop="library">
-      <div class="pile-top back"></div><div class="pile-label">Library <b class="pile-count">0</b></div>
+    <!-- The Horde's life: the cards left in its library (plus Horde life when that option is on) -->
+    <div class="horde-hp" id="horde-hp">
+      <div class="hp-head">Horde life</div>
+      <div class="pile" id="pile-library" data-drop="library" title="The Horde's library: its life. Click for library actions.">
+        <div class="pile-top back"><div class="hp-flash"></div><div class="hp-num" id="hp-num">0</div><div class="hp-of" id="hp-of"></div></div><div class="pile-label">Library <b class="pile-count">0</b></div>
+      </div>
+      <div class="hp-bar" id="hp-bar"><i></i></div>
+      <div class="mini" id="hlife-box" title="Horde life: damage takes this first, then mills the library"><span class="hp-heart">♥</span><button class="step sm" data-hlife="-1">−</button><b id="hlife-num">20</b><button class="step sm" data-hlife="1">+</button></div>
     </div>
     <div class="pile" id="pile-graveyard" data-drop="graveyard">
       <div class="pile-top"><img alt="" draggable="false"></div><div class="pile-label">Graveyard <b class="pile-count">0</b></div>

@@ -108,11 +108,16 @@ export function planStacks(ents, s) {
 }
 
 export function fitBoards() {
-  // The Horde's piles: as big as the table's height allows (3 piles + labels).
+  // The Horde's piles: the library (its life, two columns wide) over the graveyard and exile, as big as
+  // the table's height allows, and the rail no wider than ~14% of the window.
   const phone = innerWidth <= 760;
   const rail = $('.rail');
   if (phone) rail.style.removeProperty('--cw');
-  else rail.style.setProperty('--cw', Math.max(44, Math.min(112, Math.floor((rail.clientHeight - 3 * 34 - 24) / 3 / 1.4))) + 'px');
+  else {
+    const extra = 24 + 18 + 6 + 6 + 6 + 12 + 34 + ($('#hlife-box').classList.contains('on') ? 40 : 0);   // padding, title, bar, gaps, labels, Horde life
+    const byH = (rail.clientHeight - extra - 14) / (3 * RATIO), byW = (Math.min(200, innerWidth * 0.14) - 42) / 2;
+    rail.style.setProperty('--cw', Math.floor(Math.max(36, Math.min(byH, byW, 80))) + 'px');
+  }
   const split = document.body.classList.contains('split');
   const sz = sizes();
   $('#attack-lane').style.setProperty('--cw', attackCw() + 'px');      // first: it changes the room left above it
