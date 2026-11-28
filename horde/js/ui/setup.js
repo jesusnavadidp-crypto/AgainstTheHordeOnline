@@ -1,13 +1,13 @@
 // The setup screen: game options, the Horde picker (carousel, saved custom lists) and starting a game.
-import { buildLibrary, DECKS, parseDeck } from '../deck.js';
+import { buildLibrary, DECKS, parseDeck, shuffle } from '../deck.js';
 import { db, ensure, resolveNames } from '../scryfall.js';
-import { initState } from '../game.js';
+import { initState, reseat, seatEntries } from '../game.js';
 import { esc, resetView } from '../view.js';
 import { $ } from './dom.js';
 import { SAVE, store } from './store.js';
 import { launch } from './room.js';
 import { renderAll } from './render.js';
-import { banner } from './fx.js';
+import { banner, toast } from './fx.js';
 
 /* =================== setup screen =================== */
 const OPTS = [
@@ -175,35 +175,69 @@ async function startGame() {
         storeSaved();
       }
     }
-    const sec = parseDeck(text);
-    const all = [...sec.main, ...sec.strong, ...sec.tokens];
-    if (!sec.main.length) throw new Error('The deck list is empty.');
-    if (all.some(e => !e.ref)) await resolveNames(all);
-    await ensure(all.map(e => e.ref));
-    const missing = [];
-    for (const e of all) {
-      const d = db[e.ref];
-      if (!d) { missing.push(e.name); continue; }
-      if (!e.type) e.type = d.token ? 'token' : 'card';
-      e.creature = /Creature/.test(d.type);
-      e.spell = /\b(Instant|Sorcery)\b/.test(d.type) && !e.creature;
-      e.name = e.type === 'token' ? d.name.replace(/ Token$/, '') : e.name;
-    }
-    sec.main = sec.main.filter(e => db[e.ref]);
-    const entries = buildLibrary(sec, { ...opts, safeZone: opts.safeZoneSize > 0 });
-    const tokenRefs = [...new Set([...sec.main, ...sec.tokens].filter(e => e.type === 'token' && db[e.ref]?.token !== false).map(e => e.ref))];
-    const s = initState({
-      deck: { key: def.key, name: def.name, rules: def.rules, haste: def.haste, poison: !!def.poison, tokenRefs },
-      entries, opts: { ...opts },
-    });
-    if (missing.length) s.log.push({ turn: 0, msg: `Could not find: ${missing.join(', ')}` });
-    launch(s);
+    launch(await buildGame(def, text, { ...opts }));
   } catch (err) {
     console.error(err);
     store.createWith = null;
     status.textContent = err.message || 'Something went wrong loading the deck.';
   } finally { btn.disabled = false; }
 }
+
+// A fresh game for this Horde list and these options: the library built and shuffled by buildLibrary.
+async function buildGame(def, text, o) {
+  const sec = parseDeck(text);
+  const all = [...sec.main, ...sec.strong, ...sec.tokens];
+  if (!sec.main.length) throw new Error('The deck list is empty.');
+  if (all.some(e => !e.ref)) await resolveNames(all);
+  await ensure(all.map(e => e.ref));
+  const missing = [];
+  for (const e of all) {
+    const d = db[e.ref];
+    if (!d) { missing.push(e.name); continue; }
+    if (!e.type) e.type = d.token ? 'token' : 'card';
+    e.creature = /Creature/.test(d.type);
+    e.spell = /\b(Instant|Sorcery)\b/.test(d.type) && !e.creature;
+    e.name = e.type === 'token' ? d.name.replace(/ Token$/, '') : e.name;
+  }
+  sec.main = sec.main.filter(e => db[e.ref]);
+  const entries = buildLibrary(sec, { ...o, safeZone: o.safeZoneSize > 0 });
+  const tokenRefs = [...new Set([...sec.main, ...sec.tokens].filter(e => e.type === 'token' && db[e.ref]?.token !== false).map(e => e.ref))];
+  // A custom list keeps its text, so a rematch can build it again.
+  const deck = { key: def.key, name: def.name, rules: def.rules, haste: def.haste, poison: !!def.poison, tokenRefs, ...(DECKS.includes(def) ? {} : { text }) };
+  const s = initState({ deck, entries, opts: o });
+  if (missing.length) s.log.push({ turn: 0, msg: `Could not find: ${missing.join(', ')}` });
+  return s;
+}
+
+/* ----- rematch: same Horde, same options, same seats and decks, everything reshuffled ----- */
+let rematching = false;
+export async function rematch() {
+  const old = store.state;
+  if (!old || rematching) return;
+  if (store.busy) { toast('Wait until the Horde finishes its turn.'); return; }
+  const room = store.online ? ' for everyone in the room' : '';
+  if (!confirm(`Start a rematch${room}? Same Horde and options: the Horde library is rebuilt and reshuffled, life goes back to the start, and every Survivor's deck is reshuffled with a new opening hand.`)) return;
+  rematching = true;
+  try {
+    let def = DECKS.find(d => d.key === old.deck.key), text = old.deck.text;
+    if (def) text = deckText[def.key] || await fetch(def.file).then(r => r.text());
+    else {
+      text ??= savedDecks.find(d => d.name === old.deck.name)?.text;      // games from before custom lists were kept
+      if (!text) throw new Error('This game\'s Horde list wasn\'t kept, so it can\'t be rebuilt. Start a new game instead.');
+      def = { key: old.deck.key, name: old.deck.name, rules: old.deck.rules, haste: old.deck.haste, poison: old.deck.poison };
+    }
+    const fresh = await buildGame(def, text, { ...old.opts });
+    const orders = {};
+    for (const id in old.seats || {}) orders[id] = shuffle([...Array(seatEntries(old, id).filter(e => e.section === 'main').length).keys()]);
+    $('#result').classList.remove('on');
+    launch(reseat(fresh, old, orders));
+  } catch (err) {
+    console.error(err);
+    toast(err.message || 'Could not start the rematch.');
+  } finally { rematching = false; }
+}
+$('#btn-rematch').addEventListener('click', rematch);
+$('#btn-rematch-top').addEventListener('click', rematch);
 
 export function beginWith(s) {
   store.state = s; store.history = []; store.dismissed = {}; store.busy = false;
