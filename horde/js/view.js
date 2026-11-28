@@ -6,6 +6,7 @@ import { face, hasKw, autoLane, isWalker, power, survivorCanAttack } from './rul
 const els = new Map();          // entity key -> element
 let prevZone = {};              // card id -> zone at last render
 let prevRef = {};               // card id -> scryfall id at last render
+let fromHand = new Set();       // Horde cards cast from its hand, while they're revealed or on the stack
 const EASE = 'cubic-bezier(.2,.9,.25,1)';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DUR = reduced ? 0 : 520;
@@ -78,7 +79,7 @@ function cardShell() {
   const el = document.createElement('div');
   el.className = 'card';
   el.innerHTML = `<div class="tilt"><div class="inner"><div class="face front"><img alt="" draggable="false"><div class="fallback"></div></div><div class="face back"></div></div></div>
-    <div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><button class="act flipb" data-act="flip" title="Transform (R)">⟲</button><div class="acts"></div>`;
+    <div class="origin"></div><div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><button class="act flipb" data-act="flip" title="Transform (R)">⟲</button><div class="acts"></div>`;
   return el;
 }
 
@@ -113,6 +114,13 @@ function update(el, e, s, db) {
   el.classList.toggle('blocking', !!c.blocking);
   el.classList.toggle('mine', !!c.owner && c.owner === view.me);
   el.classList.toggle('pacifist', c.cantAttack);
+  // Where a revealed card or spell came from: flashback (the graveyard) or the Horde's hand.
+  const casting = e.cont === 'reveal-lane' || e.cont === 'stack-lane';
+  const fb = casting && !!c.castFromGy, hand = casting && !fb && fromHand.has(c.id);
+  el.classList.toggle('fb', fb);
+  el.classList.toggle('from-hand', hand);
+  const origin = el.querySelector('.origin'), otext = fb ? 'Flashback' : hand ? 'From hand' : '';
+  if (origin.textContent !== otext) { origin.textContent = otext; origin.title = fb ? 'Cast from the graveyard' : hand ? "Cast from the Horde's hand" : ''; }
   el.querySelector('.count').textContent = n > 1 ? '×' + n : '';
   el.querySelector('.ctr').textContent = c.counters ? (c.counters > 0 ? '+' : '') + c.counters + '/' + (c.counters > 0 ? '+' : '') + c.counters : '';
   const pt = el.querySelector('.pt');
@@ -178,6 +186,26 @@ function spawn(el) {
     { duration: DUR, easing: EASE });
 }
 
+// A card entering the spotlight while it fades in would be invisible for most of its flight,
+// so a copy flies above everything from the pile, and the real card appears where it lands.
+function flyIn(el, from, to, faceFlip) {
+  if (!DUR) return null;
+  const copy = el.cloneNode(true);
+  copy.style.setProperty('--cw', to.width + 'px');
+  ghost({ from, to, el: copy, faceDown: faceFlip, flipToFront: faceFlip });
+  el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.98 }, { opacity: 1 }], { duration: DUR + 80 });
+  return copy;
+}
+
+// Flashback: the graveyard flares as a card rises out of it, and the card arrives glowing.
+function rise(el, pile) {
+  if (!DUR) return;
+  el.querySelector('.face.front').animate([{ filter: 'brightness(2.4) saturate(0)', opacity: 0.4 }, { filter: 'brightness(1.4) saturate(.5)', opacity: 0.9, offset: 0.6 }, { }],
+    { duration: DUR + 500, easing: 'ease-out' });
+  pile?.animate([{ boxShadow: '0 0 0 0 transparent' }, { boxShadow: '0 0 0 3px var(--shield), 0 0 34px 8px color-mix(in srgb, var(--shield) 70%, transparent)' }, { boxShadow: '0 0 0 0 transparent' }],
+    { duration: DUR + 300, easing: 'ease-out' });
+}
+
 // A temporary flying card in the fx layer.
 function ghost({ from, to, img, faceDown, flipToFront, mode, delay = 0, el: src }) {
   if (!DUR) return;
@@ -239,6 +267,7 @@ export function resetView() {
   els.clear();
   prevZone = {};
   prevRef = {};
+  fromHand = new Set();
 }
 
 export function render(s, db, opts = {}) {
@@ -251,7 +280,11 @@ export function render(s, db, opts = {}) {
     for (const id of el._ids) prevIdRect.set(id, r);
   }
   const pilesBefore = pileRects();
+  const spotWasOn = document.body.classList.contains('show-spotlight');
   const newZone = zoneMap(s);
+  const casting = new Set([...s.zones.reveal, ...s.zones.stack]);
+  for (const id of casting) if (prevZone[id] === 'hand') fromHand.add(id);
+  for (const id of fromHand) if (!casting.has(id)) fromHand.delete(id);
   for (const el of els.values()) { el.style.transform = ''; el.style.opacity = ''; } // drop offsets set by drag & drop
 
   // Build / reuse elements
@@ -287,8 +320,12 @@ export function render(s, db, opts = {}) {
     const id = el._ids[0];
     const pz = prevZone[id];
     const from = prevIdRect.get(id) || pilesBefore[pz] || null;
-    if (from) flip(el, from, to, isLib(pz));
+    const spot = el._ent.cont === 'reveal-lane' || el._ent.cont === 'stack-lane';
+    let copy = null;
+    if (from && spot && !spotWasOn) copy = flyIn(el, from, to, isLib(pz));
+    else if (from) flip(el, from, to, isLib(pz));
     else spawn(el);
+    if (pz === 'graveyard' && s.cards[id]?.castFromGy) { rise(el, document.querySelector('#pile-graveyard .pile-top')); if (copy) rise(copy); }
   }
   const takenIds = new Set();
   for (const el of removed) {

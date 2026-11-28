@@ -83,6 +83,20 @@ test('flashback: the Horde recasts it from the graveyard, then it is exiled', ()
   assert.equal(zoneOf(s, id), 'exile');
 });
 
+test('flashback: the log says which cards come back from the graveyard', () => {
+  let s = castTop(game([card('Ghoulcaller', { spell: true, flashback: true }), titan]), 1);
+  const id = idOf(s, 'Ghoulcaller');
+  s = run(s, { t: 'RESOLVE_STACK', id }, { t: 'DRAW', n: 1 }, { t: 'GATHER_CASTS' });
+  assert.equal(s.cards[id].castFromGy, true);
+  const msgs = () => s.log.map(l => l.msg);
+  assert.ok(msgs().includes('Flashback: Horde casts from its graveyard: Ghoulcaller.'));
+  s = run(s, { t: 'CAST_REVEALED' });
+  assert.equal(msgs().at(-1), 'Horde casts Grave Titan, Ghoulcaller (flashback, from the graveyard).');
+  s = run(s, { t: 'RESOLVE_STACK', id });
+  assert.equal(msgs().at(-1), 'Ghoulcaller resolved (flashback) and was exiled.');
+  assert.equal(s.cards[id].castFromGy, false);
+});
+
 test('the Horde casts its hand at the start of its turn', () => {
   let s = run(game([titan, zombie]), { t: 'DRAW', n: 1 });
   assert.equal(zoneOf(s, idOf(s, 'Grave Titan')), 'hand');

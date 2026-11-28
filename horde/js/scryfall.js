@@ -2,7 +2,9 @@
 const KEY = 'horde.scryfall.v3'; // v3: back faces of double-faced cards, loyalty
 try { localStorage.removeItem('horde.scryfall.v2'); } catch {}
 export const db = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
+// Set when the card data no longer fits in this browser's storage (it still works for this visit).
+export let dbSaveFailed = false;
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); dbSaveFailed = false; } catch { dbSaveFailed = true; } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export function slim(c) {
