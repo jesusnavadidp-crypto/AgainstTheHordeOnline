@@ -18,3 +18,17 @@ export function shortcutKey(key) {
   if (k === '−' || k === '_') return '-';
   return /^[a-z+=-]$/.test(k) ? k : null;
 }
+
+// Clicks on a card wait this long for a second click before acting (a double click shows the card full screen).
+export const DOUBLE_CLICK_MS = 250;
+// Two clicks make a double click when they land on the same card, close together in time and place.
+export function isDoubleClick(a, b, ms = DOUBLE_CLICK_MS) {
+  if (!a || !b || a.id == null || a.id !== b.id) return false;
+  const dt = b.t - a.t;
+  return dt >= 0 && dt <= ms && Math.hypot(b.x - a.x, b.y - a.y) <= 16;
+}
+
+// While a card is shown full screen, these keys close it (F toggles it); any other key does nothing.
+export function closesShownCard(key) {
+  return key === 'Escape' || key === ' ' || key === 'Enter' || shortcutKey(key) === 'f';
+}

@@ -7,6 +7,7 @@ import { showSetup } from './setup.js';
 import { dispatch, undo } from './dispatch.js';
 import { itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
+import { cardClick } from './showcard.js';
 
 let tokOwner = 'horde';       // who the Tokens drawer creates tokens for
 export function openTokens(owner = 'horde') {
@@ -40,8 +41,9 @@ export function renderViewer() {
 $('#viewer-grid').addEventListener('click', e => {
   const v = e.target.closest('.vcard');
   if (!v) return;
-  const id = +v.dataset.id;
-  openMenu(e.clientX, e.clientY, { title: store.state.cards[id].name, items: itemsFor([id], typeof viewerZone === 'object' ? viewerZone.zone : viewerZone) });
+  const id = +v.dataset.id, x = e.clientX, y = e.clientY;
+  cardClick(id, x, y, () => store.state.cards[id] && $('#viewer').classList.contains('on')
+    && openMenu(x, y, { title: store.state.cards[id].name, items: itemsFor([id], typeof viewerZone === 'object' ? viewerZone.zone : viewerZone) }));
 });
 
 /* =================== drawers =================== */
