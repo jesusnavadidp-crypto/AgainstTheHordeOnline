@@ -97,7 +97,7 @@ export function renderAll(prev) {
 
   const hk = autoKw(s), hb = $('#btn-horde-set');
   hb.classList.toggle('off', !hk);
-  hb.lastChild.textContent = `Abilities: ${hk ? 'auto' : 'by hand'}`;
+  hb.lastChild.textContent = `Horde abilities: ${hk ? 'auto' : 'by hand'}`;
 
   // spotlight
   const z = s.zones;

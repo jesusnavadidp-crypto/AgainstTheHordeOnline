@@ -897,8 +897,12 @@ body.dock-compact .dock-board .lane-row { display: none !important; }
 .side-set:not(:disabled):hover .gear { transform: rotate(60deg); }
 .side-set.off { color: var(--gold2); border-color: rgba(217,180,91,.55); }
 .side-set:disabled { cursor: default; opacity: .7; }
-.rail .side-set { align-self: center; margin-top: auto; }
+.board > .horde-set { position: absolute; top: 10px; left: 12px; z-index: 3; background: var(--glass); backdrop-filter: blur(6px); }
 .dock-head .side-set { margin-right: auto; }
 .tag.kw { background: rgba(217,180,91,.16); color: var(--gold2); }
 .tag.kw.off { background: rgba(255,255,255,.05); color: var(--ink3); }
 body:not(.phase-combat) #btn-all-attack { display: none; }
+/* a tapped attacker keeps bobbing, turned sideways */
+.card.attacking.tapped .tilt { animation-name: menace-tapped; }
+@keyframes menace-tapped { 0%,100% { transform: rotate(90deg) scale(.86) translateX(0); } 50% { transform: rotate(90deg) scale(.86) translateX(-4px); } }
+@media (prefers-reduced-motion: reduce) { .card.attacking.tapped .tilt { animation: none; } }
