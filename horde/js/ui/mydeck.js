@@ -7,6 +7,7 @@ import { $, $$ } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
+import { editNumber } from './numedit.js';
 
 /* ----- your deck: links, pasted lists, saved decks ----- */
 const MYDECKS = 'horde.myDecks';
@@ -130,11 +131,20 @@ function pickCommanders(cands) {
 export function renderCmdDeaths(s, seatId, mine) {
   const cmds = Object.values(s.cards).filter(c => c.commander && c.owner === seatId);
   const html = cmds.map(c => `<span class="cd" title="Times ${esc(c.name)} has died">
-      <span class="nm">${esc(c.name.split(',')[0])}</span><span class="sk">☠</span><b>${c.deaths || 0}</b>
+      <span class="nm">${esc(c.name.split(',')[0])}</span><span class="sk">☠</span><b${mine ? ` class="num-edit" data-cd-edit="${c.id}" title="Click to type a number"` : ''}>${c.deaths || 0}</b>
       ${mine ? `<button class="step sm" data-cd="${c.id}" data-d="-1">−</button><button class="step sm" data-cd="${c.id}" data-d="1">+</button>` : ''}</span>`).join('');
   if ($('#cmd-deaths').innerHTML !== html) $('#cmd-deaths').innerHTML = html;
 }
 $('#cmd-deaths').addEventListener('click', e => {
+  const n = e.target.closest('[data-cd-edit]');
+  if (n && store.state) {
+    const id = +n.dataset.cdEdit, deaths = () => store.state?.cards[id]?.deaths || 0;
+    editNumber(n, { get: () => store.state?.cards[id] ? deaths() : null, min: 0, max: 99, set: v => {
+      // CMD_DEATH moves at most 10 at a time (the server's check), so a big jump goes in steps.
+      for (let d = v - deaths(); d; d -= Math.sign(d) * Math.min(10, Math.abs(d))) dispatch({ t: 'CMD_DEATH', id, d: Math.sign(d) * Math.min(10, Math.abs(d)) });
+    } });
+    return;
+  }
   const b = e.target.closest('[data-cd]');
   if (b && store.state) dispatch({ t: 'CMD_DEATH', id: +b.dataset.cd, d: +b.dataset.d });
 });

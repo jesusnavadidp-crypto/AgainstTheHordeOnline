@@ -2,6 +2,7 @@
 import { esc } from '../view.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
+import { editNumber } from './numedit.js';
 
 /* =================== menus =================== */
 export function openMenu(x, y, { title, max = 1, items }) {
@@ -11,7 +12,7 @@ export function openMenu(x, y, { title, max = 1, items }) {
   store.menuState = { amt: 1, max, items };
   const draw = () => {
     m.innerHTML = `<h5><span>${esc(title)}</span>${max > 1 ? `<span>×${max}</span>` : ''}</h5>` +
-      (max > 1 ? `<div class="amt">Apply to <button class="step sm" data-amt="-1">−</button><b>${store.menuState.amt}</b><button class="step sm" data-amt="1">+</button><button class="chip" data-amt="all">All</button></div>` : '') +
+      (max > 1 ? `<div class="amt">Apply to <button class="step sm" data-amt="-1">−</button><b class="num-edit" data-amt-edit title="Click to type a number">${store.menuState.amt}</b><button class="step sm" data-amt="1">+</button><button class="chip" data-amt="all">All</button></div>` : '') +
       items.map((it, i) => it === 'sep' ? '<div class="sep"></div>'
         : `<button class="mi ${it.danger ? 'danger' : ''}" data-i="${i}"><span>${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}</button>`).join('');
   };
@@ -24,6 +25,12 @@ export function openMenu(x, y, { title, max = 1, items }) {
 }
 export function closeMenu() { $('#menu').classList.remove('on'); store.menuState = null; }
 $('#menu').addEventListener('click', e => {
+  const n = e.target.closest('[data-amt-edit]');
+  if (n) {
+    editNumber(n, { get: () => store.menuState?.amt, min: 1, max: store.menuState.max,
+      set: v => { if (store.menuState) { store.menuState.amt = v; $('#menu')._draw(); } } });
+    return;
+  }
   const a = e.target.closest('[data-amt]');
   if (a) {
     const v = a.dataset.amt;
@@ -38,4 +45,4 @@ $('#menu').addEventListener('click', e => {
   closeMenu();
   it.fn(k);
 });
-document.addEventListener('pointerdown', e => { if (!e.target.closest('#menu')) closeMenu(); }, true);
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#menu, .num-input')) closeMenu(); }, true);

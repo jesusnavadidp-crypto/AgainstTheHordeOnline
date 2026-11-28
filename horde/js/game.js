@@ -79,6 +79,15 @@ function log(s, msg) {
   s.log.push({ turn: s.turn, msg });
   if (s.log.length > 400) s.log.shift();
 }
+// A change to a total by hand (+/− or a typed value): one log line per run of changes in a row,
+// so clicking − ten times reads "Survivors' life 20 → 10." rather than ten lines.
+function logTotal(s, kind, label, was, now) {
+  const last = s.log.at(-1);
+  if (last?.total === kind && last.turn === s.turn) { was = last.from; s.log.pop(); }
+  if (was === now) return;
+  log(s, `${label} ${was} → ${now}.`);
+  Object.assign(s.log.at(-1), { total: kind, from: was });
+}
 function names(s, ids) {
   const m = new Map();
   for (const id of ids) { const n = s.cards[id]?.name; if (n) m.set(n, (m.get(n) || 0) + 1); }
@@ -277,9 +286,15 @@ export function reduce(s0, a) {
       s.phase = 'horde-ready';
       break;
     }
-    case 'LIFE': s.life += a.d; break;
-    case 'POISON': s.poison = Math.max(0, s.poison + a.d); break;
-    case 'HORDE_LIFE': if (s.hordeLife !== null) s.hordeLife = Math.max(0, s.hordeLife + a.d); break;
+    case 'LIFE': { const was = s.life; s.life += a.d; logTotal(s, 'life', "Survivors' life", was, s.life); break; }
+    case 'POISON': { const was = s.poison; s.poison = Math.max(0, s.poison + a.d); logTotal(s, 'poison', 'Poison', was, s.poison); break; }
+    case 'HORDE_LIFE': {
+      if (s.hordeLife === null) break;
+      const was = s.hordeLife;
+      s.hordeLife = Math.max(0, s.hordeLife + a.d);
+      logTotal(s, 'hordeLife', 'Horde life', was, s.hordeLife);
+      break;
+    }
     case 'MILL': {
       const ids = z.library.slice(0, a.n);
       const label = names(s, ids);
