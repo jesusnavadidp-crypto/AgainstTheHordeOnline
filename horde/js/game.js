@@ -114,6 +114,7 @@ function put(s, id, to, pos) {
     if (c.blocking && s.cards[c.blocking]) s.cards[c.blocking].blockedBy = null;     // attacker stays blocked
     if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
     c.tapped = false; c.counters = 0; c.attacking = false; c.blocked = false; c.blockedBy = null; c.blocking = null;
+    delete c.atkTapped;
   }
   if (c.token && !['battlefield', 'reveal', 'stack', 'stolen'].includes(to) && !s.opts.tokensPersist) {
     delete s.cards[id];
@@ -132,6 +133,16 @@ function put(s, id, to, pos) {
   if (to === 'library') pos === 'bottom' ? zs.library.push(id) : zs.library.unshift(id);
   else zs[to].push(id);
   return from;
+}
+
+// Horde attackers tap, except those the client left out of `tap` (vigilance: the reducer has no
+// card text). atkTapped remembers it, so taking one back out of the attack untaps it.
+function attackTap(s, ids, tap) {
+  for (const id of tap || []) {
+    const c = s.cards[id];
+    if (!c || c.owner || !ids.includes(id) || !c.attacking || c.tapped) continue;
+    c.tapped = true; c.atkTapped = true;
+  }
 }
 
 export function canAttack(s, c) {
@@ -220,7 +231,7 @@ export function reduce(s0, a) {
     case 'START_HORDE_TURN': {
       if (s.phase !== 'horde-ready') break; // two players pressed it at once
       s.turn++; s.phase = 'horde'; s.lastCast = [];
-      for (const id of z.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocked = false; c.blockedBy = null; }
+      for (const id of z.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.atkTapped; }
       for (const k in s.seats) for (const id of s.seats[k].zones.battlefield) { s.cards[id].attacking = false; s.cards[id].blocking = null; }
       log(s, `— Horde turn ${s.turn} —`);
       break;
@@ -229,16 +240,22 @@ export function reduce(s0, a) {
     case 'BEGIN_COMBAT': {
       if (s.phase === 'combat') break;
       for (const id of a.ids) if (s.cards[id]) s.cards[id].attacking = true;
+      attackTap(s, a.ids, a.tap);
       s.phase = 'combat';
       log(s, a.ids.length ? `Horde attacks with ${names(s, a.ids)}.` : 'Horde has no creatures able to attack.');
       break;
     }
-    case 'ATTACK': for (const id of a.ids || []) {
-      const c = s.cards[id];
-      if (!c) continue;
-      if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
-      c.attacking = !!a.v; c.blocked = false; c.blockedBy = null;
-    } break;
+    case 'ATTACK': {
+      for (const id of a.ids || []) {
+        const c = s.cards[id];
+        if (!c) continue;
+        if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
+        c.attacking = !!a.v; c.blocked = false; c.blockedBy = null;
+        if (!a.v && c.atkTapped) { c.tapped = false; delete c.atkTapped; }       // taken back out: it untaps again
+      }
+      if (a.v) attackTap(s, a.ids || [], a.tap);
+      break;
+    }
     case 'BLOCK': {
       for (const id of a.ids) {
         const c = s.cards[id];
@@ -269,7 +286,7 @@ export function reduce(s0, a) {
         log(s, `Survivors get ${pz} poison counter${pz > 1 ? 's' : ''} (total ${s.poison}).` +
           (s.deck.poison ? ` Each Survivor exiles the top ${pz} card${pz > 1 ? 's' : ''} of their library face down.` : ''));
       }
-      for (const id of z.battlefield) { const c = s.cards[id]; c.attacking = false; c.blocked = false; c.blockedBy = null; }
+      for (const id of z.battlefield) { const c = s.cards[id]; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.atkTapped; }
       s.phase = 'survivors';
       log(s, `Survivors take ${a.damage} combat damage (life ${s.life}).`);
       survivorsUpkeep(s);
@@ -317,7 +334,7 @@ export function reduce(s0, a) {
       }
       break;
     }
-    case 'TAP': for (const id of a.ids) if (s.cards[id]) s.cards[id].tapped = a.v; break;
+    case 'TAP': for (const id of a.ids) if (s.cards[id]) { s.cards[id].tapped = a.v; delete s.cards[id].atkTapped; } break;
     case 'COUNTER': {
       // kind: '+1/+1' counters (default), 'loyalty' (planeswalkers) or 'generic' (any card).
       for (const id of a.ids) {

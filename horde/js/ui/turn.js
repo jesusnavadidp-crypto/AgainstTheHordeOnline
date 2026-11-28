@@ -1,5 +1,7 @@
 // The Horde's turn sequence, combat and the primary button.
 import { canAttack } from '../game.js';
+import { db } from '../scryfall.js';
+import { hasKw } from '../rules.js';
 import { $, wait } from './dom.js';
 import { store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -63,7 +65,8 @@ export async function enterMain(from = store.state.phase) {
 
 async function beginCombat() {
   const ids = store.state.zones.battlefield.filter(id => canAttack(store.state, store.state.cards[id]));
-  const r = await step({ t: 'BEGIN_COMBAT', ids });
+  const tap = ids.filter(id => !hasKw(db, store.state.cards[id], 'vigilance'));
+  const r = await step({ t: 'BEGIN_COMBAT', ids, tap });
   if (ids.length && r.before?.phase !== 'combat') banner('THE HORDE ATTACKS');
 }
 

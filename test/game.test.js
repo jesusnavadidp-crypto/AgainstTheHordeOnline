@@ -192,6 +192,36 @@ test('blocking with a new creature frees the old blocker', () => {
   assert.equal(s.cards[w1].blocking ?? null, null);
 });
 
+test('Horde attackers in `tap` tap when they attack, and untap at the next Horde turn', () => {
+  let s = skipSetup(game([titan, zombie]));
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie');
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [t, z], tap: [t] });             // the Zombie has vigilance
+  assert.ok(s.cards[t].tapped && s.cards[t].attacking);
+  assert.ok(!s.cards[z].tapped && s.cards[z].attacking);
+  s = run(s, { t: 'END_COMBAT', damage: 4 }, { t: 'END_SURVIVOR_TURN' }, { t: 'START_HORDE_TURN' });
+  assert.ok(!s.cards[t].tapped);
+});
+
+test('BEGIN_COMBAT without `tap` (an older client) taps nothing; `tap` only taps attackers', () => {
+  let s = skipSetup(game([titan, zombie]));
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie');
+  assert.ok(!run(s, { t: 'BEGIN_COMBAT', ids: [t, z] }).cards[t].tapped);
+  assert.ok(!run(s, { t: 'BEGIN_COMBAT', ids: [t], tap: [t, z] }).cards[z].tapped);
+});
+
+test('a creature added to the attack taps; taken back out, it untaps (but stays tapped if it was before)', () => {
+  let s = skipSetup(game([titan, zombie]));
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie');
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [] }, { t: 'ATTACK', ids: [t], v: true, tap: [t] });
+  assert.ok(s.cards[t].tapped && s.cards[t].attacking);
+  assert.ok(!run(s, { t: 'ATTACK', ids: [t], v: false }).cards[t].tapped);
+  s = run(s, { t: 'TAP', ids: [z], v: true }, { t: 'ATTACK', ids: [z], v: true, tap: [z] }, { t: 'ATTACK', ids: [z], v: false });
+  assert.ok(s.cards[z].tapped);
+});
+
 test('poison: 10 counters lose the game, except against a poison Horde', () => {
   const s = run(game([zombie]), { t: 'POISON', d: 10 });
   assert.equal(status(s), 'lose');

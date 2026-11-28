@@ -2,7 +2,7 @@
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { seatOf, zoneOf } from '../game.js';
-import { autoLane, isWalker } from '../rules.js';
+import { autoLane, hasKw, isWalker } from '../rules.js';
 import { $, wait } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -87,7 +87,7 @@ export function itemsFor(ids, zone) {
     if (store.state.phase === 'combat' && c.creature && !c.owner) {
       out.push(c.attacking
         ? I('Remove from combat', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: false }))
-        : I('Add to the attack', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: true })));
+        : I('Add to the attack', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: true, tap: ids.slice(0, k).filter(id => !hasKw(db, store.state.cards[id], 'vigilance')) })));
       if (c.attacking) out.push(I(c.blocked ? 'Unblock' : 'Block', k => dispatch({ t: 'BLOCK', ids: ids.slice(0, k), v: !c.blocked })));
     }
     out.push('sep');
