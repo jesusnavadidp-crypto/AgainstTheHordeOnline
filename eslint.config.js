@@ -16,6 +16,7 @@ export default [
     },
   },
   { files: ['horde/js/**/*.js'], ignores: SHARED, languageOptions: { globals: globals.browser } },
+  { files: ['horde/sw.js'], languageOptions: { sourceType: 'script', globals: globals.serviceworker } },
   { files: SHARED, languageOptions: { globals: { structuredClone: 'readonly', console: 'readonly' } } },
   { files: ['server/**/*.js', 'test/**/*.js', 'eslint.config.js'], languageOptions: { globals: globals.node } },
 ];

@@ -829,7 +829,22 @@ body.dragging .card .flipb { display: none; }
 .s-settings .opt label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); }
 .s-settings .opt:last-child { flex-basis: 100%; flex-direction: row; gap: 22px; flex-wrap: wrap; }
 .s-settings .opt:last-child label { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink2); }
-.s-go { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+/* game-night prep: download every card image */
+.s-prep { grid-column: 1; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
+.s-prep .s-btn { display: flex; align-items: center; gap: 8px; }
+.s-prep .s-btn::before { content: '⤓'; color: var(--gold2); font-size: 15px; }
+.s-prep .s-btn.busy::before { content: '✕'; color: var(--ink2); }
+.s-prep .s-btn:disabled { opacity: .5; cursor: default; }
+.s-prep-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12.5px; color: var(--ink2); }
+.s-prep-info small { color: var(--ink3); font-size: 11px; }
+#prep-msg { font-variant-numeric: tabular-nums; }
+#prep-msg:empty { display: none; }
+#prep-msg.ok { color: var(--poison); }
+#prep-msg.warn { color: var(--gold2); }
+.prep-bar { width: min(320px, 60vw); height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.prep-bar[hidden] { display: none; }
+.prep-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), var(--gold2)); transition: width .3s var(--ease); }
+.s-go { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; grid-column: 2; grid-row: 1 / span 2; }
 .s-go #setup-status { font-size: 12px; max-width: 260px; text-align: right; }
 .s-create { padding: 16px 44px; font-size: 18px; white-space: nowrap; }
 .s-legal { padding: 10px clamp(16px, 3vw, 40px) 18px; }
@@ -845,6 +860,7 @@ body.dragging .card .flipb { display: none; }
   .s-custom { position: relative; top: auto; left: auto; transform: none; margin: 0 auto; }
   .s-settings { position: relative; left: auto; bottom: auto; transform: none; margin: 0 auto 16px; grid-template-columns: 1fr; }
   .s-create { width: 100%; }
+  .s-go { grid-column: 1; grid-row: auto; }
 }
 .s-online #net-code { width: 130px; letter-spacing: .02em; }
 @media (max-width: 760px) { .s-online { justify-content: flex-start; } .s-name { top: 200px; } .s-stage { padding-top: max(64vh, 440px); } }
