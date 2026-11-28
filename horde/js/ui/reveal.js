@@ -3,6 +3,7 @@
 // same card and anyone can press Continue, not only the player whose tab runs the Horde's turn.
 import { db } from '../scryfall.js';
 import { face } from '../rules.js';
+import { revealCount } from '../counts.js';
 import { esc } from '../view.js';
 import { $, wait } from './dom.js';
 import { store } from './store.js';
@@ -45,17 +46,17 @@ function settle() {
 // Pause after Continue so the card can leave before the next one comes in.
 export const afterContinue = () => wait(reduced ? 0 : 320);
 
-// "Reveal 2 of 3": every card shown this turn, counting the reveals still to come.
-function counts(s) {
-  const z = s.zones;
-  const fromLibrary = z.reveal.filter(id => { const c = s.cards[id]; return !c.token && !c.castFromGy && !c.castFromHand; }).length;
-  const more = s.phase === 'horde' ? Math.max(0, Math.min(z.library.length, (s.opts.draws || 1) - fromLibrary)) : 0;
-  return [(s.revealSeen || 0) + 1, z.reveal.length + more];
+// "Card 2 of 3": only the cards from the library are numbered, so tokens don't move the count (counts.js).
+function countText(s) {
+  const r = revealCount(s);
+  if (r.kind === 'token') return 'Token · keeps revealing';
+  if (r.kind === 'recast') return r.of > 1 ? `Recast ${r.n} of ${r.of}` : 'Recast';
+  return `Card ${r.n} of ${Math.max(r.n, r.of)}`;
 }
 function what(c) {
   if (c.castFromGy) return 'Flashback · cast again from the graveyard';
   if (c.castFromHand) return 'Cast from the Horde\'s hand';
-  if (c.token) return 'A token · the Horde reveals another card';
+  if (c.token) return 'An extra: the Horde reveals another card';
   return 'The Horde reveals';
 }
 
@@ -107,8 +108,7 @@ export function renderReveal() {
   box.classList.toggle('on', on);
   if (!on && box.contains(document.activeElement)) document.activeElement.blur();
   if (on) {
-    const [n, of] = counts(s);
-    box.querySelector('.rs-count').textContent = `Reveal ${n} of ${of}`;
+    box.querySelector('.rs-count').textContent = countText(s);
   }
   settle();
 }
