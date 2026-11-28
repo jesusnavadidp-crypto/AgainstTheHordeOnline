@@ -5,7 +5,9 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 ## Decisions
 
 - **Click model (Arena-style).** Left click does a card's main action: the Horde library mills 1, a battlefield card taps or untaps, a hand card is played, an attacker during combat opens Block. Right click (long press on touch) opens the full menu. Undo fixes misclicks.
-- **Show a card to the table.** Double click a card, or press F over it, to show it full screen with everything else blurred. Any click or Esc closes it. F used to mean Transform: Transform moves to R, and keeps its button on the card. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice.
+- **Show a card to the table.** Double click a card to show it full screen with everything else blurred. Any click or Esc closes it. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice. (Playtest 2026-11-28: F goes back to Transform, since double click is enough for full screen.)
+- **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen.
+- **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (each side's "apply automatically" switch), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
 - **Keyword abilities (Vigilance, Defender, more later).** Applied automatically from the card's text. They can be switched at two levels:
   - Per card: right-click menu → Abilities → toggle (e.g. give or remove Vigilance).
   - Per side: each side has its own settings → Abilities → "apply automatically". The Horde has one, and each Survivor has their own.
@@ -39,6 +41,15 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Damage: unblocked attackers hit one by one, and the life total drops step by step.
 - [x] Stacks of identical cards: spread out to use the free space first, and stack only when space runs out (or make cards bigger).
 - [x] Seen while testing wave 2: at 1024 px wide, the Horde's battlefield row runs off the right edge of the screen (a fourth card was cut in half). Cards should shrink or wrap to fit.
+
+## Wave 3 fixes (owner's playtest of waves 0–3, 2026-11-28)
+
+- [ ] Transform: the R shortcut didn't work, the flip button was hard to find, and double-faced cards in hand couldn't be flipped or played flipped. Transform goes back to F (keep R as a second key), the button must be visible on hover everywhere (hand included), and a hand card can be flipped and played on its other face.
+- [ ] Shortcuts: work better, but need an extensive check across every zone and state.
+- [ ] Horde life counter: after moving cards from the graveyard into the library, the number didn't update (it only counted down). Show one number only, the current count: drop the duplicate number behind it and the "of N".
+- [ ] Reveal count jumped ("2 of 4", then "3 of 5") as tokens appeared. Number only the real cards to reveal, and show tokens as extras that don't change the count.
+- [ ] Stacking: cap at 5 copies side by side (see Decisions).
+- [ ] Side panel with Tokens, Abilities, Game log and Shortcuts tabs (see Decisions); the per-side ⚙ chips move into its Abilities tab.
 
 ## Wave 4: interaction model
 
