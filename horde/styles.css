@@ -946,3 +946,26 @@ body:not(.phase-combat) #btn-all-attack { display: none; }
 .card.attacking.tapped .tilt { animation-name: menace-tapped; }
 @keyframes menace-tapped { 0%,100% { transform: rotate(90deg) scale(.86) translateX(0); } 50% { transform: rotate(90deg) scale(.86) translateX(-4px); } }
 @media (prefers-reduced-motion: reduce) { .card.attacking.tapped .tilt { animation: none; } }
+
+/* ---------- wave 3: nothing runs off screen ---------- */
+/* One column as wide as the window: a crowded top bar must never widen the table past the screen edge. */
+body { grid-template-columns: minmax(0, 1fr); }
+.topbar { min-width: 0; overflow: hidden; }
+.tb, .room-chip, .top-dmg .go { white-space: nowrap; }
+.brand { min-width: 0; }
+#deck-title { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1500px) { .top-dmg .sub { display: none; } }
+@media (max-width: 1280px) {
+  .topbar { gap: 10px; }
+  .top-actions { gap: 4px; }
+  .tb { padding: 6px 9px; }
+  .top-dmg .life-label { display: none; }
+  #deck-title { max-width: 150px; }
+}
+@media (max-width: 1100px) {
+  #btn-keys, #btn-rematch-top { display: none; }        /* also on "?" and in the New game / result screens */
+}
+/* the attack lane: card size set by layout.js */
+.attack-zone .row { min-width: 0; }
+/* split: the Horde's cards start below its settings button (fitFlow reserves this band) */
+@media (min-width: 761px) { body.split .board { padding-top: 44px; } }

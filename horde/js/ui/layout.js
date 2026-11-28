@@ -2,13 +2,15 @@
 import { $ } from './dom.js';
 import { store } from './store.js';
 import { renderAll } from './render.js';
+import { RATIO, flowNeed, lanesNeed, largest, perLine, spreadIn } from '../stacks.js';
 
 /* =================== view size preferences =================== */
 const VIEW_KEY = 'horde.view';
 let viewPref = { card: 'm', zoom: 'm' };
 try { Object.assign(viewPref, JSON.parse(localStorage.getItem(VIEW_KEY)) || {}); } catch {}
-// Card size: [min, max] card width for the Horde board, and for your board.
-const CARD_SIZES = { s: { horde: [44, 170], seat: [36, 130] }, m: { horde: [58, 200], seat: [44, 150] }, l: { horde: [96, 240], seat: [78, 180] } };
+// Card size: [min, comfortable, max] card width for the Horde board, and for your board. Stacks of
+// identical cards spread out while cards can stay at least the comfortable size.
+const CARD_SIZES = { s: { horde: [44, 72, 170], seat: [36, 54, 130] }, m: { horde: [58, 92, 200], seat: [44, 66, 150] }, l: { horde: [96, 124, 240], seat: [78, 96, 180] } };
 function applyViewPref() {
   document.body.classList.remove('size-s', 'size-m', 'size-l', 'zoom-s', 'zoom-m', 'zoom-l');
   document.body.classList.add('size-' + viewPref.card, 'zoom-' + viewPref.zoom);
@@ -39,38 +41,84 @@ export function layoutTable() {
   if (life.parentElement !== home) home.prepend(life);
 }
 
-// Pick the biggest card size at which all cards of these groups fit in `box`. The groups flow
-// side by side and wrap (see .bf-flow / .dock-board), so treat them as one sequence of cards.
-function fitFlow(box, rows, reserve, min, max) {
-  const W = box.clientWidth - 28, H = (box.clientHeight - reserve) * 0.96;   // small safety margin
-  const live = rows.filter(r => r.children.length);
-  const n = live.reduce((k, r) => k + r.children.length, 0) + Math.max(0, live.length - 1) * 0.6;   // gaps between groups
-  const tapped = live.reduce((k, r) => k + r.querySelectorAll('.card.tapped').length, 0);
-  if (!n || W <= 0 || H <= 0) { for (const r of rows) r.style.removeProperty('--cw'); return; }
-  const gap = 12;
-  let cw = max;
-  for (; cw > min; cw -= 2) {
-    const w = cw * (1 + .42 * tapped / n) + gap;                 // tapped cards are rotated, so wider
-    const per = Math.max(1, Math.floor((W + gap) / w));
-    const lines = Math.ceil(n / per) + Math.max(0, live.length - 1) * 0.35;   // groups may break lines early
-    if (lines * (cw * 88 / 63 + 18) <= H) break;
-  }
+// The Horde's board: how much room its cards have (board minus the hand, the attack lane and
+// the Survivors' life box). `attackers`: the attack lane is about to show, though it may still be empty.
+function hordeSpace(attackers) {
+  const board = $('.board'), phone = innerWidth <= 760, split = document.body.classList.contains('split');
+  const vis = el => (el && el.offsetParent ? el.offsetHeight + 10 : 0);
+  let atk = vis($('.attack-zone'));
+  if (attackers) atk = Math.max(atk, attackCw() * RATIO + 60);
+  return { W: board.clientWidth - 40 - 8, H: (board.clientHeight - 24 - vis($('.hand-wrap')) - atk - (phone ? 0 : split ? 34 : 84)) * 0.96 };
+}
+const sizes = () => CARD_SIZES[viewPref.card] || CARD_SIZES.m;
+const hordeMax = () => (document.body.classList.contains('split') ? sizes().horde[2] * 0.75 : sizes().horde[2]);
+// Attackers: the comfortable size, but never more than ~40% of the board's height.
+function attackCw() {
+  const h = $('.board').clientHeight;
+  return Math.round(Math.max(sizes().horde[0] * 0.8, Math.min(sizes().horde[1], hordeMax(), (h * 0.4 - 60) / RATIO)));
+}
+const rowStats = r => ({ n: r.children.length, tapped: r.querySelectorAll('.card.tapped').length });
+// Pick the biggest card size at which all cards of these rows fit. The rows flow side by side and
+// wrap (see .bf-flow), so they're one sequence of cards.
+function fitFlow(rows, min, max) {
+  const { W, H } = hordeSpace(false), f = rows.map(rowStats);
+  if (!f.some(r => r.n) || W <= 0 || H <= 0) { for (const r of rows) r.style.removeProperty('--cw'); return; }
+  const cw = largest(c => flowNeed(f, c, W) <= H, min, max);
   for (const r of rows) r.style.setProperty('--cw', cw + 'px');
 }
+
+/* Stacks of identical cards spread out while they still fit at a comfortable size (the View menu's
+   card size), and stack up only as space runs out. Called by view.js before the cards are built:
+   returns stack key -> number of piles. */
+export function planStacks(ents, s) {
+  const piles = new Map();
+  if (innerWidth <= 760) return piles;                        // phones: keep the stacks
+  const tapped = e => !!s.cards[e.ids[0]]?.tapped;
+  // lanes: lists of entities; need(stats per lane, cw): the height they take at card width cw.
+  const area = (lanes, need, H, min, comfort) => {
+    const groups = [], base = lanes.map(() => ({ n: 0, tapped: 0, att: 0 }));
+    lanes.forEach((list, li) => list.forEach(e => {
+      if (e.group && e.ids.length > 1) groups.push({ e, li, t: tapped(e) });
+      else { base[li].n++; base[li].tapped += tapped(e); base[li].att += !!e.attached; }
+    }));
+    if (!groups.length) return;
+    const stats = k => {
+      const st = base.map(b => ({ ...b }));
+      groups.forEach((g, i) => { st[g.li].n += k[i]; if (g.t) st[g.li].tapped += k[i]; });
+      return st;
+    };
+    const k = spreadIn(groups.map(g => g.e.ids.length), (k, cw) => need(stats(k), cw), H, min, comfort);
+    groups.forEach((g, i) => piles.set(g.e.key, k[i]));
+  };
+  const sz = sizes();
+  const attackers = ents['attack-lane'].length > 0;
+  const { W, H } = hordeSpace(attackers);
+  area([ents['bf-other'], ents['bf-creatures']], (rows, cw) => flowNeed(rows, cw, W), H, sz.horde[0], Math.min(sz.horde[1], hordeMax()));
+  // Attackers: as many piles as fit on one line of the attack lane.
+  if (attackers) {
+    const acw = attackCw(), AW = $('.board').clientWidth - 40 - 28 - 90;   // lane padding and its label
+    area([ents['attack-lane']], ([a]) => Math.ceil(a.n / perLine(AW, acw, a.n ? a.tapped / a.n : 0)), 1, acw, acw);
+  }
+  if (document.body.classList.contains('split')) {
+    const sp = seatSpace();
+    area([ents['seat-creatures'], ents['seat-lands'], ents['seat-other']], ([c, l, o], cw) =>
+      lanesNeed([[c].filter(L => L.n), [l, o].filter(L => L.n)], cw, sp.W, sp.side), sp.H, sz.seat[0], Math.min(sz.seat[1], sz.seat[2]));
+  }
+  return piles;
+}
+
 export function fitBoards() {
   // The Horde's piles: as big as the table's height allows (3 piles + labels).
   const phone = innerWidth <= 760;
   const rail = $('.rail');
   if (phone) rail.style.removeProperty('--cw');
   else rail.style.setProperty('--cw', Math.max(44, Math.min(112, Math.floor((rail.clientHeight - 3 * 34 - 24) / 3 / 1.4))) + 'px');
-  const board = $('.board');
-  const vis = el => (el && el.offsetParent ? el.offsetHeight + 10 : 0);
   const split = document.body.classList.contains('split');
-  const sz = CARD_SIZES[viewPref.card] || CARD_SIZES.m;
-  fitFlow(board, [$('#bf-creatures'), $('#bf-other')],
-    24 + vis($('.hand-wrap')) + vis($('.attack-zone')) + (phone ? 0 : split ? 34 : 84), sz.horde[0], split ? sz.horde[1] * 0.75 : sz.horde[1]);
+  const sz = sizes();
+  $('#attack-lane').style.setProperty('--cw', attackCw() + 'px');      // first: it changes the room left above it
+  fitFlow([$('#bf-creatures'), $('#bf-other')], sz.horde[0], hordeMax());
   if (split) {
-    fitLanes($('.dock-board'), 18, sz.seat[0], sz.seat[1]);
+    fitLanes(sz.seat[0], sz.seat[2]);
     // Your piles stand in a column beside the board, as big as its height allows.
     const piles = $('#dock-piles'), n = piles.children.length;
     if (phone) piles.style.removeProperty('--cw');
@@ -91,35 +139,21 @@ function fitHand() {
   // Carousel: the cards beside a hovered card slide away so the big card covers none of them.
   row.style.setProperty('--push', Math.round(cw * (hz - 1) / 2 - ov + 10) + 'px');
 }
-// Two lanes: creatures on top; lands and other permanents side by side below. Each lane wraps.
 // Two lanes: creatures on top; lands and other permanents side by side below, next to the small fixed
 // "Exiled by you" box. Each lane wraps.
 const STOLEN_BOX_H = 104;                                                      // that box's height (see styles)
-function fitLanes(box, reserve, min, max) {
+function seatSpace() {
+  const box = $('.dock-board'), stolenBox = $('.lane-stolen');
+  return { W: box.clientWidth - 40, H: (box.clientHeight - 18) * 0.97,
+    side: { w: stolenBox?.offsetParent ? stolenBox.offsetWidth + 14 : 0, h: STOLEN_BOX_H } };
+}
+function fitLanes(min, max) {
   const groups = [[$('#seat-creatures')], [$('#seat-lands'), $('#seat-other')]];
-  const stolenBox = $('.lane-stolen'), stolenW = stolenBox?.offsetParent ? stolenBox.offsetWidth + 14 : 0;
-  const W0 = box.clientWidth - 40, H = (box.clientHeight - reserve) * 0.97;
-  const all = groups.flat();
+  const all = groups.flat(), sp = seatSpace();
   const stat = r => ({ n: r.children.length, tapped: r.querySelectorAll('.card.tapped').length, att: r.querySelectorAll('.card.attached').length });
   const live = groups.map(g => g.filter(r => r.children.length).map(stat));
-  if (!live.flat().length || W0 <= 0 || H <= 0) { for (const r of all) r.style.removeProperty('--cw'); return; }
-  let cw = max;
-  for (; cw > min; cw -= 2) {
-    let need = 0;
-    live.forEach((g, gi) => {
-      const W0g = gi === 1 ? W0 - stolenW : W0;                              // the second row shares its width with the box
-      let h = gi === 1 && stolenW ? STOLEN_BOX_H : 0;
-      if (!g.length && !h) return;
-      for (const L of g) {
-        const W = (W0g - 30 * (g.length - 1)) / g.length;                    // lanes side by side share the width
-        const w = cw * (1 + .42 * L.tapped / L.n) + 12;                      // tapped cards are rotated, so wider
-        const lines = Math.ceil((L.n - L.att) / Math.max(1, Math.floor((W + 12) / w)));   // attached cards tuck behind
-        h = Math.max(h, lines * (cw * 88 / 63) + (lines - 1) * 14 + (L.att ? cw * 0.42 : 0));
-      }
-      need += h + 8 + 6;                                                     // lane padding, gap between lanes
-    });
-    if (need <= H) break;
-  }
+  if (!live.flat().length || sp.W <= 0 || sp.H <= 0) { for (const r of all) r.style.removeProperty('--cw'); return; }
+  const cw = largest(c => lanesNeed(live, c, sp.W, sp.side) <= sp.H, min, max);
   for (const r of all) r.style.setProperty('--cw', cw + 'px');
 }
 let resizeT = 0;

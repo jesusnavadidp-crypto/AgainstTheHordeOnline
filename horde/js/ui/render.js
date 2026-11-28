@@ -1,7 +1,7 @@
 // Drawing the table after every change (life totals, phase, the primary button), the result screen and the HUD buttons.
 import { db } from '../scryfall.js';
 import { status } from '../game.js';
-import { render } from '../view.js';
+import { render, stalePlan } from '../view.js';
 import { allAttackers, attackTaps, autoKw, combatHits as computeCombat } from '../rules.js';
 import { $, $$ } from './dom.js';
 import { mySeat, SAVE, store } from './store.js';
@@ -9,7 +9,7 @@ import { showSetup } from './setup.js';
 import { dispatch } from './dispatch.js';
 import { floatNum, toast } from './fx.js';
 import { renderLog, renderTokens, renderViewer } from './panels.js';
-import { fitBoards, layoutTable } from './layout.js';
+import { fitBoards, layoutTable, planStacks } from './layout.js';
 import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers } from './dock.js';
 import { sideSettings } from './cards.js';
@@ -32,7 +32,7 @@ export const combatHits = () => computeCombat(store.state, db);
 // has arrived for a few seconds): offer to resume it.
 let stallTimer = 0;
 export function hordeStalled() { return store.state?.phase === 'horde' && !store.busy && Date.now() - store.lastActAt > 4000; }
-let refitRaf = 0;
+let refitRaf = 0, settling = false;
 export function renderAll(prev) {
   const s = store.state;
   // Classes and boxes that change the layout come first, so card sizes are fitted to the final space.
@@ -43,10 +43,11 @@ export function renderAll(prev) {
   $('#hlife-box').classList.toggle('on', s.hordeLife !== null);
   renderDock(s);
   layoutTable();
-  render(s, db, { me: mySeat(), seat: store.viewSeat || mySeat(), beforeMeasure: fitBoards });
+  render(s, db, { me: mySeat(), seat: store.viewSeat || mySeat(), plan: planStacks, beforeMeasure: fitBoards });
   // Some sizes (the hand row, fonts) settle only after the first paint: fit once more then.
+  // If the space changed enough to split stacks differently, draw again (once).
   clearTimeout(refitRaf);
-  refitRaf = setTimeout(fitBoards, 80);
+  refitRaf = setTimeout(() => { if (!settling && stalePlan()) { settling = true; renderAll(store.state); } else { settling = false; fitBoards(); } }, 80);
   for (const el of $$('#seat-hand .card')) el.classList.toggle('picked', !!store.mullPick?.has(el._ids[0]));
   document.body.classList.toggle('mull-picking', !!store.mullPick);
   store.strikeAnims = store.strikeAnims.filter(({ el, anim }) => {

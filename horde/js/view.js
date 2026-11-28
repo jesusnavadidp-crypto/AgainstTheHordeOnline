@@ -2,6 +2,7 @@
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
 import { PILES, canAttack, survivorSick } from './game.js';
 import { face, hasKw, autoLane, isWalker, power, survivorCanAttack } from './rules.js';
+import { chunks } from './stacks.js';
 
 const els = new Map();          // entity key -> element
 let prevZone = {};              // card id -> zone at last render
@@ -73,6 +74,22 @@ function entities(s, db) {
     out[cont] = list;
   }
   return out;
+}
+
+// Stacks become `piles.get(key)` piles (sub-stacks, or single cards). Pile i keeps the key `<stack>#i`,
+// so pile 0 stays the same element while a stack spreads out or gathers up, and new piles fly out of it.
+function spread(ents, piles) {
+  for (const cont in ents) ents[cont] = ents[cont].flatMap(e => !e.group ? [e]
+    : chunks(e.ids, piles?.get(e.key) || 1).map((ids, i) => ({ ...e, key: e.key + '#' + i, ids })));
+}
+
+const differs = (a, b) => [...new Set([...a.keys(), ...b.keys()])].some(k => (a.get(k) || 1) !== (b.get(k) || 1));
+let last = null;                 // the last render: its state and how its stacks were split
+// After the page settles (fonts, a hand row taking its height), would the stacks split differently?
+export function stalePlan() {
+  if (!last?.plan) return false;
+  view = { me: last.opts.me ?? null, seat: last.opts.seat ?? last.opts.me ?? null };
+  return differs(last.plan, last.opts.plan(entities(last.s, last.db), last.s));
 }
 
 function cardShell() {
@@ -287,29 +304,51 @@ export function render(s, db, opts = {}) {
   for (const id of fromHand) if (!casting.has(id)) fromHand.delete(id);
   for (const el of els.values()) { el.style.transform = ''; el.style.opacity = ''; } // drop offsets set by drag & drop
 
-  // Build / reuse elements
-  const ents = entities(s, db);
-  const seen = new Set();
-  for (const cont in ents) {
-    const host = document.getElementById(cont);
-    let i = 0;
-    for (const e of ents[cont]) {
-      seen.add(e.key);
-      let el = els.get(e.key);
-      const isNew = !el;
-      if (isNew) { el = cardShell(); el._key = e.key; els.set(e.key, el); }
-      el._ids = e.ids; el._ent = e; el._isNew = isNew;
-      update(el, e, s, db);
-      if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null);
-      i++;
-    }
-    host.classList.toggle('has-cards', i > 0);
-  }
-  const removed = [];
-  for (const [key, el] of els) if (!seen.has(key)) { removed.push(el); els.delete(key); el.remove(); }
-  updatePiles(s, db);
+  // Classes that change the free space come first, so stacks are split to fit the final space.
+  const raw = entities(s, db);
+  for (const cont in raw) document.getElementById(cont).classList.toggle('has-cards', raw[cont].length > 0);
   document.body.classList.toggle('show-spotlight', s.zones.reveal.length + s.zones.stack.length > 0);
   document.body.classList.toggle('show-attack', s.zones.battlefield.some(id => s.cards[id].attacking));
+
+  // Build / reuse elements
+  const fresh = new Set();          // keys whose element was made during this render
+  let seen;
+  const build = ents => {
+    seen = new Set();
+    for (const cont in ents) {
+      const host = document.getElementById(cont);
+      let i = 0;
+      for (const e of ents[cont]) {
+        seen.add(e.key);
+        let el = els.get(e.key);
+        if (!el) { el = cardShell(); el._key = e.key; els.set(e.key, el); fresh.add(e.key); }
+        el._ids = e.ids; el._ent = e; el._isNew = fresh.has(e.key);
+        update(el, e, s, db);
+        if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null);
+        i++;
+      }
+      host.classList.toggle('has-cards', i > 0);
+    }
+  };
+  // Stacks split into as many piles as the space takes. The space is only certain once every card is
+  // in place (a hand row, say, takes its height then), so check the split once more and redo it if needed.
+  const plan = opts.plan?.(raw, s);
+  const ents = { ...raw };
+  spread(ents, plan);
+  build(ents);
+  last = { s, db, opts, plan };
+  if (plan) {
+    const again = opts.plan(raw, s);
+    if (differs(plan, again)) {
+      const ents2 = { ...raw };
+      spread(ents2, again);
+      build(ents2);
+      last.plan = again;
+    }
+  }
+  const removed = [];
+  for (const [key, el] of els) if (!seen.has(key)) { els.delete(key); el.remove(); if (!fresh.has(key)) removed.push(el); }
+  updatePiles(s, db);
 
   opts.beforeMeasure?.();          // e.g. resize cards to fit the space, before measuring where they land
   // LAST + INVERT + PLAY
