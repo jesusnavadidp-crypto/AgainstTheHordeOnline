@@ -26,10 +26,10 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 ## Wave 2: rules
 
-- [ ] Horde attackers tap when they attack (unless they have Vigilance), so players can see what's tapped.
-- [ ] Vigilance and Defender, automatic from card text, with the toggles above.
-- [ ] Flashback: mark cards the Horde casts from its graveyard so they're easy to tell apart from fresh ones.
-- [ ] "All attack" button during the Horde's main phase (like "Block all"): every Horde creature that can attack joins combat.
+- [x] Horde attackers tap when they attack (unless they have Vigilance), so players can see what's tapped.
+- [x] Vigilance and Defender, automatic from card text, with the toggles above.
+- [x] Flashback: mark cards the Horde casts from its graveyard so they're easy to tell apart from fresh ones.
+- [x] "All attack" button during the Horde's main phase (like "Block all"): every Horde creature that can attack joins combat.
 
 ## Wave 3: table mode (readable on a shared screen)
 
@@ -38,6 +38,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [ ] Show a card full screen (see Decisions).
 - [ ] Damage: unblocked attackers hit one by one, and the life total drops step by step.
 - [ ] Stacks of identical cards: spread out to use the free space first, and stack only when space runs out (or make cards bigger).
+- [ ] Seen while testing wave 2: at 1024 px wide, the Horde's battlefield row runs off the right edge of the screen (a fourth card was cut in half). Cards should shrink or wrap to fit.
 
 ## Wave 4: interaction model
 
@@ -47,4 +48,4 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 ## Anytime (separate code)
 
-- [ ] Start page: "Download all card images" for every Horde (and saved decks), with progress, for game-night prep.
+- [x] Start page: "Download all card images" for every Horde (and saved decks), with progress, for game-night prep.
