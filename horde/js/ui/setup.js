@@ -93,9 +93,17 @@ function stepDeck(d) {
   selectDeck(order[(order.indexOf(selDeck) + d + order.length) % order.length]);
 }
 $('#hero').addEventListener('click', e => { const b = e.target.closest('[data-nav]'); if (b) stepDeck(+b.dataset.nav); });
+// The dice: any Horde (built-in, community or saved), never the empty custom list or the one already shown.
+$('#btn-random').addEventListener('click', () => {
+  const pool = deckOrder().filter(k => k !== 'custom' && k !== selDeck);
+  if (!pool.length) return;
+  selectDeck(pool[Math.floor(Math.random() * pool.length)]);
+  const b = $('#btn-random');
+  b.classList.remove('roll'); void b.offsetWidth; b.classList.add('roll');
+});
 // swipe on touch screens
 let swipeX = null;
-$('#hero').addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !e.target.closest('.s-settings, .s-custom, .s-thumbs')) swipeX = e.clientX; });
+$('#hero').addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !e.target.closest('.s-settings, .s-custom, .s-thumbs-row')) swipeX = e.clientX; });
 $('#hero').addEventListener('pointerup', e => { if (swipeX != null && Math.abs(e.clientX - swipeX) > 50) stepDeck(e.clientX < swipeX ? 1 : -1); swipeX = null; });
 document.addEventListener('keydown', e => {
   if ($('#setup').classList.contains('off') || e.target.matches?.('input, textarea, select')) return;
