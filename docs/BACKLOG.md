@@ -1,0 +1,50 @@
+# Backlog
+
+Changes from the first playtest with friends (2026-11-27), grouped into waves. Waves are ordered by dependency and risk: each one builds on the one before. Tick items off as they land, and add decisions as they're made.
+
+## Decisions
+
+- **Click model (Arena-style).** Left click does a card's main action: the Horde library mills 1, a battlefield card taps or untaps, a hand card is played, an attacker during combat opens Block. Right click (long press on touch) opens the full menu. Undo fixes misclicks.
+- **Show a card to the table.** Double click a card, or press F over it, to show it full screen with everything else blurred. Any click or Esc closes it. F used to mean Transform: Transform moves to R, and keeps its button on the card. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice.
+- **Keyword abilities (Vigilance, Defender, more later).** Applied automatically from the card's text. They can be switched at two levels:
+  - Per card: right-click menu → Abilities → toggle (e.g. give or remove Vigilance).
+  - Per side: each side has its own settings → Abilities → "apply automatically". The Horde has one, and each Survivor has their own.
+- **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
+
+## Wave 0: foundation (no visible change)
+
+- [ ] Split `horde/js/app.js` into modules by area, so several changes can be made in parallel without colliding.
+- [ ] Bug: combat reads keywords from a card's front face, so a transformed card's back-face keywords (e.g. trample) are ignored. `keywords()` in `rules.js` should use `face()`.
+
+## Wave 1: quick wins
+
+- [ ] Bug: many shortcuts don't work even while hovering a card. Find the clash and fix it.
+- [ ] Number selectors (Horde deck size, life, etc.): let players type a value directly. When a life total changes by a typed amount, show the heal/damage animation.
+- [ ] Random Horde button on the start page.
+- [ ] Flip (Transform) button: show it only on hover, and bigger.
+- [ ] Rematch: restart the current game in the same room with the same Horde and options, reshuffling everything.
+
+## Wave 2: rules
+
+- [ ] Horde attackers tap when they attack (unless they have Vigilance), so players can see what's tapped.
+- [ ] Vigilance and Defender, automatic from card text, with the toggles above.
+- [ ] Flashback: mark cards the Horde casts from its graveyard so they're easy to tell apart from fresh ones.
+- [ ] "All attack" button during the Horde's main phase (like "Block all"): every Horde creature that can attack joins combat.
+
+## Wave 3: table mode (readable on a shared screen)
+
+- [ ] A bigger Horde library: its size is the Horde's life (plus Horde life if that option is on), so it should be easy to read.
+- [ ] Revealing cards: show each card very big, one at a time, and wait for players to press Continue before closing the reel.
+- [ ] Show a card full screen (see Decisions).
+- [ ] Damage: unblocked attackers hit one by one, and the life total drops step by step.
+- [ ] Stacks of identical cards: spread out to use the free space first, and stack only when space runs out (or make cards bigger).
+
+## Wave 4: interaction model
+
+- [ ] The new click model (see Decisions).
+- [ ] Drag anything anywhere, e.g. the top card of the Horde library into your hand or exile, using the number selector to drag several.
+- [ ] Box selection: drag on empty table to select several cards, then drag them together.
+
+## Anytime (separate code)
+
+- [ ] Start page: "Download all card images" for every Horde (and saved decks), with progress, for game-night prep.

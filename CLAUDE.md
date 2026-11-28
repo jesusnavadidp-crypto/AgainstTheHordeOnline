@@ -9,6 +9,10 @@ A browser table for playing Magic: The Gathering "Against the Horde" online with
 - **Every bug fix or rules change gets a test** in `test/`. A test should fail without the fix.
 - **The UI should look like a modern digital card game** (MTG Arena, Yu-Gi-Oh Master Duel): clean, simple and animated. Colors and sizes come from the CSS variables at the top of `horde/styles.css`. Don't hard-code new colors.
 
+## What's planned
+
+`docs/BACKLOG.md` lists the playtest changes in waves, with the UX decisions already made (click model, shortcuts, keyword toggles). Follow those decisions, and tick items off as they land.
+
 ## How the code fits together
 
 - **`horde/js/game.js`: game state and the reducer.** Every change to a game is a plain, serializable action (`{ t: 'MOVE', ids, to }`). `reduce(state, action)` returns a new state and never mutates its input. The room server runs this same file, so it must stay pure: no DOM, no Node APIs, no randomness, no clock. Anything random (shuffles) is decided by the client and sent inside the action (`order`).
