@@ -7,6 +7,7 @@ import { dispatch, step } from './dispatch.js';
 import { combatHits, hordeStalled, renderAll } from './render.js';
 import { banner, strikeAnimation } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
+import { closeAutoPanel } from './sidepanel.js';
 import { survivorAttack, survivorAttackers } from './dock.js';
 import { afterContinue, continueReveal, revealAck, revealPending } from './reveal.js';
 
@@ -68,7 +69,7 @@ async function hordeTurn(resume = false) {
 // (tokens, counters, anthems) before the Horde attacks.
 export async function enterMain(from = store.state.phase) {
   const r = await step({ t: 'PHASE', phase: 'main', from });
-  if (r.before?.phase === from && madeTokenRefs().length) openTokens();
+  if (r.before?.phase === from && madeTokenRefs().length) openTokens('horde', 'auto');
 }
 
 async function beginCombat() {
@@ -93,7 +94,7 @@ export async function primary() {
   else if (p === 'horde-ready') hordeTurn();
   else if (p === 'horde' && hordeStalled()) hordeTurn(true);
   else if (p === 'resolve' && !store.state.zones.stack.length) enterMain('resolve');
-  else if (p === 'main') { $('#drawer-tokens').classList.remove('on'); beginCombat(); }
+  else if (p === 'main') { closeAutoPanel(); beginCombat(); }
   else if (p === 'combat') resolveCombat();
 }
 $('#btn-primary').addEventListener('click', primary);

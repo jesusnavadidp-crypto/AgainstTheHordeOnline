@@ -8,7 +8,7 @@ import { dispatch, undo } from './dispatch.js';
 import { primary } from './turn.js';
 import { afterResolve, castIds } from './cards.js';
 import { closeMenu } from './menu.js';
-import { toggleDrawer } from './panels.js';
+import { closePanel, togglePanel } from './sidepanel.js';
 import { chooseBlocker } from './dock.js';
 import { hideZoom } from './zoom.js';
 import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, shortcutKey } from './keyrules.js';
@@ -41,7 +41,7 @@ function flipHovered() {
 let focusByPointer = true;
 document.addEventListener('pointerdown', () => { focusByPointer = true; }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Tab') focusByPointer = false; }, true);
-function toggleKeys() { $('#keys-help').classList.toggle('on'); }
+const toggleKeys = () => togglePanel('keys');
 $('#btn-keys').addEventListener('click', toggleKeys);
 
 // Letter keys: the open menu's item with that letter, else an action on the card under the mouse.
@@ -80,8 +80,8 @@ function letterKey(k) {
   switch (k) {
     case 'n': if (store.state.seats?.[me]?.deckName) { dispatch({ t: 'SEAT_DRAW', seat: me, n: 1 }); return true; } break;
     case 'u': if (store.state.seats?.[me]?.deckName) { dispatch({ t: 'UNTAP_ALL', seat: me }); return true; } break;
-    case 'k': toggleDrawer('#drawer-tokens'); return true;
-    case 'l': toggleDrawer('#drawer-log'); return true;
+    case 'k': togglePanel('tokens'); return true;
+    case 'l': togglePanel('log'); return true;
   }
   return false;
 }
@@ -96,11 +96,11 @@ document.addEventListener('keydown', e => {
   }
   if (showingCard()) { if (closesShownCard(e.key)) { e.preventDefault(); hideCard(); } return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-  if (e.key === 'Escape') { closeMenu(); hideZoom(); $$('.drawer.on, #viewer.on, #keys-help.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
+  if (e.key === 'Escape') { closeMenu(); hideZoom(); closePanel(); $$('.drawer.on, #viewer.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
   const inGame = store.state && $('#setup').classList.contains('off');
   if ((e.key === '?' || (e.key === '/' && e.shiftKey)) && inGame) { toggleKeys(); return; }
   // While a dialog is open, or a key is held down, game keys do nothing (menus still take their letters).
-  // Side drawers (tokens, log, deck) don't block them: the Tokens drawer opens by itself in the Horde's main phase.
+  // The side panel and the deck drawer don't block them: the panel opens by itself in the Horde's main phase.
   if (e.repeat || !inGame) return;
   // F (or R) transforms the card under the mouse, even while the Horde is playing its turn.
   // With a menu open, the menu's Transform item takes it instead (below).

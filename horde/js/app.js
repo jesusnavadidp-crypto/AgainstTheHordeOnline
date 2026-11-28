@@ -8,6 +8,7 @@ import './ui/turn.js';
 import './ui/cards.js';
 import './ui/menu.js';
 import './ui/panels.js';
+import './ui/sidepanel.js';
 import './ui/layout.js';
 import './ui/dock.js';
 import './ui/mydeck.js';

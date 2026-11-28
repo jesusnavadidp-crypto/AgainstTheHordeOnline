@@ -8,6 +8,7 @@ import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
 import { editNumber } from './numedit.js';
+import { closePanel } from './sidepanel.js';
 
 /* ----- your deck: links, pasted lists, saved decks ----- */
 const MYDECKS = 'horde.myDecks';
@@ -17,6 +18,7 @@ function storeMyDecks() { try { localStorage.setItem(MYDECKS, JSON.stringify(myD
 
 export function openDeckDrawer() {
   $$('.drawer').forEach(x => x.classList.remove('on'));
+  closePanel();   // the side panel sits in the same place
   $('#drawer-deck').classList.add('on');
   renderDeckDrawer();
 }

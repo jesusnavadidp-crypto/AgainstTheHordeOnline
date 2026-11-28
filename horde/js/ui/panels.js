@@ -1,4 +1,4 @@
-// The zone viewer and the drawers: game log and tokens.
+// The zone viewer, and the side panel's tabs: tokens, abilities and game log (the panel itself: sidepanel.js).
 import { db, ensure, searchTokens } from '../scryfall.js';
 import { esc } from '../view.js';
 import { $, $$ } from './dom.js';
@@ -8,13 +8,14 @@ import { dispatch, undo } from './dispatch.js';
 import { itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
+import { autoKw } from '../rules.js';
+import { openPanel, panelOpen, togglePanel } from './sidepanel.js';
 
-let tokOwner = 'horde';       // who the Tokens drawer creates tokens for
-export function openTokens(owner = 'horde') {
+let tokOwner = 'horde';       // who the Tokens tab creates tokens for
+// `by` 'auto': the game opened it (tokens to make in the Horde's main phase).
+export function openTokens(owner = 'horde', by = 'user') {
   tokOwner = owner;
-  $$('.drawer').forEach(x => x.classList.remove('on'));
-  $('#drawer-tokens').classList.add('on');
-  renderTokens();
+  openPanel('tokens', by);
 }
 
 /* zone viewer */
@@ -46,22 +47,43 @@ $('#viewer-grid').addEventListener('click', e => {
     && openMenu(x, y, { title: store.state.cards[id].name, items: itemsFor([id], typeof viewerZone === 'object' ? viewerZone.zone : viewerZone) }));
 });
 
-/* =================== drawers =================== */
-export function toggleDrawer(id) {
-  const d = $(id);
-  const on = !d.classList.contains('on');
-  $$('.drawer').forEach(x => x.classList.remove('on'));
-  if (on) { d.classList.add('on'); id === '#drawer-log' ? renderLog() : renderTokens(); }
-}
-$('#btn-tokens').addEventListener('click', () => store.state && ($('#drawer-tokens').classList.contains('on') ? $('#drawer-tokens').classList.remove('on') : openTokens(tokOwner)));
-$('#btn-tokens-hud').addEventListener('click', () => store.state && toggleDrawer('#drawer-tokens'));
-$('#btn-log').addEventListener('click', () => store.state && toggleDrawer('#drawer-log'));
+/* =================== top bar =================== */
+$('#btn-tokens').addEventListener('click', () => togglePanel('tokens'));
+$('#btn-tokens-hud').addEventListener('click', () => (panelOpen('tokens') && tokOwner === 'horde' ? togglePanel('tokens') : openTokens('horde')));
+$('#btn-log').addEventListener('click', () => togglePanel('log'));
 $('#btn-undo').addEventListener('click', undo);
 $('#btn-menu').addEventListener('click', () => { if (confirm('Leave this game and set up a new one? (Your current game stays saved until you start another.)')) showSetup(); });
 document.addEventListener('click', e => {
   if (e.target.closest('[data-close]')) {
     e.target.closest('.drawer, .modal').classList.remove('on');
   } else if (e.target.classList.contains('modal') && e.target.id === 'viewer') e.target.classList.remove('on');
+});
+
+/* Abilities: each side's "apply automatically" switch. Anyone may switch the Horde's; a player only their own. */
+export function renderAbilities() {
+  const s = store.state, me = mySeat();
+  const seats = Object.values(s.seats || {});
+  if (!store.online && !seats.some(x => x.id === me)) seats.unshift({ id: me, name: myDisplayName() });
+  const row = (seat, name, sub) => {
+    const on = autoKw(s, seat?.id), mine = !seat || seat.id === me;
+    return `<label class="kw-side${mine ? '' : ' locked'}"${mine ? '' : ` title="Only ${esc(name)} can change this"`}>
+      <span class="kw-who"><b>${esc(name)}</b><small>${sub}</small></span>
+      <span class="kw-state">${on ? 'Automatic' : 'By hand'}</span>
+      <input type="checkbox" class="switch" data-kw-seat="${seat ? esc(seat.id) : ''}"${on ? ' checked' : ''}${mine ? '' : ' disabled'}></label>`;
+  };
+  const html = row(null, 'The Horde', 'anyone can change it') +
+    seats.map(x => row(x, x.id === me ? `${x.name || 'You'} (you)` : x.name || 'Survivor', x.id === me ? 'your cards' : 'only they can change it')).join('');
+  if (html !== kwHtml) $('#kw-sides').innerHTML = kwHtml = html;   // unchanged: keep the switches (and their animation)
+}
+let kwHtml = '';
+$('#kw-sides').addEventListener('change', e => {
+  const i = e.target.closest('[data-kw-seat]');
+  if (!i || !store.state) return;
+  const seat = i.dataset.kwSeat, on = i.checked;
+  if (!seat) { dispatch({ t: 'AUTO_KW', on }); return; }
+  if (seat !== mySeat()) { i.checked = !on; return; }
+  const go = () => dispatch({ t: 'AUTO_KW', seat, on });
+  if (!store.state.seats?.[seat]) dispatch({ t: 'SEAT', seat, name: myDisplayName() }, false).then(go); else go();
 });
 
 export function renderLog() {
@@ -137,7 +159,7 @@ export function renderTokens() {
     const shown = new Set([...inPlay, ...rest].map(m => m.ref));
     const board = [...new Set((seat?.zones.battlefield || []).map(mine).filter(c => c.token).map(c => c.ref))].filter(r => !shown.has(r));
     const missing = [...inPlay, ...rest].map(m => m.ref).filter(r => !db[r]);
-    if (missing.length) ensure(missing).then(() => $('#drawer-tokens').classList.contains('on') && renderTokens()).catch(() => {});
+    if (missing.length) ensure(missing).then(() => panelOpen('tokens') && renderTokens()).catch(() => {});
     if (inPlay.length) html += `<div class="tok-section hot">Made by your cards in play</div>` + inPlay.map(m => tokenRow(m.ref, m.from)).join('');
     if (rest.length) html += `<div class="tok-section">Your deck's tokens</div>` + rest.map(m => tokenRow(m.ref, m.from)).join('');
     if (board.length) html += `<div class="tok-section">Your other tokens in play</div>` + board.map(r => tokenRow(r)).join('');
@@ -147,7 +169,7 @@ export function renderTokens() {
     const boardRefs = [...new Set(store.state.zones.battlefield.map(id => store.state.cards[id]).filter(c => c.token).map(c => c.ref))].filter(r => !deckRefs.includes(r));
     const made = madeTokenRefs();
     const missing = made.map(m => m.ref).filter(r => !db[r]);
-    if (missing.length) ensure(missing).then(() => $('#drawer-tokens').classList.contains('on') && renderTokens()).catch(() => {});
+    if (missing.length) ensure(missing).then(() => panelOpen('tokens') && renderTokens()).catch(() => {});
     if (made.length) html += `<div class="tok-section hot">Made by cards in play or just cast</div>` +
       made.map(m => tokenRow(m.ref, m.from)).join('');
     if (deckRefs.length) html += `<div class="tok-section">This Horde's tokens</div>` + deckRefs.map(r => tokenRow(r)).join('');

@@ -540,9 +540,7 @@ body.split .seat-hand-wrap { --cw: clamp(58px, 8.5vh, 104px); }
 .survivor-life .mini:not(.on) { display: none; }
 body:not(.split) .board { padding-top: 84px; }
 body.split .dock-head { padding-top: 22px; }
-
-/* keyboard help */
-.keys-sheet { width: min(560px, 100%); }
+/* keyboard shortcuts (the side panel's Shortcuts tab) */
 .keys-grid { display: grid; gap: 6px; overflow: auto; }
 .keys-grid h4 { margin: 8px 0 2px; font-family: Cinzel, serif; color: var(--gold2); letter-spacing: .06em; font-size: 13px; }
 .keys-grid p { margin: 0; display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: center; font-size: 13px; color: var(--ink2); }
@@ -978,17 +976,6 @@ body.dock-compact .dock-board .lane-row { display: none !important; }
 .menu .mi > span { display: flex; align-items: center; gap: 8px; }
 .menu .mi .ck { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--ink3); transition: .15s var(--ease); }
 .menu .mi.checked .ck { border-color: var(--gold); background: var(--gold) radial-gradient(circle, var(--bg0) 0 2.5px, transparent 3px); box-shadow: 0 0 0 3px rgba(217,180,91,.18); }
-/* a side's settings button: the Horde's under its piles, each Survivor's next to their board title */
-.side-set { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 7px; border-radius: 999px; font-size: 11px; white-space: nowrap;
-  color: var(--ink2); background: rgba(255,255,255,.04); border: 1px solid var(--line); transition: .15s var(--ease); }
-.side-set[hidden] { display: none; }
-.side-set .gear { font-size: 13px; color: var(--gold); transition: transform .3s var(--ease); }
-.side-set:not(:disabled):hover { color: var(--ink); background: rgba(255,255,255,.1); border-color: rgba(217,180,91,.5); }
-.side-set:not(:disabled):hover .gear { transform: rotate(60deg); }
-.side-set.off { color: var(--gold2); border-color: rgba(217,180,91,.55); }
-.side-set:disabled { cursor: default; opacity: .7; }
-.board > .horde-set { position: absolute; top: 10px; left: 12px; z-index: 3; background: var(--glass); backdrop-filter: blur(6px); }
-.dock-head .side-set { margin-right: auto; }
 .tag.kw { background: rgba(217,180,91,.16); color: var(--gold2); }
 .tag.kw.off { background: rgba(255,255,255,.05); color: var(--ink3); }
 body:not(.phase-combat) #btn-all-attack { display: none; }
@@ -1018,8 +1005,6 @@ body { grid-template-columns: minmax(0, 1fr); }
 }
 /* the attack lane: card size set by layout.js */
 .attack-zone .row { min-width: 0; }
-/* split: the Horde's cards start below its settings button (fitFlow reserves this band) */
-@media (min-width: 761px) { body.split .board { padding-top: 44px; } }
 
 /* ---------- wave 3: the Horde's life, big on its library ---------- */
 .horde-hp { display: flex; flex-direction: column; align-items: center; gap: 6px; --lw: var(--cw); }
@@ -1058,3 +1043,78 @@ body { grid-template-columns: minmax(0, 1fr); }
   .rail > .pile .pile-label b { font-size: 14px; }
 }
 @media (max-width: 760px) { .hp-head { display: none; } .horde-hp { gap: 3px; } .horde-hp .hp-bar { height: 4px; } }
+
+/* ---------- the side panel: a "<" handle on the right edge, tabs inside (sidepanel.js) ---------- */
+:root { --sp-w: min(380px, 100vw); --sp-top: 52px; }
+.sp-handle { position: fixed; right: 0; top: calc(50% + var(--sp-top) / 2); z-index: 61; width: 22px; height: 76px; padding: 0; transform: translateY(-50%);
+  display: grid; place-items: center; border: 1px solid var(--line); border-right: none; border-radius: 12px 0 0 12px;
+  background: linear-gradient(90deg, var(--bg2), var(--bg1)); color: var(--gold); box-shadow: -6px 0 18px rgba(0,0,0,.45);
+  transition: right .32s var(--ease), width .2s var(--ease), color .2s, box-shadow .2s; }
+.sp-handle::before { content: ''; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 2px; border-radius: 2px; background: linear-gradient(transparent, var(--gold), transparent); opacity: .55; }
+.sp-handle:hover, .sp-handle:focus-visible { width: 28px; color: var(--gold2); box-shadow: -6px 0 22px rgba(0,0,0,.5), 0 0 16px rgba(217,180,91,.25); }
+.sp-chev { font-size: 22px; line-height: 1; transition: transform .32s var(--ease); }
+body.sp-open .sp-handle { right: var(--sp-w); }
+body.sp-open .sp-chev { transform: rotate(180deg); }
+body:has(#setup:not(.off)) .sp-handle { display: none; }
+@media (min-width: 761px) { body.sp-open #zoom:not(.left) { right: calc(var(--sp-w) + 18px); } }
+.side-panel { position: fixed; top: var(--sp-top); right: 0; bottom: 0; width: var(--sp-w); z-index: 60; display: flex; flex-direction: column;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg1) 97%, transparent), color-mix(in srgb, var(--bg0) 97%, transparent));
+  border-left: 1px solid var(--line); backdrop-filter: blur(10px);
+  transform: translateX(100%); visibility: hidden; transition: transform .32s var(--ease), visibility 0s .32s, box-shadow .32s; }
+.side-panel.on { transform: none; visibility: visible; transition: transform .32s var(--ease), visibility 0s, box-shadow .32s; box-shadow: -24px 0 60px rgba(0,0,0,.55); }
+.sp-head { display: flex; align-items: stretch; gap: 2px; padding: 0 6px 0 4px; border-bottom: 1px solid var(--line); background: rgba(0,0,0,.25); }
+.sp-tabs { display: flex; flex: 1; min-width: 0; }
+.sp-tabs button { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 2px 8px;
+  border: none; background: none; color: var(--ink3); font-size: 11px; font-weight: 600; letter-spacing: .03em; transition: color .2s; }
+.sp-tabs button::after { content: ''; position: absolute; left: 18%; right: 18%; bottom: -1px; height: 2px; border-radius: 2px; background: var(--gold);
+  box-shadow: 0 0 10px var(--gold); transform: scaleX(0); transition: transform .25s var(--ease); }
+.sp-tabs button:hover { color: var(--ink2); }
+.sp-tabs button.on { color: var(--gold2); }
+.sp-tabs button.on::after { transform: none; }
+.sp-ic { font-size: 16px; line-height: 1.1; }
+.sp-lb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.sp-btn { align-self: center; width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--ink2); }
+.sp-btn:hover { background: rgba(255,255,255,.08); color: var(--ink); }
+.sp-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; transform: rotate(35deg); transition: transform .2s var(--ease); }
+.sp-pin.on { color: var(--gold2); border-color: color-mix(in srgb, var(--gold) 45%, transparent); background: color-mix(in srgb, var(--gold) 12%, transparent); }
+.sp-pin.on svg { fill: currentColor; transform: none; }
+.sp-tab { display: none; flex: 1; min-height: 0; flex-direction: column; gap: 10px; padding: 14px; overflow: auto; }
+.sp-tab.on { display: flex; animation: sp-in .22s var(--ease); }
+@keyframes sp-in { from { opacity: 0; transform: translateX(10px); } }
+.sp-tab #token-list, .sp-tab #log-list { overflow: visible; }
+/* the keys stay their own size on the left (a "/" between two keys is a text node), descriptions in one column */
+.sp-tab .keys-grid { overflow: visible; }
+.sp-tab .keys-grid p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--ink3); }
+.sp-tab .keys-grid p > span { flex: 0 0 calc(100% - 118px); margin-left: auto; color: var(--ink2); }
+/* Abilities: one row per side, with a switch */
+.kw-sides { display: flex; flex-direction: column; gap: 8px; }
+.kw-side { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; cursor: pointer;
+  background: rgba(255,255,255,.03); border: 1px solid var(--line); transition: border-color .2s, background .2s; }
+.kw-side:hover { border-color: color-mix(in srgb, var(--gold) 35%, transparent); }
+.kw-side.locked { cursor: default; opacity: .65; }
+.kw-side.locked:hover { border-color: var(--line); }
+.kw-who { display: flex; flex-direction: column; min-width: 0; }
+.kw-who b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kw-who small { color: var(--ink3); font-size: 11px; }
+.kw-state { font-size: 11.5px; color: var(--ink2); }
+.switch { appearance: none; -webkit-appearance: none; margin: 0; position: relative; width: 38px; height: 22px; border-radius: 999px; cursor: inherit;
+  background: rgba(255,255,255,.12); border: 1px solid var(--line); transition: background .2s, border-color .2s; }
+.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink2);
+  box-shadow: 0 1px 4px rgba(0,0,0,.5); transition: transform .22s var(--ease), background .2s; }
+.switch:checked { background: color-mix(in srgb, var(--gold) 70%, transparent); border-color: var(--gold); }
+.switch:checked::after { transform: translateX(16px); background: var(--ink); }
+.switch:focus-visible { outline: 2px solid var(--gold2); outline-offset: 2px; }
+/* pinned on a wide screen: the panel gets its own column instead of covering the board */
+@media (min-width: 1280px) {
+  body.sp-docked .table, body.sp-docked .dock, body.sp-docked .hud { margin-right: var(--sp-w); }
+  body.sp-docked .side-panel.on { box-shadow: none; }
+}
+/* phones: a bottom sheet */
+@media (max-width: 760px) {
+  :root { --sp-top: 48px; }
+  .side-panel { top: auto; left: 0; width: auto; height: min(72vh, 560px); border-left: none; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
+    transform: translateY(100%); }
+  .sp-handle { height: 60px; width: 20px; }
+  body.sp-open .sp-handle { right: 0; opacity: 0; pointer-events: none; }
+}
+@media (prefers-reduced-motion: reduce) { .side-panel, .sp-handle, .sp-chev, .sp-tab.on { transition: none; animation: none; } }

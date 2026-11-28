@@ -151,17 +151,6 @@ function abilityMenu(ids, kw) {
   ] });
 }
 
-// A side's settings: whether keyword abilities (vigilance, defender) apply from card text.
-export function sideSettings(x, y, seat) {
-  const on = autoKw(store.state, seat);
-  openMenu(x, y, { title: seat ? 'Your settings' : 'Horde settings', items: [
-    { head: 'Abilities' },
-    { label: 'Apply automatically', hint: 'vigilance, defender', check: on,
-      fn: () => dispatch({ t: 'AUTO_KW', ...(seat ? { seat } : {}), on: !on }) },
-    { note: on ? 'Read from the card text. Change one card from its menu.' : 'Off: handle them by hand. Cards set by hand still count.' },
-  ] });
-}
-
 // Auras and Equipment can be attached to a permanent: from the card menu, or by dropping them on it.
 export function isAttachable(c) { return /\b(Aura|Equipment|Fortification)\b/.test(db[c.ref]?.type || ''); }
 export function attachTo(id, host) {

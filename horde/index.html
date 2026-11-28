@@ -58,7 +58,6 @@
   </aside>
 
   <section class="board" data-drop="battlefield">
-    <button class="side-set horde-set" id="btn-horde-set" title="Horde settings: keyword abilities"><span class="gear">⚙</span><span>Horde abilities: auto</span></button>
     <div class="hand-wrap" data-drop="hand">
       <span class="lane-label">Horde hand</span>
       <div class="row" id="hand-row"></div>
@@ -97,7 +96,6 @@
 <section class="dock" id="dock">
   <div class="dock-head">
     <div class="seat-tabs" id="seat-tabs"></div>
-    <button class="side-set" id="seat-kw" hidden><span class="gear">⚙</span><span>Abilities: auto</span></button>
     <div class="cmd-deaths" id="cmd-deaths"></div>
     <div class="dock-tools" id="dock-tools">
       <button class="chip" data-seat-act="draw">Draw</button>
@@ -137,9 +135,29 @@
   <div class="hud-dmg"></div>
 </footer>
 
-<div class="modal" id="keys-help">
-  <div class="modal-card keys-sheet">
-    <div class="drawer-head"><h3>Keyboard shortcuts</h3><button class="x" data-close>✕</button></div>
+<!-- The side panel: a "<" handle on the right edge opens it on hover (sidepanel.js). One <section data-tab> per tab. -->
+<button class="sp-handle" id="sp-handle" aria-controls="side-panel" aria-expanded="false" title="Tokens, abilities, log and shortcuts"><span class="sp-chev">‹</span></button>
+<aside class="side-panel" id="side-panel" aria-label="Side panel">
+  <div class="sp-head">
+    <nav class="sp-tabs" id="sp-tabs" role="tablist"></nav>
+    <button class="sp-btn sp-pin" id="sp-pin" aria-pressed="false" title="Keep the panel open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2h-5v6l-1 1-1-1v-6H6v-2l4-4z"/></svg></button>
+    <button class="sp-btn" id="sp-close" title="Close (Esc)">✕</button>
+  </div>
+  <section class="sp-tab" data-tab="tokens">
+    <label class="toggle tok-persist"><input type="checkbox" id="tok-persist"> Destroyed tokens go to the graveyard</label>
+    <div class="seg tok-owner" id="tok-owner"><button data-owner="horde" class="on">For the Horde</button><button data-owner="me">For me</button></div>
+    <p class="drawer-sub" id="tok-help"></p>
+    <div class="search"><input id="token-q" placeholder="Search any token (e.g. Zombie, Treasure, 3/3 Beast)…"><button class="go" id="token-go">Search</button></div>
+    <div id="token-list"></div>
+  </section>
+  <section class="sp-tab" data-tab="abilities">
+    <p class="drawer-sub">Keyword abilities (vigilance, defender) are read from the card text. Turn a side off to handle them by hand; cards set by hand from their menu (Abilities) still count.</p>
+    <div class="kw-sides" id="kw-sides"></div>
+  </section>
+  <section class="sp-tab" data-tab="log">
+    <ol id="log-list"></ol>
+  </section>
+  <section class="sp-tab" data-tab="keys">
     <div class="keys-grid">
       <h4>Anywhere</h4>
       <p><kbd>Space</kbd> / <kbd>Enter</kbd><span>Main button (next step, take damage, end turn), or Continue on a revealed card</span></p>
@@ -164,8 +182,8 @@
       <h4>In a menu</h4>
       <p><kbd>letter</kbd><span>The item showing that letter</span></p>
     </div>
-  </div>
-</div>
+  </section>
+</aside>
 
 <div class="view-menu" id="view-menu">
   <div class="opt"><label>Card size</label><div class="seg" data-pref="card"><button data-v="s">Small</button><button data-v="m">Medium</button><button data-v="l">Large</button></div></div>
@@ -187,14 +205,6 @@
 <div id="showcard"></div>
 <div id="menu" class="menu"></div>
 
-<aside class="drawer" id="drawer-tokens">
-  <div class="drawer-head"><h3>Tokens</h3><button class="x" data-close>✕</button></div>
-  <label class="toggle tok-persist"><input type="checkbox" id="tok-persist"> Destroyed tokens go to the graveyard</label>
-  <div class="seg tok-owner" id="tok-owner"><button data-owner="horde" class="on">For the Horde</button><button data-owner="me">For me</button></div>
-  <p class="drawer-sub" id="tok-help"></p>
-  <div class="search"><input id="token-q" placeholder="Search any token (e.g. Zombie, Treasure, 3/3 Beast)…"><button class="go" id="token-go">Search</button></div>
-  <div id="token-list"></div>
-</aside>
 <aside class="drawer" id="drawer-deck">
   <div class="drawer-head"><h3>Your deck</h3><button class="x" data-close>✕</button></div>
   <p class="drawer-sub">Paste a <b>Moxfield</b> or <b>Archidekt</b> link, or paste the list as text (the "Export" text from any deck site, MTG Arena or MTGO). Commanders go to your command zone; you draw 7.</p>
@@ -214,11 +224,6 @@ or
     <button class="chip" data-seat-act="shuffle">Shuffle library</button>
     <button class="chip" data-seat-act="untap">Untap all</button>
   </div>
-</aside>
-
-<aside class="drawer" id="drawer-log">
-  <div class="drawer-head"><h3>Game log</h3><button class="x" data-close>✕</button></div>
-  <ol id="log-list"></ol>
 </aside>
 
 <div class="modal" id="viewer">

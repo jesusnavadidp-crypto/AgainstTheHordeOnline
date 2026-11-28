@@ -11,6 +11,7 @@ import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
 import { banner, strikeAnimation, survivorStrike, toast } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
+import { closeAutoPanel } from './sidepanel.js';
 
 const history_ = window.history;  // the browser's, since `history` is our undo stack
 
@@ -96,9 +97,10 @@ async function handleNet(m) {
 // What a player sees when someone else drives the game.
 function cueRemote(a, prev) {
   if (a.t === 'START_HORDE_TURN' && prev.phase === 'horde-ready') banner(`HORDE TURN ${store.state.turn}`);
-  else if (a.t === 'BEGIN_COMBAT' && a.ids.length && prev.phase !== 'combat') banner('THE HORDE ATTACKS');
+  if (a.t === 'BEGIN_COMBAT') closeAutoPanel();
+  if (a.t === 'BEGIN_COMBAT' && a.ids.length && prev.phase !== 'combat') banner('THE HORDE ATTACKS');
   else if (a.t === 'END_SURVIVOR_TURN' && store.state.phase === 'setup') banner(`SETUP TURN ${4 - store.state.setupLeft}`);
-  else if (a.t === 'PHASE' && a.phase === 'main' && madeTokenRefs().length) openTokens();
+  else if (a.t === 'PHASE' && a.phase === 'main' && madeTokenRefs().length) openTokens('horde', 'auto');
 }
 
 // The server runs newer code than this tab: reloading picks it up (and rejoins the room from the link).
