@@ -33,18 +33,24 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 ## Wave 3: table mode (readable on a shared screen)
 
-- [ ] A bigger Horde library: its size is the Horde's life (plus Horde life if that option is on), so it should be easy to read.
-- [ ] Revealing cards: show each card very big, one at a time, and wait for players to press Continue before closing the reel.
-- [ ] Show a card full screen (see Decisions).
-- [ ] Damage: unblocked attackers hit one by one, and the life total drops step by step.
-- [ ] Stacks of identical cards: spread out to use the free space first, and stack only when space runs out (or make cards bigger).
-- [ ] Seen while testing wave 2: at 1024 px wide, the Horde's battlefield row runs off the right edge of the screen (a fourth card was cut in half). Cards should shrink or wrap to fit.
+- [x] A bigger Horde library: its size is the Horde's life (plus Horde life if that option is on), so it should be easy to read.
+- [x] Revealing cards: show each card very big, one at a time, and wait for players to press Continue before closing the reel.
+- [x] Show a card full screen (see Decisions).
+- [x] Damage: unblocked attackers hit one by one, and the life total drops step by step.
+- [x] Stacks of identical cards: spread out to use the free space first, and stack only when space runs out (or make cards bigger).
+- [x] Seen while testing wave 2: at 1024 px wide, the Horde's battlefield row runs off the right edge of the screen (a fourth card was cut in half). Cards should shrink or wrap to fit.
 
 ## Wave 4: interaction model
 
 - [ ] The new click model (see Decisions).
 - [ ] Drag anything anywhere, e.g. the top card of the Horde library into your hand or exile, using the number selector to drag several.
 - [ ] Box selection: drag on empty table to select several cards, then drag them together.
+- [ ] Since wave 3, identical cards spread into sub-stacks, so a menu's "Apply to N" only reaches the clicked sub-stack. Box selection (or an "all copies" option) should let one action hit every copy again.
+
+## Noticed, not yet planned
+
+- At 1024 px wide the top bar hides Keys and Rematch (Rematch is still on the end-of-game screen).
+- Creatures that enter with counters (e.g. Unbreathing Horde, printed 0/0) arrive as 0/0 and still attack; the table doesn't add their counters or remove 0-toughness creatures.
 
 ## Anytime (separate code)
 
