@@ -1,7 +1,7 @@
 // Card rules and combat (horde/js/rules.js), with a fake Scryfall `db`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combatHits, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack } from '../horde/js/rules.js';
+import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack } from '../horde/js/rules.js';
 import { card, game, run, skipSetup, castTop } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });
@@ -97,6 +97,20 @@ test('an attacker whose blocker has left play deals no damage', () => {
   let { s, b } = fight(['titan'], ['bear'], [[0, 0]]);
   s = run(s, { t: 'MOVE', ids: [b[0]], to: 'graveyard' });
   assert.deepEqual(combatHits(s, db), { damage: 0, poison: 0, kill: [], counters: [] });
+});
+
+test('combat strikes: what each attacker deals, in order, adding up to the totals', () => {
+  const { s, a } = fight(['zombie', 'rat', 'toxic', 'titan', 'elf'], ['bear'], [[3, 0]]);
+  assert.deepEqual(combatStrikes(s, db), [
+    { id: a[0], damage: 2, poison: 0 }, { id: a[1], damage: 0, poison: 1 }, { id: a[2], damage: 2, poison: 2 }, { id: a[4], damage: 1, poison: 0 }]);
+  const t = fight(['wurm', 'zombie'], ['bear'], [[0, 0]]);           // trample goes through a block
+  assert.deepEqual(combatStrikes(t.s, db), [{ id: t.a[0], damage: 3, poison: 0 }, { id: t.a[1], damage: 2, poison: 0 }]);
+  for (const f of [fight(['zombie', 'rat', 'toxic']), t]) {
+    const all = combatStrikes(f.s, db), hits = combatHits(f.s, db);
+    assert.equal(all.reduce((n, x) => n + x.damage, 0), hits.damage);
+    assert.equal(all.reduce((n, x) => n + x.poison, 0), hits.poison);
+  }
+  assert.deepEqual(combatStrikes(fight(['wall']).s, db), []);         // 0 power: no hit
 });
 
 test('keywords are read from the keyword line only', () => {

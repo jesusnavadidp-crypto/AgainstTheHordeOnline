@@ -15,6 +15,7 @@ export const store = {
   createWith: null,           // state to open a new room with, once connected
   lastActAt: 0,               // when the last action arrived (to tell a stalled Horde turn from a running one)
   strikeAnims: [],            // strike animations holding a card at the impact point (see fx.js)
+  counting: null,             // the Horde's strikes being counted down: { base state, life, poison, done } (see fx.js)
   lastMenuAt: [200, 200],
   menuState: null,
   mullPick: null,             // cards chosen to go to the bottom, while keeping

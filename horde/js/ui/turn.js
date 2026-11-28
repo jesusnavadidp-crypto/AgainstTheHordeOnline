@@ -94,6 +94,8 @@ async function resolveCombat() {
   store.busy = true;
   hits.kill = hits.kill || []; hits.counters = hits.counters || [];
   renderAll(store.state);
-  await strikeAnimation();
-  try { await dispatch({ t: 'END_COMBAT', damage: hits.damage, poison: hits.poison, kill: hits.kill, counters: hits.counters }); } finally { store.busy = false; renderAll(store.state); }
+  try {
+    await strikeAnimation(hits);
+    await dispatch({ t: 'END_COMBAT', damage: hits.damage, poison: hits.poison, kill: hits.kill, counters: hits.counters });
+  } finally { store.busy = false; store.counting = null; renderAll(store.state); }
 }
