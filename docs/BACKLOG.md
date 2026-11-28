@@ -44,12 +44,12 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 ## Wave 3 fixes (owner's playtest of waves 0–3, 2026-11-28)
 
-- [ ] Transform: the R shortcut didn't work, the flip button was hard to find, and double-faced cards in hand couldn't be flipped or played flipped. Transform goes back to F (keep R as a second key), the button must be visible on hover everywhere (hand included), and a hand card can be flipped and played on its other face.
-- [ ] Shortcuts: work better, but need an extensive check across every zone and state.
-- [ ] Horde life counter: after moving cards from the graveyard into the library, the number didn't update (it only counted down). Show one number only, the current count: drop the duplicate number behind it and the "of N".
-- [ ] Reveal count jumped ("2 of 4", then "3 of 5") as tokens appeared. Number only the real cards to reveal, and show tokens as extras that don't change the count.
-- [ ] Stacking: cap at 5 copies side by side (see Decisions).
-- [ ] Side panel with Tokens, Abilities, Game log and Shortcuts tabs (see Decisions); the per-side ⚙ chips move into its Abilities tab.
+- [x] Transform: the R shortcut didn't work, the flip button was hard to find, and double-faced cards in hand couldn't be flipped or played flipped. Transform goes back to F (keep R as a second key), the button must be visible on hover everywhere (hand included), and a hand card can be flipped and played on its other face.
+- [x] Shortcuts: work better, but need an extensive check across every zone and state.
+- [x] Horde life counter: after moving cards from the graveyard into the library, the number didn't update (it only counted down). Show one number only, the current count: drop the duplicate number behind it and the "of N".
+- [x] Reveal count jumped ("2 of 4", then "3 of 5") as tokens appeared. Number only the real cards to reveal, and show tokens as extras that don't change the count.
+- [x] Stacking: cap at 5 copies side by side (see Decisions).
+- [x] Side panel with Tokens, Abilities, Game log and Shortcuts tabs (see Decisions); the per-side ⚙ chips move into its Abilities tab.
 
 ## Wave 4: interaction model
 
@@ -59,6 +59,9 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [ ] Since wave 3, identical cards spread into sub-stacks, so a menu's "Apply to N" only reaches the clicked sub-stack. Box selection (or an "all copies" option) should let one action hit every copy again.
 
 ## Noticed, not yet planned
+
+- Flipping a card while it's shown on the big reveal or in a pile viewer doesn't redraw it there, so F skips those two places for now.
+- During the Horde's own turn, K and L (and the side panel) don't open.
 
 - At 1024 px wide the top bar hides Keys and Rematch (Rematch is still on the end-of-game screen).
 - Creatures that enter with counters (e.g. Unbreathing Horde, printed 0/0) arrive as 0/0 and still attack; the table doesn't add their counters or remove 0-toughness creatures.
