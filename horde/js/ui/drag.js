@@ -9,6 +9,7 @@ import { afterResolve, attachTo, castIds, isAttachable, openCardMenu } from './c
 import { closeMenu } from './menu.js';
 import { mullBottom } from './mydeck.js';
 import { hideZoom, showZoom } from './zoom.js';
+import { cardClick } from './showcard.js';
 
 /* =================== drag & drop =================== */
 document.addEventListener('pointerdown', e => {
@@ -64,7 +65,8 @@ document.addEventListener('pointerup', e => {
       renderAll(store.state);
       return;
     }
-    if (!e.target.closest('.act')) openCardMenu(d.card, e.clientX, e.clientY);
+    // The menu waits out the double-click window: a double click shows the card full screen instead.
+    if (!e.target.closest('.act')) { const { card } = d, x = e.clientX, y = e.clientY; cardClick(card._ids[0], x, y, () => card.isConnected && openCardMenu(card, x, y)); }
     return;
   }
   // What's under the pointer, measured while the board still has its "dragging" layout

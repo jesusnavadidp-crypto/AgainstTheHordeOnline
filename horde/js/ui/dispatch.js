@@ -4,6 +4,7 @@ import { validAction } from '../actions.js';
 import { SAVE, store } from './store.js';
 import { pending } from './room.js';
 import { renderAll } from './render.js';
+import { revealPending } from './reveal.js';
 
 /* =================== state plumbing =================== */
 let nonceN = 0;
@@ -26,7 +27,8 @@ export function dispatch(a, undoable = true) {
 }
 export const step = a => dispatch(a, false);
 export function undo() {
-  if (store.busy) return;
+  // Offline, Undo may cancel the Horde's turn while it waits for Continue (online the server refuses it mid-turn).
+  if (store.busy && !(revealPending() && !store.online)) return;
   if (store.online) { if (store.online.canUndo) store.net.send({ t: 'undo' }); return; }
   if (!store.history.length) return;
   const prev = store.state;

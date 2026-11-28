@@ -8,6 +8,7 @@ import { combatHits, hordeStalled, renderAll } from './render.js';
 import { banner, strikeAnimation } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
 import { survivorAttack, survivorAttackers } from './dock.js';
+import { afterContinue, continueReveal, revealAck, revealPending } from './reveal.js';
 
 /* =================== the Horde's turn =================== */
 const INTERRUPTED = new Error('interrupted');
@@ -20,6 +21,12 @@ async function go(a, checkpoint = false) {
 
 // Runs the Horde's turn. With resume=true it picks up a turn that stopped halfway
 // (the player driving it disconnected or refreshed).
+// Each revealed card is shown big until a player (anyone, in a room) presses Continue.
+async function seen() {
+  if (!await revealAck()) throw INTERRUPTED;
+  await afterContinue();
+}
+
 async function hordeTurn(resume = false) {
   if (store.busy) return;
   store.busy = true;
@@ -32,19 +39,21 @@ async function hordeTurn(resume = false) {
       await wait(1000);
       if (store.state.zones.hand.length || store.state.zones.graveyard.some(id => store.state.cards[id].flashback)) {
         await go({ t: 'GATHER_CASTS' });
-        await wait(700);
+        await seen();
       }
-    }
+    } else await seen();            // a card revealed before the stall may still wait for Continue
     const isToken = id => store.state.cards[id]?.token;
-    let done = resume ? store.state.zones.reveal.filter(id => !isToken(id)).length : 0;   // non-token reveals so far
+    // Reveals from the library so far (not tokens, nor the cards recast from the hand or graveyard).
+    const fromLibrary = id => { const c = store.state.cards[id]; return !c.token && !c.castFromGy && !c.castFromHand; };
+    let done = resume ? store.state.zones.reveal.filter(fromLibrary).length : 0;
     for (let d = done; d < store.state.opts.draws; d++) {
       while (store.state.zones.library.length) {
         await go({ t: 'REVEAL' });
-        await wait(store.state.zones.reveal.length > 6 ? 200 : 380);
+        await seen();
         if (!isToken(store.state.zones.reveal.at(-1))) break;
       }
     }
-    await wait(700);
+    await wait(600);
     await go({ t: 'CAST_REVEALED' });
     await wait(650);
     if (store.state.phase !== 'horde') return;
@@ -69,6 +78,7 @@ async function beginCombat() {
 }
 
 export async function primary() {
+  if (revealPending()) { continueReveal(); return; }
   if (store.busy || !store.state) return;
   const p = store.state.phase;
   if (p === 'survivors' && survivorAttackers().length) { await survivorAttack(); return; }

@@ -11,7 +11,8 @@ import { closeMenu } from './menu.js';
 import { toggleDrawer } from './panels.js';
 import { chooseBlocker } from './dock.js';
 import { hideZoom } from './zoom.js';
-import { isTextEntry, shortcutKey } from './keyrules.js';
+import { closesShownCard, isTextEntry, shortcutKey } from './keyrules.js';
+import { hideCard, showableId, showCard, showingCard } from './showcard.js';
 
 /* =================== keyboard =================== */
 // The card under the mouse, found from where the pointer last was rather than from :hover.
@@ -26,6 +27,13 @@ function hoveredCard() {
     return card && !card.classList.contains('ghost') && card._ids ? card : null;
   }
   const l = document.querySelectorAll('.card:hover'); return l[l.length - 1] || null;
+}
+// F: whatever card is under the mouse, in any zone (the viewer's cards and the big reveal too).
+function showHovered() {
+  const id = pointer ? showableId(document.elementFromPoint(pointer[0], pointer[1])) : showableId([...document.querySelectorAll(':hover')].at(-1));
+  if (id == null || !store.state?.cards[id]) return false;
+  showCard(id);
+  return true;
 }
 function toggleKeys() { $('#keys-help').classList.toggle('on'); }
 $('#btn-keys').addEventListener('click', toggleKeys);
@@ -81,6 +89,7 @@ document.addEventListener('keydown', e => {
     if (!target.closest('.drawer:not(.on), .modal:not(.on)')) return;
     target.blur();
   }
+  if (showingCard()) { if (closesShownCard(e.key)) { e.preventDefault(); hideCard(); } return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.key === 'Escape') { closeMenu(); hideZoom(); $$('.drawer.on, #viewer.on, #keys-help.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
   const inGame = store.state && $('#setup').classList.contains('off');
@@ -88,6 +97,8 @@ document.addEventListener('keydown', e => {
   // While a dialog is open, or a key is held down, game keys do nothing (menus still take their letters).
   // Side drawers (tokens, log, deck) don't block them: the Tokens drawer opens by itself in the Horde's main phase.
   if (e.repeat || !inGame) return;
+  // F shows the card under the mouse full screen, even over the viewer or while the Horde is playing.
+  if (!store.menuState && !e.metaKey && !e.ctrlKey && !e.altKey && shortcutKey(e.key) === 'f' && showHovered()) { e.preventDefault(); return; }
   if (!store.menuState && document.querySelector('.modal.on')) return;
   const k = !e.metaKey && !e.ctrlKey && !e.altKey ? shortcutKey(e.key) : null;
   if (k && letterKey(k)) { e.preventDefault(); return; }

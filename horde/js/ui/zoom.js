@@ -8,7 +8,7 @@ import { store } from './store.js';
 
 /* =================== zoom preview =================== */
 let zoomFor = null, zoomTimer = 0;
-function cardIdOf(t) {
+export function cardIdOf(t) {
   if (t.classList.contains('card')) return t._ids?.[0];
   if (t.classList.contains('vcard')) return +t.dataset.id;
   const pile = t.closest('.pile');

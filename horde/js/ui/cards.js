@@ -12,6 +12,7 @@ import { enterMain } from './turn.js';
 import { openMenu } from './menu.js';
 import { openTokens, openViewer } from './panels.js';
 import { chooseBlocker } from './dock.js';
+import { afterContinue, revealAck } from './reveal.js';
 
 /* =================== card actions =================== */
 export function castIds(ids) {
@@ -203,8 +204,12 @@ $('#pile-library').addEventListener('click', e => {
       { label: 'Reveal and cast now', fn: async k => {
         store.busy = true;
         try {
-          for (let i = 0; i < k; i++) { await dispatch({ t: 'REVEAL' }, i === 0); await wait(350); }
-          await wait(500); await step({ t: 'CAST_REVEALED' });
+          // Each card is shown big until someone presses Continue (see reveal.js).
+          for (let i = 0; i < k; i++) {
+            if (!(await dispatch({ t: 'REVEAL' }, i === 0)).before || !await revealAck()) return;
+            await afterContinue();
+          }
+          await wait(400); await step({ t: 'CAST_REVEALED' });
         } finally { store.busy = false; renderAll(store.state); }
       } },
       'sep',
