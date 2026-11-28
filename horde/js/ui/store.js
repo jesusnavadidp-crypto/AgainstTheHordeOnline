@@ -1,0 +1,25 @@
+// The browser's shared mutable state, in one object so every module reads and writes the same values
+// (an importer can't reassign an exported `let`). Plus who "I" am at this table.
+import { $ } from './dom.js';
+
+export const SAVE = 'horde.save.v1';
+
+export const store = {
+  state: null,
+  history: [],                // our undo stack (offline)
+  busy: false,
+  dismissed: {},
+  viewSeat: null,             // whose Survivor board the dock shows
+  net: null,
+  online: null,
+  createWith: null,           // state to open a new room with, once connected
+  lastActAt: 0,               // when the last action arrived (to tell a stalled Horde turn from a running one)
+  strikeAnims: [],            // strike animations holding a card at the impact point (see fx.js)
+  lastMenuAt: [200, 200],
+  menuState: null,
+  mullPick: null,             // cards chosen to go to the bottom, while keeping
+  drag: null,
+};
+
+export function mySeat() { return store.online ? store.online.me.id : 'local'; }
+export function myDisplayName() { return store.online ? store.online.me.name : (($('#net-name').value || '').trim() || 'You'); }

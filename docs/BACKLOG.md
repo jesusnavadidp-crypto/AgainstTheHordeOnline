@@ -13,7 +13,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 ## Wave 0: foundation (no visible change)
 
-- [ ] Split `horde/js/app.js` into modules by area, so several changes can be made in parallel without colliding.
+- [x] Split `horde/js/app.js` into modules by area, so several changes can be made in parallel without colliding.
 - [ ] Bug: combat reads keywords from a card's front face, so a transformed card's back-face keywords (e.g. trample) are ignored. `keywords()` in `rules.js` should use `face()`.
 
 ## Wave 1: quick wins
