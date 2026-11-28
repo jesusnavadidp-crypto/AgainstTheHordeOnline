@@ -381,6 +381,17 @@ test('FLIP transforms a double-faced card and back', () => {
   assert.equal(run(s, { t: 'FLIP', ids: [id] }).cards[id].flipped, false);
 });
 
+test('a revealed card turned to its other face is cast on that face; it resolves back to its front', () => {
+  let s = run(game([card('Spell // Land', { spell: true })]), { t: 'REVEAL' });
+  const id = idOf(s, 'Spell // Land');
+  s = run(s, { t: 'FLIP', ids: [id] }, { t: 'CAST_REVEALED' });
+  assert.equal(zoneOf(s, id), 'stack');
+  assert.equal(s.cards[id].flipped, true);
+  s = run(s, { t: 'RESOLVE_STACK', id });
+  assert.equal(zoneOf(s, id), 'graveyard');
+  assert.equal(s.cards[id].flipped, false);
+});
+
 /* ----- Survivor seats ----- */
 
 // A seat 's1' with a 12-card deck (one commander), the hand drawn, and `walls` Wall tokens in play.
@@ -559,4 +570,21 @@ test('life, poison and Horde life changes by hand log one line per run of change
   // Back to where the run started: no line at all.
   s = run(s, { t: 'LIFE', d: -2 });
   assert.equal(s.log.at(-1).msg, 'Horde life 20 → 15.');
+});
+
+test('a hand card turned to its other face is played on that face; other moves turn it back', () => {
+  let s = withSeat(game([zombie]), 0);
+  const [a, b, c] = seatOf(s, 's1').zones.hand;
+  s = run(s, { t: 'FLIP', ids: [a, b, c] });
+  s = run(s, { t: 'MOVE', ids: [a], to: 'battlefield' }, { t: 'MOVE', ids: [b], to: 'graveyard' }, { t: 'MOVE', ids: [c], to: 'exile' });
+  assert.equal(s.cards[a].flipped, true, 'played on the face its player chose');
+  assert.equal(s.cards[b].flipped, false);
+  assert.equal(s.cards[c].flipped, false);
+  s = run(s, { t: 'MOVE', ids: [a], to: 'hand' });
+  assert.equal(s.cards[a].flipped, false, 'back to hand: front face');
+  const cmd = seatOf(s, 's1').zones.command[0];
+  s = run(s, { t: 'FLIP', ids: [cmd] }, { t: 'MOVE', ids: [cmd], to: 'battlefield' });
+  assert.equal(s.cards[cmd].flipped, true, 'a commander too');
+  s = run(s, { t: 'FLIP', ids: [a] }, { t: 'MOVE', ids: [a], to: 'battlefield' }, { t: 'MOVE', ids: [cmd], to: 'graveyard' });
+  assert.equal(s.cards[cmd].flipped, false, 'leaving the battlefield: front face');
 });
