@@ -901,3 +901,4 @@ body.dock-compact .dock-board .lane-row { display: none !important; }
 .dock-head .side-set { margin-right: auto; }
 .tag.kw { background: rgba(217,180,91,.16); color: var(--gold2); }
 .tag.kw.off { background: rgba(255,255,255,.05); color: var(--ink3); }
+body:not(.phase-combat) #btn-all-attack { display: none; }

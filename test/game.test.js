@@ -222,6 +222,16 @@ test('a creature added to the attack taps; taken back out, it untaps (but stays 
   assert.ok(s.cards[z].tapped);
 });
 
+test('"All attack" is one ATTACK: everyone listed joins and taps (but those left out of `tap`), with one log line', () => {
+  let s = skipSetup(game([titan, zombie, zombie]));
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 3);
+  const t = idOf(s, 'Grave Titan'), [z1, z2] = idsOf(s, 'Zombie');
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [t], tap: [t] }, { t: 'ATTACK', ids: [z1, z2], v: true, tap: [z1] });
+  assert.ok([t, z1, z2].every(id => s.cards[id].attacking));
+  assert.ok(s.cards[z1].tapped && !s.cards[z2].tapped);
+  assert.equal(s.log.at(-1).msg, '2× Zombie join the attack.');
+});
+
 test('KW forces a keyword on or off per card, or back to automatic; unknown keywords are ignored', () => {
   const s = castTop(game([titan, zombie]), 2);
   const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie');

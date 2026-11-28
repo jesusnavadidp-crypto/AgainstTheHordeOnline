@@ -2,12 +2,12 @@
 import { db } from '../scryfall.js';
 import { status } from '../game.js';
 import { render } from '../view.js';
-import { autoKw, combatHits as computeCombat } from '../rules.js';
+import { allAttackers, attackTaps, autoKw, combatHits as computeCombat } from '../rules.js';
 import { $, $$ } from './dom.js';
 import { mySeat, SAVE, store } from './store.js';
 import { showSetup } from './setup.js';
 import { dispatch } from './dispatch.js';
-import { floatNum } from './fx.js';
+import { floatNum, toast } from './fx.js';
 import { renderLog, renderTokens, renderViewer } from './panels.js';
 import { fitBoards, layoutTable } from './layout.js';
 import { numberField } from './numedit.js';
@@ -136,6 +136,11 @@ function hudClick(e) {
   else if (b.dataset.dmg) { const i = $('#dmg-num'); i.value = Math.max(1, (+i.value || 1) + +b.dataset.dmg * mult); }
   else if (b.id === 'btn-mill') { const n = Math.max(1, +$('#dmg-num').value || 1); dispatch({ t: 'MILL', n }); $('#dmg-num').value = 1; }
   else if (b.id === 'btn-dmg') { const n = Math.max(1, +$('#dmg-num').value || 1); dispatch({ t: 'DAMAGE_HORDE', n }); $('#dmg-num').value = 1; }
+  else if (b.id === 'btn-all-attack') {
+    const ids = allAttackers(store.state, db);
+    if (!ids.length) toast('No other untapped Horde creature can join the attack.');
+    else dispatch({ t: 'ATTACK', ids, v: true, tap: attackTaps(store.state, db, ids) });
+  }
   else if (b.id === 'btn-block-all') dispatch({ t: 'BLOCK', ids: store.state.zones.battlefield.filter(id => store.state.cards[id].attacking), v: true });
   else if (b.id === 'btn-block-none') dispatch({ t: 'BLOCK', ids: store.state.zones.battlefield.filter(id => store.state.cards[id].attacking), v: false });
 }

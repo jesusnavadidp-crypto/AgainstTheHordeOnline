@@ -256,6 +256,8 @@ export function reduce(s0, a) {
         if (!a.v && c.atkTapped) { c.tapped = false; delete c.atkTapped; }       // taken back out: it untaps again
       }
       if (a.v) attackTap(s, a.ids || [], a.tap);
+      const joined = (a.ids || []).filter(id => s.cards[id] && !s.cards[id].owner);
+      if (a.v && s.phase === 'combat' && joined.length) log(s, `${names(s, joined)} join${joined.length > 1 ? '' : 's'} the attack.`);
       break;
     }
     case 'BLOCK': {
