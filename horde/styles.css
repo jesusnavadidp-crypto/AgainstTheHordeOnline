@@ -996,3 +996,66 @@ body:not(.phase-combat) #btn-all-attack { display: none; }
 .card.attacking.tapped .tilt { animation-name: menace-tapped; }
 @keyframes menace-tapped { 0%,100% { transform: rotate(90deg) scale(.86) translateX(0); } 50% { transform: rotate(90deg) scale(.86) translateX(-4px); } }
 @media (prefers-reduced-motion: reduce) { .card.attacking.tapped .tilt { animation: none; } }
+
+/* ---------- wave 3: nothing runs off screen ---------- */
+/* One column as wide as the window: a crowded top bar must never widen the table past the screen edge. */
+body { grid-template-columns: minmax(0, 1fr); }
+.topbar { min-width: 0; }
+@media (min-width: 761px) { .topbar { overflow: hidden; } }
+.tb, .room-chip, .top-dmg .go { white-space: nowrap; }
+.brand { min-width: 0; }
+#deck-title { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1500px) { .top-dmg .sub { display: none; } }
+@media (max-width: 1280px) {
+  .topbar { gap: 10px; }
+  .top-actions { gap: 4px; }
+  .tb { padding: 6px 9px; }
+  .top-dmg .life-label { display: none; }
+  #deck-title { max-width: 150px; }
+}
+@media (max-width: 1100px) {
+  #btn-keys, #btn-rematch-top { display: none; }        /* also on "?" and in the New game / result screens */
+}
+/* the attack lane: card size set by layout.js */
+.attack-zone .row { min-width: 0; }
+/* split: the Horde's cards start below its settings button (fitFlow reserves this band) */
+@media (min-width: 761px) { body.split .board { padding-top: 44px; } }
+
+/* ---------- wave 3: the Horde's life, big on its library ---------- */
+.horde-hp { display: flex; flex-direction: column; align-items: center; gap: 6px; --lw: var(--cw); }
+.hp-head { font-family: Cinzel, serif; font-weight: 800; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold2); white-space: nowrap; }
+#pile-library .pile-top { width: var(--lw); }
+#pile-library .pile-label { display: none; }
+.hp-num { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 2; min-width: 84%; padding: .06em .12em; border-radius: 14px; text-align: center;
+  font-family: Cinzel, serif; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; font-size: calc(var(--lw) * .4); color: var(--ink);
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--bg0) 88%, transparent) 40%, color-mix(in srgb, var(--bg0) 55%, transparent) 75%, transparent);
+  text-shadow: 0 2px 10px var(--bg0), 0 0 2px var(--bg0); pointer-events: none; }
+.hp-num.long { font-size: calc(var(--lw) * .31); }
+.hp-of { position: absolute; left: 0; right: 0; top: calc(46% + var(--lw) * .24); z-index: 2; text-align: center; pointer-events: none;
+  font-size: max(10px, calc(var(--lw) * .095)); font-weight: 600; letter-spacing: .06em; color: var(--ink2); text-shadow: 0 1px 4px var(--bg0), 0 0 2px var(--bg0); }
+.pile.empty .hp-num { color: var(--ink3); background: none; }
+.hp-flash { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; border-radius: var(--radius); }
+#pile-library.hp-hit .hp-flash { animation: hp-hit .7s ease-out; background: radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--blood2) 85%, transparent), color-mix(in srgb, var(--blood) 35%, transparent) 70%); }
+#pile-library.hp-hit .hp-num { animation: hp-num-hit .7s var(--ease); }
+#pile-library.hp-gain .hp-flash { animation: hp-hit .7s ease-out; background: radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--gold2) 70%, transparent), transparent 70%); }
+@keyframes hp-hit { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes hp-num-hit { 0% { transform: translate(-50%, -50%); } 20% { transform: translate(-50%, -50%) scale(1.18); color: var(--blood2); } 100% { transform: translate(-50%, -50%); } }
+#pile-library.shake { animation: shake .45s; }
+.hp-bar { width: var(--lw); height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.hp-bar i { display: block; height: 100%; width: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--gold), var(--gold2)); transition: width .6s var(--ease), background .3s; }
+.hp-bar.low i { background: linear-gradient(90deg, var(--blood), var(--blood2)); }
+.horde-hp.low .hp-num { color: var(--blood2); }
+/* Horde life (the option): a red pill under the bar */
+.horde-hp #hlife-box.on { display: flex; gap: 4px; padding: 3px 6px; border-radius: 999px; background: color-mix(in srgb, var(--blood) 14%, transparent); border: 1px solid color-mix(in srgb, var(--blood) 45%, transparent); }
+.horde-hp #hlife-num { font-family: Cinzel, serif; font-weight: 800; font-size: 18px; min-width: 26px; text-align: center; color: var(--blood2); }
+.hp-heart { color: var(--blood2); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { #pile-library.hp-hit .hp-flash, #pile-library.hp-gain .hp-flash, #pile-library.hp-hit .hp-num { animation: none; } }
+
+/* the rail: the library big across the top, graveyard and exile side by side under it (sizes from layout.js) */
+@media (min-width: 761px) {
+  .rail { display: grid; grid-template-columns: var(--cw) var(--cw); gap: 12px 10px; align-content: start; padding: 12px 16px; }
+  .horde-hp { grid-column: 1 / -1; --lw: calc(var(--cw) * 2 + 10px); }
+  .rail > .pile .pile-label { width: var(--cw); flex-direction: column; align-items: center; gap: 0; margin-top: 4px; font-size: 10.5px; line-height: 1.25; }
+  .rail > .pile .pile-label b { font-size: 14px; }
+}
+@media (max-width: 760px) { .hp-head { display: none; } .horde-hp { gap: 3px; } .horde-hp .hp-bar { height: 4px; } }
