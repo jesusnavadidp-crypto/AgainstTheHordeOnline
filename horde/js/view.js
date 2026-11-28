@@ -261,10 +261,10 @@ function updatePiles(s, db) {
   for (const p of PILES) {
     const pile = document.getElementById('pile-' + p);
     const ids = s.zones[p];
-    const cnt = pile.querySelector('.pile-count');
-    const before = +cnt.dataset.n || 0;
-    cnt.textContent = ids.length;
-    cnt.dataset.n = ids.length;
+    const cnt = pile.querySelector('.pile-count');          // the library has none: its count is the Horde's life (hordelife.js)
+    const before = +pile.dataset.n || 0;
+    if (cnt) cnt.textContent = ids.length;
+    pile.dataset.n = ids.length;
     pile.classList.toggle('empty', !ids.length);
     pile.style.setProperty('--depth', Math.min(10, Math.ceil(ids.length / 8)));
     if (p !== 'library') {
