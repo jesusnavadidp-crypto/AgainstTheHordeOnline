@@ -104,6 +104,42 @@ test('the Horde casts its hand at the start of its turn', () => {
   assert.equal(zoneOf(s, idOf(s, 'Grave Titan')), 'battlefield');
 });
 
+test('Continue on the reveal: players acknowledge revealed cards one at a time', () => {
+  let s = run(game([titan, zombie, bolt]), { t: 'REVEAL' }, { t: 'REVEAL' });
+  assert.equal(s.revealSeen, 0);
+  s = run(s, { t: 'REVEAL_OK', n: 1 });
+  assert.equal(s.revealSeen, 1);
+  // Two players pressing Continue on the same card acknowledge it once.
+  s = run(s, { t: 'REVEAL_OK', n: 1 }, { t: 'REVEAL_OK', n: 1 });
+  assert.equal(s.revealSeen, 1);
+  // Never past the cards actually revealed, and never back.
+  assert.equal(run(s, { t: 'REVEAL_OK', n: 9 }).revealSeen, 2);
+  s = run(s, { t: 'REVEAL_OK', n: 2 }, { t: 'REVEAL_OK', n: 1 });
+  assert.equal(s.revealSeen, 2);
+  // Casting empties the reveal, so the next turn's reveals start unseen.
+  s = run(s, { t: 'CAST_REVEALED' });
+  assert.equal(s.revealSeen, 0);
+  assert.equal(run(s, { t: 'REVEAL' }).revealSeen, 0);
+});
+
+test('Continue on the reveal works on games saved before it existed', () => {
+  const s = run(game([titan, zombie]), { t: 'REVEAL' });
+  delete s.revealSeen;
+  assert.equal(run(s, { t: 'REVEAL_OK', n: 1 }).revealSeen, 1);
+  assert.equal(run(s, { t: 'REVEAL' }).revealSeen, undefined);
+});
+
+test('cards the Horde recasts from its hand are marked while revealed', () => {
+  let s = run(game([titan, zombie, bolt]), { t: 'DRAW', n: 1 }, { t: 'GATHER_CASTS' });
+  const id = idOf(s, 'Grave Titan');
+  assert.equal(s.cards[id].castFromHand, true);
+  s = run(s, { t: 'REVEAL' });
+  assert.equal(s.cards[idOf(s, 'Zombie')].castFromHand, undefined);
+  // Put back and revealed again from the library: not from the hand any more.
+  s = run(s, { t: 'MOVE', ids: [id], to: 'library' }, { t: 'REVEAL' });
+  assert.equal(s.cards[id].castFromHand, undefined);
+});
+
 /* ----- moving cards ----- */
 
 test('a token that leaves the battlefield ceases to exist, unless tokens persist', () => {

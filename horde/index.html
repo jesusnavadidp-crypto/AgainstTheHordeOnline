@@ -137,7 +137,7 @@
     <div class="drawer-head"><h3>Keyboard shortcuts</h3><button class="x" data-close>✕</button></div>
     <div class="keys-grid">
       <h4>Anywhere</h4>
-      <p><kbd>Space</kbd> / <kbd>Enter</kbd><span>Main button (next step, take damage, end turn)</span></p>
+      <p><kbd>Space</kbd> / <kbd>Enter</kbd><span>Main button (next step, take damage, end turn), or Continue on a revealed card</span></p>
       <p><kbd>Ctrl/⌘ Z</kbd><span>Undo</span></p>
       <p><kbd>Esc</kbd><span>Close menus and panels</span></p>
       <p><kbd>N</kbd><span>Draw a card (your deck)</span></p>
@@ -171,6 +171,12 @@
 <div id="vignette"></div>
 <div id="banner"><span></span></div>
 <div id="zoom"><img alt=""><div class="zoom-info"></div></div>
+<!-- The big reveal: one card at a time, until a player presses Continue (reveal.js) -->
+<div id="reveal-show" aria-live="polite">
+  <div class="rs-head"><span class="rs-count"></span><span class="rs-what"></span></div>
+  <div class="rs-stage"><div class="rs-burst"></div><div class="rs-card"></div></div>
+  <div class="rs-foot"><button class="rs-go">Continue</button><span class="rs-hint"><kbd>Space</kbd> or <kbd>Enter</kbd><span class="rs-room"> · anyone in the room can press it</span></span></div>
+</div>
 <div id="menu" class="menu"></div>
 
 <aside class="drawer" id="drawer-tokens">

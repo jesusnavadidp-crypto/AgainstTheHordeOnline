@@ -32,6 +32,7 @@ export function initState({ deck, entries, opts }) {
     zones: { library: [], reveal: [], stack: [], hand: [], battlefield: [], graveyard: [], exile: [] },
     life: opts.life, poison: 0, hordeLife: opts.hordeLife ? 20 : null,
     turn: 0, phase: 'setup', setupLeft: 3, anthem: 0, lastCast: [],
+    revealSeen: 0,              // how many revealed cards the players have pressed Continue on
     seats: {}, sTurn: 1,        // sTurn counts Survivor turns (setup ones included), for summoning sickness
     log: [], nextId: 1, startSize: entries.length,
   };
@@ -190,7 +191,13 @@ export function reduce(s0, a) {
     }
     case 'REVEAL': {
       const id = z.library.shift();
-      if (id) z.reveal.push(id);
+      if (id) { z.reveal.push(id); delete s.cards[id].castFromHand; }
+      break;
+    }
+    // Players pressed Continue on the revealed card number `n` (counting from 1). Sent as a number,
+    // not "next", so two players pressing at once acknowledge the same card.
+    case 'REVEAL_OK': {
+      s.revealSeen = Math.min(z.reveal.length, Math.max(s.revealSeen || 0, a.n || 0));
       break;
     }
     case 'DRAW': {
@@ -202,7 +209,7 @@ export function reduce(s0, a) {
     case 'GATHER_CASTS': {
       const fromHand = [...z.hand];
       const fromGy = z.graveyard.filter(id => s.cards[id].flashback);
-      for (const id of fromHand) { detach(s, id); z.reveal.push(id); }
+      for (const id of fromHand) { detach(s, id); s.cards[id].castFromHand = true; z.reveal.push(id); }
       for (const id of fromGy) { detach(s, id); s.cards[id].castFromGy = true; z.reveal.push(id); }
       if (fromHand.length) log(s, `Horde casts from hand: ${names(s, fromHand)}.`);
       if (fromGy.length) log(s, `Flashback: Horde casts from its graveyard: ${names(s, fromGy)}.`);
@@ -584,6 +591,8 @@ export function reduce(s0, a) {
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;
     case 'NOTE': log(s, a.msg); break;
   }
+  // Cards seen on the reveal can't outnumber the cards there (it empties when they're cast).
+  if (s.revealSeen > z.reveal.length) s.revealSeen = z.reveal.length;
   return s;
 }
 

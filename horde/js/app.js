@@ -14,6 +14,7 @@ import './ui/mydeck.js';
 import './ui/zoom.js';
 import './ui/drag.js';
 import './ui/keys.js';
+import './ui/reveal.js';
 import './ui/prep.js';
 
 /* =================== boot =================== */

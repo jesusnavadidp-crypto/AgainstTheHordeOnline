@@ -13,6 +13,7 @@ import { fitBoards, layoutTable } from './layout.js';
 import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers } from './dock.js';
 import { sideSettings } from './cards.js';
+import { renderReveal, revealPending } from './reveal.js';
 
 /* =================== rendering =================== */
 const PHASE_TEXT = {
@@ -74,7 +75,8 @@ export function renderAll(prev) {
   btn.classList.remove('danger');
   btn.disabled = false;
   clearTimeout(stallTimer);
-  if (!store.busy && s.phase === 'horde' && hordeStalled()) btn.textContent = 'Resume the Horde\'s turn';
+  if (revealPending(s)) btn.textContent = 'Continue';      // the big reveal waits for a player
+  else if (!store.busy && s.phase === 'horde' && hordeStalled()) btn.textContent = 'Resume the Horde\'s turn';
   else if (store.busy || s.phase === 'horde') {
     btn.textContent = 'The Horde is playing…'; btn.disabled = true;
     if (!store.busy && s.phase === 'horde') stallTimer = setTimeout(() => store.state && renderAll(store.state), 1500);
@@ -102,11 +104,12 @@ export function renderAll(prev) {
   // spotlight
   const z = s.zones;
   $('#spot-title').textContent = z.reveal.length ? 'The Horde reveals…' : z.stack.length ? (z.stack.length > 1 ? 'Spells on the stack' : 'Spell on the stack') : '';
+  renderReveal();
 
   if ($('#drawer-log').classList.contains('on')) renderLog();
   if ($('#drawer-tokens').classList.contains('on')) renderTokens();
   if ($('#viewer').classList.contains('on')) renderViewer();
-  $('#btn-undo').disabled = store.busy || (store.online ? !store.online.canUndo || s.phase === 'horde' : !store.history.length);
+  $('#btn-undo').disabled = (store.busy && !(revealPending() && !store.online)) || (store.online ? !store.online.canUndo || s.phase === 'horde' : !store.history.length);
 
   const st = status(s);
   if (st && !store.dismissed[st] && !store.busy) showResult(st);

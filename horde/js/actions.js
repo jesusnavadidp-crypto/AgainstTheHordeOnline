@@ -5,7 +5,7 @@
 // reducer disagree.
 import { KW_TOGGLES } from './game.js';
 
-export const ACTIONS = new Set(['MOVE', 'REVEAL', 'DRAW', 'GATHER_CASTS', 'CAST_REVEALED', 'RESOLVE_STACK', 'START_HORDE_TURN', 'PHASE',
+export const ACTIONS = new Set(['MOVE', 'REVEAL', 'REVEAL_OK', 'DRAW', 'GATHER_CASTS', 'CAST_REVEALED', 'RESOLVE_STACK', 'START_HORDE_TURN', 'PHASE',
   'BEGIN_COMBAT', 'ATTACK', 'BLOCK', 'END_COMBAT', 'END_SURVIVOR_TURN', 'LIFE', 'POISON', 'HORDE_LIFE', 'MILL', 'DAMAGE_HORDE',
   'TAP', 'COUNTER', 'CREATE', 'SHUFFLE', 'ANTHEM', 'NOTE',
   'SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SURVIVOR_ATTACK', 'GY_TO_LIBRARY', 'SET_OPT', 'ATTACH', 'FLIP', 'CMD_DEATH', 'SEAT_KEEP', 'LANE', 'ORDER', 'TAKE', 'KW', 'AUTO_KW']);
@@ -34,6 +34,7 @@ export function validAction(a) {
   if (a.t === 'CMD_DEATH' && !int(Math.abs(a.d), 1, 10)) return false;
   if (a.t === 'SET_OPT' && !(a.k === 'tokensPersist' && typeof a.v === 'boolean')) return false;
   if (a.t === 'KW' && !(KW_TOGGLES.includes(a.kw) && (a.on === null || typeof a.on === 'boolean'))) return false;
+  if (a.t === 'REVEAL_OK' && !int(a.n, 1, 500)) return false;
   if (a.t === 'AUTO_KW' && typeof a.on !== 'boolean') return false;
   if ('setupLeft' in a && !int(a.setupLeft, 0, 3)) return false;
   for (const k of ['to', 'pos', 'phase', 'from', 'ref', 'name', 'msg', 'deckName']) if (k in a && !str(a[k])) return false;
