@@ -46,30 +46,34 @@ export function largest(fits, min, max) {
   return Math.max(min, cw);
 }
 
+// A stack never spreads into more piles than this: up to 5 copies sit side by side, more group into
+// 5 even piles (21 Zombies: 5 piles of 4–5), so a big stack doesn't take over the board.
+export const MAX_PILES = 5;
+
 // Stacks of identical cards: how many piles each stack becomes. Start with one pile per stack and
 // keep splitting the biggest pile while everything still fits (`fits(counts)`), so cards spread
-// out over free space first and stack only once it runs out.
-export function splitStacks(sizes, fits) {
-  const k = sizes.map(() => 1), done = sizes.map(n => n <= 1);
+// out over free space first and stack only once it runs out; never past `max` piles a stack.
+export function splitStacks(sizes, fits, max = MAX_PILES) {
+  const k = sizes.map(() => 1), done = sizes.map(n => n <= 1 || max <= 1);
   for (;;) {
     let best = -1;
     for (let i = 0; i < sizes.length; i++) if (!done[i] && (best < 0 || sizes[i] / k[i] > sizes[best] / k[best])) best = i;
     if (best < 0) return k;
     k[best]++;
     if (!fits(k)) { k[best]--; done[best] = true; }         // adding piles only takes more room
-    else if (k[best] >= sizes[best]) done[best] = true;
+    else if (k[best] >= Math.min(sizes[best], max)) done[best] = true;
   }
 }
 
-// Spread the stacks of one area. `sizes`: cards in each stack; `need(counts, cw)`: the height the area
+// Spread the stacks of one area (at most `max` piles a stack). `sizes`: cards in each stack; `need(counts, cw)`: the height the area
 // needs at card width cw with counts[i] piles for stack i; H: the height there is. Cards spread at the
 // comfortable width, or at the width the stacks alone need if that's smaller; on a board too small even
 // for that, they still spread sideways as long as that takes no more lines.
-export function spreadIn(sizes, need, H, min, comfort) {
+export function spreadIn(sizes, need, H, min, comfort, max = MAX_PILES) {
   const ones = sizes.map(() => 1);
   const cw = largest(c => need(ones, c) <= H, min, comfort);
   const room = Math.max(H, need(ones, cw));
-  return splitStacks(sizes, k => need(k, cw) <= room + 0.01);
+  return splitStacks(sizes, k => need(k, cw) <= room + 0.01, max);
 }
 
 // Split a list into k runs, as even as possible, bigger runs first.
