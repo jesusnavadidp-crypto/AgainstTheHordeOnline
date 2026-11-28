@@ -18,11 +18,11 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 ## Wave 1: quick wins
 
-- [ ] Bug: many shortcuts don't work even while hovering a card. Find the clash and fix it.
-- [ ] Number selectors (Horde deck size, life, etc.): let players type a value directly. When a life total changes by a typed amount, show the heal/damage animation.
-- [ ] Random Horde button on the start page.
-- [ ] Flip (Transform) button: show it only on hover, and bigger.
-- [ ] Rematch: restart the current game in the same room with the same Horde and options, reshuffling everything.
+- [x] Bug: many shortcuts don't work even while hovering a card. Find the clash and fix it.
+- [x] Number selectors (Horde deck size, life, etc.): let players type a value directly. When a life total changes by a typed amount, show the heal/damage animation.
+- [x] Random Horde button on the start page.
+- [x] Flip (Transform) button: show it only on hover, and bigger.
+- [x] Rematch: restart the current game in the same room with the same Horde and options, reshuffling everything.
 
 ## Wave 2: rules
 
