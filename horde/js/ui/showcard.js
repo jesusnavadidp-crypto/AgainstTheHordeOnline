@@ -1,4 +1,4 @@
-// Show a card to the table: double click a card, or press F over it, to see it full screen with
+// Show a card to the table: double click a card to see it full screen with
 // everything else blurred. Any click or Esc closes it. Only on this screen: nothing goes to the room.
 import { db } from '../scryfall.js';
 import { zoneOf } from '../game.js';

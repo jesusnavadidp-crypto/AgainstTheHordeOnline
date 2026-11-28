@@ -11,8 +11,8 @@ import { closeMenu } from './menu.js';
 import { toggleDrawer } from './panels.js';
 import { chooseBlocker } from './dock.js';
 import { hideZoom } from './zoom.js';
-import { closesShownCard, isTextEntry, shortcutKey } from './keyrules.js';
-import { hideCard, showableId, showCard, showingCard } from './showcard.js';
+import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, shortcutKey } from './keyrules.js';
+import { hideCard, showingCard } from './showcard.js';
 
 /* =================== keyboard =================== */
 // The card under the mouse, found from where the pointer last was rather than from :hover.
@@ -28,20 +28,26 @@ function hoveredCard() {
   }
   const l = document.querySelectorAll('.card:hover'); return l[l.length - 1] || null;
 }
-// F: whatever card is under the mouse, in any zone (the viewer's cards and the big reveal too).
-function showHovered() {
-  const id = pointer ? showableId(document.elementFromPoint(pointer[0], pointer[1])) : showableId([...document.querySelectorAll(':hover')].at(-1));
-  if (id == null || !store.state?.cards[id]) return false;
-  showCard(id);
+// F (or R): transform the double-faced card under the mouse, in any zone of the table (your hand,
+// the reveal and the stack too). It works while the Horde plays its turn (a card it reveals may need
+// its other face), without an undo step then, so Undo still takes back the whole turn.
+function flipHovered() {
+  const id = hoveredCard()?._ids[0], c = store.state?.cards[id];
+  if (!c || !db[c.ref]?.back) return false;
+  dispatch({ t: 'FLIP', ids: [id] }, !store.busy);
   return true;
 }
+// How the focus last moved: a click, or the keyboard (Tab). See keyStaysOnControl.
+let focusByPointer = true;
+document.addEventListener('pointerdown', () => { focusByPointer = true; }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Tab') focusByPointer = false; }, true);
 function toggleKeys() { $('#keys-help').classList.toggle('on'); }
 $('#btn-keys').addEventListener('click', toggleKeys);
 
 // Letter keys: the open menu's item with that letter, else an action on the card under the mouse.
 function letterKey(k) {
   if (store.menuState) {
-    const i = store.menuState.items.findIndex(it => it !== 'sep' && it.kbd && shortcutKey(it.kbd) === k);
+    const i = menuItemFor(store.menuState.items, k);
     if (i >= 0) { $(`#menu [data-i="${i}"]`)?.click(); return true; }
     return false;
   }
@@ -51,18 +57,17 @@ function letterKey(k) {
     if (!c) return false;
     const zone = zoneOf(store.state, id);
     const mv = to => dispatch({ t: 'MOVE', ids: [id], to });
+    const ok = cardKeyWorks(k, zone, c.owner);
     switch (k) {
-      case 't': if (zone === 'battlefield') { dispatch({ t: 'TAP', ids: [id], v: !c.tapped }); return true; } break;
-      case 'd': if (['battlefield', 'hand'].includes(zone)) { mv('graveyard').then(afterResolve); return true; } break;
-      case 'e': if (['battlefield', 'hand', 'graveyard', 'stack'].includes(zone)) { mv('exile').then(afterResolve); return true; } break;
-      case 'h': if (['battlefield', 'graveyard', 'exile'].includes(zone)) { mv('hand'); return true; } break;
-      case 'p': if (zone === 'hand' || (c.owner && zone === 'command')) { castIds([id]); return true; } break;
+      case 't': if (ok) { dispatch({ t: 'TAP', ids: [id], v: !c.tapped }); return true; } break;
+      case 'd': if (ok) { mv('graveyard').then(afterResolve); return true; } break;
+      case 'e': if (ok) { mv('exile').then(afterResolve); return true; } break;
+      case 'h': if (ok) { mv('hand'); return true; } break;
+      case 'p': if (ok) { castIds([id]); return true; } break;
       case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors' && (c.attacking || survivorCanAttack(store.state, db, c))) { dispatch({ t: 'ATTACK', ids: [id], v: !c.attacking }, false); return true; } break;
       case 'b': if (!c.owner && c.attacking && store.state.phase === 'combat') { const r = el.getBoundingClientRect(); chooseBlocker(id, r.left + r.width / 2, r.top + r.height / 2); return true; } break;
-      // R transforms (F is kept for "show the card full screen", see docs/BACKLOG.md).
-      case 'r': if (db[c.ref]?.back) { dispatch({ t: 'FLIP', ids: [id] }); return true; } break;
       case '+': case '=': case '-': {
-        if (!['battlefield', 'exile'].includes(zone)) break;
+        if (!ok) break;
         const d = k === '-' ? -1 : 1;
         const kind = zone !== 'battlefield' ? 'generic' : isWalker(db, c) ? 'loyalty' : c.creature ? undefined : 'generic';
         dispatch({ t: 'COUNTER', ids: [id], d, ...(kind ? { kind } : {}) });
@@ -97,15 +102,16 @@ document.addEventListener('keydown', e => {
   // While a dialog is open, or a key is held down, game keys do nothing (menus still take their letters).
   // Side drawers (tokens, log, deck) don't block them: the Tokens drawer opens by itself in the Horde's main phase.
   if (e.repeat || !inGame) return;
-  // F shows the card under the mouse full screen, even over the viewer or while the Horde is playing.
-  if (!store.menuState && !e.metaKey && !e.ctrlKey && !e.altKey && shortcutKey(e.key) === 'f' && showHovered()) { e.preventDefault(); return; }
+  // F (or R) transforms the card under the mouse, even while the Horde is playing its turn.
+  // With a menu open, the menu's Transform item takes it instead (below).
+  if (!store.menuState && !e.metaKey && !e.ctrlKey && !e.altKey && isFlipKey(shortcutKey(e.key)) && flipHovered()) { e.preventDefault(); return; }
   if (!store.menuState && document.querySelector('.modal.on')) return;
   const k = !e.metaKey && !e.ctrlKey && !e.altKey ? shortcutKey(e.key) : null;
   if (k && letterKey(k)) { e.preventDefault(); return; }
   if (e.key === ' ' || e.key === 'Enter') {
     // A button keeps focus after a mouse click, so Space/Enter would press it again instead of
     // the main button. Only a control reached with the keyboard (Tab) keeps its own Space/Enter.
-    if (target?.matches('button, a[href], summary, input, [tabindex]') && target.matches(':focus-visible')) return;
+    if (keyStaysOnControl(target?.matches('button, a[href], summary, input, select, [tabindex]'), focusByPointer)) return;
     e.preventDefault();
     if (target && target !== document.body) target.blur?.();
     if (!store.menuState && !$('#result').classList.contains('on')) primary();

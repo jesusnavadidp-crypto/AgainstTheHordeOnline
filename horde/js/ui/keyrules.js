@@ -28,7 +28,39 @@ export function isDoubleClick(a, b, ms = DOUBLE_CLICK_MS) {
   return dt >= 0 && dt <= ms && Math.hypot(b.x - a.x, b.y - a.y) <= 16;
 }
 
-// While a card is shown full screen, these keys close it (F toggles it); any other key does nothing.
+// Space/Enter press the main button, except on a control reached with the keyboard (Tab), which keeps
+// them. A control focused by a click doesn't: Chrome counts it as :focus-visible once any key is pressed,
+// so how the focus arrived is tracked instead.
+export function keyStaysOnControl(isControl, focusedByPointer) {
+  return !!isControl && !focusedByPointer;
+}
+
+// The zones where a key acts on the card under the mouse (zones as zoneOf names them). `owned`: a
+// Survivor's card. Piles (graveyard, exile, library) are not cards on the table, so their keys only
+// reach cards drawn there (the Horde's exile has none); A, B and F have their own checks.
+const KEY_ZONES = {
+  t: ['battlefield'],
+  d: ['battlefield', 'hand'],
+  e: ['battlefield', 'hand', 'graveyard', 'stack'],
+  h: ['battlefield', 'graveyard', 'exile'],
+  '+': ['battlefield', 'exile'], '=': ['battlefield', 'exile'], '-': ['battlefield', 'exile'],
+};
+export function cardKeyWorks(k, zone, owned) {
+  // Play: from a hand, your command zone, or the Horde cards you exiled and may play.
+  if (k === 'p') return zone === 'hand' || (!!owned && ['command', 'stolen'].includes(zone));
+  return !!KEY_ZONES[k]?.includes(zone);
+}
+
+// Transform (turn a double-faced card to its other face): F, and R as a second key.
+export const isFlipKey = k => k === 'f' || k === 'r';
+
+// While a card is shown full screen (double click), these keys close it; any other key does nothing.
 export function closesShownCard(key) {
-  return key === 'Escape' || key === ' ' || key === 'Enter' || shortcutKey(key) === 'f';
+  return key === 'Escape' || key === ' ' || key === 'Enter';
+}
+
+// Which menu item a letter picks: the item showing that letter (R picks the item showing F, Transform).
+export function menuItemFor(items, k) {
+  const want = k === 'r' ? 'f' : k;
+  return items.findIndex(it => it && it !== 'sep' && it.kbd && shortcutKey(it.kbd) === want);
 }

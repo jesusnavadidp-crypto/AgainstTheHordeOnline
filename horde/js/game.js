@@ -97,11 +97,19 @@ function names(s, ids) {
   return [...m].map(([n, k]) => (k > 1 ? `${k}× ${n}` : n)).join(', ');
 }
 
+// Zones a card is played or cast from.
+const PLAY_FROM = ['hand', 'command', 'stolen', 'reveal', 'stack'];
+
 /** Move one card. Returns 'vanish' if a token ceased to exist. */
 function put(s, id, to, pos) {
   const c = s.cards[id];
   const from = detach(s, id);
-  if (from !== to) { c.loy = 0; c.marks = 0; c.flipped = false; c.lane = null; delete c.kw; }
+  if (from !== to) {
+    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw;
+    // A double-faced card is played or cast on the face its player turned up (a Pathway on its
+    // back face is that land); anywhere else it goes back to its front face.
+    if (!(PLAY_FROM.includes(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
+  }
   if (to !== 'battlefield') {
     // Leaving the battlefield: it falls off what it was attached to, and what was attached to it
     // falls off too (Auras go to the graveyard with it, Equipment stays).
@@ -235,7 +243,7 @@ export function reduce(s0, a) {
       detach(s, a.id);
       const to = a.countered ? 'graveyard' : (c.castFromGy && c.flashbackExile ? 'exile' : 'graveyard');
       const fb = c.castFromGy && !a.countered;
-      c.castFromGy = false;
+      c.castFromGy = false; c.flipped = false;
       z[to].push(a.id);
       log(s, a.countered ? `${c.name} was countered.`
         : fb ? `${c.name} resolved (flashback) and ${to === 'exile' ? 'was exiled' : 'went back to the graveyard'}.` : `${c.name} resolved.`);
