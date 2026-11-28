@@ -48,7 +48,7 @@ function hordeSpace(attackers) {
   const vis = el => (el && el.offsetParent ? el.offsetHeight + 10 : 0);
   let atk = vis($('.attack-zone'));
   if (attackers) atk = Math.max(atk, attackCw() * RATIO + 60);
-  return { W: board.clientWidth - 40 - 8, H: (board.clientHeight - 24 - vis($('.hand-wrap')) - atk - (phone ? 0 : split ? 34 : 84)) * 0.96 };
+  return { W: board.clientWidth - 40 - 8, H: (board.clientHeight - 24 - vis($('.hand-wrap')) - atk - (phone || split ? 0 : 84)) * 0.96 };
 }
 const sizes = () => CARD_SIZES[viewPref.card] || CARD_SIZES.m;
 const hordeMax = () => (document.body.classList.contains('split') ? sizes().horde[2] * 0.75 : sizes().horde[2]);
