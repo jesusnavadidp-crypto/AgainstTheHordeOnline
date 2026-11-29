@@ -599,8 +599,9 @@ export function reduce(s0, a) {
       const o = seat || s, all = { ...o.allKw };
       if (a.on) all[a.kw] = true; else delete all[a.kw];
       if (Object.keys(all).length) o.allKw = all; else delete o.allKw;
-      const who = seat ? seat.name : 'The Horde', what = a.kw[0].toUpperCase() + a.kw.slice(1);
-      log(s, `${who}: ${a.on ? `all creatures have ${what}` : `creatures no longer all have ${what}`}.`);
+      // Not "Name: …": in a room the log already puts the player's name in front of their own line.
+      const who = seat ? `${seat.name}'s creatures` : "The Horde's creatures", what = a.kw[0].toUpperCase() + a.kw.slice(1);
+      log(s, `${who} ${a.on ? `all have ${what}` : `no longer all have ${what}`}.`);
       break;
     }
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;

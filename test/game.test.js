@@ -306,10 +306,11 @@ test('SIDE_KW switches one ability on for every creature of a side: the Horde, o
   s = run(s, { t: 'SIDE_KW', kw: 'vigilance', on: true });
   assert.deepEqual(s.allKw, { vigilance: true });
   assert.equal(s.seats.s1.allKw, undefined);
-  assert.equal(s.log.at(-1).msg, 'The Horde: all creatures have Vigilance.');
+  assert.equal(s.log.at(-1).msg, "The Horde's creatures all have Vigilance.");
   s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', on: true }, { t: 'SIDE_KW', kw: 'vigilance', on: false });
   assert.equal(s.allKw, undefined);                                    // nothing on: no field
-  assert.equal(s.log.at(-1).msg, 'The Horde: creatures no longer all have Vigilance.');
+  assert.equal(s.log.at(-1).msg, "The Horde's creatures no longer all have Vigilance.");
+  assert.ok(s.log.some(l => l.msg === `${s.seats.s1.name}'s creatures all have Defender.`));   // no "Name: Name:" in rooms
   assert.deepEqual(s.seats.s1.allKw, { defender: true });
   assert.deepEqual(run(s, { t: 'SIDE_KW', seat: 'nobody', kw: 'defender', on: true }), s);
   assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'flying', on: true }), s);   // unknown keyword: ignored
