@@ -13,16 +13,18 @@ import { openMenu } from './menu.js';
 import { openViewer } from './panels.js';
 import { chooseBlocker } from './dock.js';
 import { afterContinue, revealAck } from './reveal.js';
-import { LONG_PRESS_MS, clickAction, pileClickAction } from './clickrules.js';
+import { clickAction, pileClickAction } from './clickrules.js';
 import { allCopies } from '../copies.js';
+import { attachable } from './droprules.js';
 
 /* =================== card actions =================== */
-export function castIds(ids) {
+// `undoable` false: part of an undo step already begun (a drag's later steps).
+export function castIds(ids, undoable = true) {
   // The Horde's spells go on the stack; a Survivor's stay on their battlefield until they clear them.
   const spells = ids.filter(id => isSpell(store.state.cards[id]) && !store.state.cards[id].owner), perms = ids.filter(id => !spells.includes(id));
   const done = [];
-  if (spells.length) done.push(dispatch({ t: 'MOVE', ids: spells, to: 'stack' }));
-  if (perms.length) done.push(dispatch({ t: 'MOVE', ids: perms, to: 'battlefield' }));
+  if (spells.length) done.push(dispatch({ t: 'MOVE', ids: spells, to: 'stack' }, undoable));
+  if (perms.length) done.push(dispatch({ t: 'MOVE', ids: perms, to: 'battlefield' }, undoable && !spells.length));
   return Promise.all(done);
 }
 
@@ -159,7 +161,7 @@ export function kwSource(s, c, from) {
 }
 
 // Auras and Equipment can be attached to a permanent: from the card menu, or by dropping them on it.
-export function isAttachable(c) { return /\b(Aura|Equipment|Fortification)\b/.test(db[c.ref]?.type || ''); }
+export function isAttachable(c) { return attachable(db, c); }
 export function attachTo(id, host) {
   return dispatch({ t: 'ATTACH', id, host, aura: /\bAura\b/.test(db[store.state.cards[id].ref]?.type || '') });
 }
@@ -216,22 +218,14 @@ document.addEventListener('contextmenu', e => {
 });
 
 /* piles */
-// The Horde's library: a click, right click or long press opens its menu (M over it mills one).
+// The Horde's library: a click, right click or long press (drag.js) opens its menu (M over it mills one).
+// Pressing and dragging any pile drags its top cards instead (drag.js).
 const libPile = $('#pile-library');
 libPile.addEventListener('click', e => {
-  if (!store.state || store.busy || libPress.menued) return;
+  if (!store.state || store.busy) return;
   if (pileClickAction('library') === 'open') libraryMenu(e.clientX, e.clientY);
 });
 libPile.addEventListener('contextmenu', e => { e.preventDefault(); libraryMenu(e.clientX, e.clientY); });
-const libPress = { t: 0, menued: false };
-libPile.addEventListener('pointerdown', e => {
-  libPress.menued = false;
-  clearTimeout(libPress.t);
-  if (e.pointerType !== 'touch') return;
-  const x = e.clientX, y = e.clientY;
-  libPress.t = setTimeout(() => { libPress.menued = true; libraryMenu(x, y); }, LONG_PRESS_MS);
-});
-for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) libPile.addEventListener(ev, () => clearTimeout(libPress.t));
 function libraryMenu(x, y) {
   if (!store.state || store.busy) return;
   const n = store.state.zones.library.length;

@@ -288,6 +288,15 @@ function updatePiles(s, db) {
   }
 }
 
+// Where a drag dropped cards (drag.js): when they change zone in the next renders, they fly from there
+// instead of from where they were. Kept for a moment, since a room sends the move back a little later.
+let landing = null;
+export function landAt(ids, rect) { landing = { ids: new Set(ids), rect, t: performance.now() }; }
+function landRect(ids, moved) {
+  if (!landing || performance.now() - landing.t > 3000) { landing = null; return null; }
+  return ids.some(id => landing.ids.has(id) && moved(id)) ? landing.rect : null;
+}
+
 export function resetView() {
   for (const el of els.values()) el.remove();
   els.clear();
@@ -362,12 +371,15 @@ export function render(s, db, opts = {}) {
   opts.beforeMeasure?.();          // e.g. resize cards to fit the space, before measuring where they land
   // LAST + INVERT + PLAY
   const pilesAfter = pileRects();
+  const moved = id => prevZone[id] !== newZone[id];
+  let landed = false;
+  const dropped = ids => { const r = landRect(ids, moved); if (r) landed = true; return r; };
   for (const [key, el] of els) {
     const to = rect(el);
-    if (!el._isNew) { flip(el, prevKeyRect.get(key), to, false); continue; }
+    if (!el._isNew) { flip(el, dropped(el._ids) || prevKeyRect.get(key), to, false); continue; }
     const id = el._ids[0];
     const pz = prevZone[id];
-    const from = prevIdRect.get(id) || pilesBefore[pz] || null;
+    const from = dropped(el._ids) || prevIdRect.get(id) || pilesBefore[pz] || null;
     const spot = el._ent.cont === 'reveal-lane' || el._ent.cont === 'stack-lane';
     let copy = null;
     if (from && spot && !spotWasOn) copy = flyIn(el, from, to, isLib(pz));
@@ -378,7 +390,7 @@ export function render(s, db, opts = {}) {
   const takenIds = new Set();
   for (const el of removed) {
     const id = el._ids[0];
-    const from = prevKeyRect.get(el._key);
+    const from = dropped(el._ids) || prevKeyRect.get(el._key);
     const zn = newZone[id];
     for (const i of el._ids) takenIds.add(i);
     if (!s.cards[id]) { ghost({ from, mode: 'poof', el }); continue; }
@@ -395,13 +407,14 @@ export function render(s, db, opts = {}) {
     if (b && !pilesAfter[b]) continue;
     if (k >= 14) break;
     const ref = s.cards[id]?.ref || prevRef[id];
-    const from = pilesBefore[a];
+    const from = dropped([+id]) || pilesBefore[a];
     // Cards going into someone else's hidden hand stay face down.
     const hidden = /:hand$/.test(b || '') || /:hand$/.test(a || '');
     if (!b) { ghost({ from, to: pilesAfter.graveyard, img: db[ref]?.img, faceDown: isLib(a), flipToFront: isLib(a), mode: 'vanishAtEnd', delay: k * 70 }); }
     else ghost({ from, to: pilesAfter[b], img: db[ref]?.img, faceDown: isLib(a) || hidden, flipToFront: isLib(a) && !isLib(b) && !hidden, delay: k * 70 });
     k++;
   }
+  if (landed) landing = null;
   prevZone = newZone;
   prevRef = {};
   for (const id in s.cards) prevRef[id] = s.cards[id].ref;
