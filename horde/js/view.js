@@ -3,6 +3,7 @@
 import { PILES, canAttack, survivorSick } from './game.js';
 import { defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
+import { stackKey } from './copies.js';
 
 const els = new Map();          // entity key -> element
 let prevZone = {};              // card id -> zone at last render
@@ -15,7 +16,6 @@ let view = { me: null, seat: null };   // whose board is shown in the Survivor d
 
 const LANE_CONT = { cre: 'seat-creatures', oth: 'seat-other', land: 'seat-lands' };
 const onBattlefield = (s, c) => (c.owner ? s.seats?.[c.owner]?.zones.battlefield : s.zones.battlefield)?.includes(c.id);
-const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '');      // abilities set by hand keep a card out of a stack
 const isLib = z => z === 'library' || /:library$/.test(z || '');
 
 function entities(s, db) {
@@ -39,10 +39,10 @@ function entities(s, db) {
       if (attached.has(id)) continue;
       const c = s.cards[id];
       const ln = c.lane || autoLane(db, c);
-      const land = ln === 'land';
       const cont = LANE_CONT[ln];
-      if ((c.token || land) && !attachedTo.has(id)) {           // identical tokens and lands stack (Forest ×5)
-        const key = `g:${seat.id}:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${c.blocking || 0}|${ln}|${+!!c.flipped}|${c.marks || 0}|${kwKey(c)}`;
+      const sk = stackKey(db, c, seat.id);                       // identical tokens and lands stack (Forest ×5)
+      if (sk && !attachedTo.has(id)) {
+        const key = 'g:' + sk;
         let g = groups.get(key);
         if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
         g.ids.push(id);
@@ -55,8 +55,9 @@ function entities(s, db) {
     if (attached.has(id)) continue;
     const c = s.cards[id];
     const cont = c.attacking ? 'attack-lane' : c.creature ? 'bf-creatures' : 'bf-other';
-    if (c.token && !attachedTo.has(id)) {
-      const key = `g:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${+!!c.flipped}|${kwKey(c)}`;
+    const sk = stackKey(db, c, null);
+    if (sk && !attachedTo.has(id)) {
+      const key = 'g:' + sk;
       let g = groups.get(key);
       if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
       g.ids.push(id);

@@ -5,22 +5,35 @@ import { autoLane } from '../rules.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
-import { afterResolve, attachTo, castIds, isAttachable, openCardMenu } from './cards.js';
+import { afterResolve, attachTo, cardMainAction, castIds, isAttachable, openCardMenu } from './cards.js';
 import { closeMenu } from './menu.js';
 import { mullBottom } from './mydeck.js';
-import { hideZoom, showZoom } from './zoom.js';
+import { hideZoom } from './zoom.js';
 import { cardClick } from './showcard.js';
+import { LONG_PRESS_MS } from './clickrules.js';
 
 /* =================== drag & drop =================== */
 document.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !store.state) return;
   const card = e.target.closest('.card');
-  if (!card || card.classList.contains('ghost') || e.target.closest('.act')) return;
-  store.drag = { card, x: e.clientX, y: e.clientY, started: false, shift: e.shiftKey, touch: e.pointerType === 'touch', t0: Date.now() };
-  if (store.drag.touch) store.drag.lp = setTimeout(() => { if (store.drag && !store.drag.started) { showZoom(card); store.drag.zoomed = true; } }, 450);
+  // A card's own controls (Block, Resolved…) do their own thing: no drag, no click action.
+  if (!card || card.classList.contains('ghost') || e.target.closest('.act, button, input, .num-edit')) return;
+  store.drag = { card, x: e.clientX, y: e.clientY, started: false, shift: e.shiftKey, menu: e.ctrlKey || e.metaKey, touch: e.pointerType === 'touch', t0: Date.now() };
+  // A long press on touch (held still) opens the card's menu, as right click does.
+  if (store.drag.touch) store.drag.lp = setTimeout(() => {
+    const d = store.drag;
+    if (d && !d.started && d.card === card) { d.menued = true; hideZoom(); openCardMenu(card, d.x, d.y); }
+  }, LONG_PRESS_MS);
+});
+// The browser took the touch over (a scroll, its own long-press menu): no drag, no click.
+document.addEventListener('pointercancel', () => {
+  const d = store.drag;
+  if (!d || d.started) return;
+  clearTimeout(d.lp);
+  store.drag = null;
 });
 document.addEventListener('pointermove', e => {
-  if (!store.drag) return;
+  if (!store.drag || store.drag.menued) return;            // a long press opened the menu: no drag now
   if (!store.drag.started) {
     if (Math.hypot(e.clientX - store.drag.x, e.clientY - store.drag.y) < 7) return;
     clearTimeout(store.drag.lp);
@@ -58,15 +71,17 @@ document.addEventListener('pointerup', e => {
   store.drag = null;
   clearTimeout(d.lp);
   if (!d.started) {
-    if (d.zoomed) { hideZoom(); return; }
+    if (d.menued) return;                                                    // a long press opened the menu
+    if (d.menu) { openCardMenu(d.card, e.clientX, e.clientY); return; }      // Ctrl/⌘ click: the menu, as right click
     if (store.mullPick && d.card.parentElement?.id === 'seat-hand') {          // choosing cards for the bottom
       const id = d.card._ids[0], n = mullBottom(store.state.seats[mySeat()]);
       if (store.mullPick.has(id)) store.mullPick.delete(id); else if (store.mullPick.size < n) store.mullPick.add(id);
       renderAll(store.state);
       return;
     }
-    // The menu waits out the double-click window: a double click shows the card full screen instead.
-    if (!e.target.closest('.act')) { const { card } = d, x = e.clientX, y = e.clientY; cardClick(card._ids[0], x, y, () => card.isConnected && openCardMenu(card, x, y)); }
+    // Left click: the card's main action, after the double-click window (a double click shows the card full screen instead).
+    const { card, shift } = d, x = e.clientX, y = e.clientY;
+    cardClick(card._ids[0], x, y, () => cardMainAction(card, x, y, shift));
     return;
   }
   // What's under the pointer, measured while the board still has its "dragging" layout

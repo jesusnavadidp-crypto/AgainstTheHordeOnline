@@ -54,15 +54,16 @@ export function showCard(id) {
 export function hideCard() { box.classList.remove('on'); box.innerHTML = ''; }
 box.addEventListener('click', e => { e.stopPropagation(); hideCard(); });
 
-// A click on a card: its single-click action waits out the double-click window, so a double click
-// shows the card instead of also opening its menu. Drags, buttons and keys don't go through here.
+// A click on a card: its single-click action (tap, play, mill, menu…) waits out the double-click window,
+// so a double click shows the card instead of also tapping or milling. With no single-click action
+// (`single` null) nothing waits. Drags, buttons and keys don't go through here.
 let last = null, timer = 0;
 export function cardClick(id, x, y, single) {
   const now = { t: performance.now(), x, y, id };
   clearTimeout(timer);
   if (isDoubleClick(last, now)) { last = null; showCard(id); return; }
   last = now;
-  timer = setTimeout(() => { last = null; single(); }, DOUBLE_CLICK_MS);
+  if (single) timer = setTimeout(() => { last = null; single(); }, DOUBLE_CLICK_MS);
 }
 // The big revealed card has no single-click action: a double click shows it full screen.
 $('#reveal-show').addEventListener('dblclick', e => { const id = showableId(e.target); if (id != null) showCard(id); });
