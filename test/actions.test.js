@@ -38,11 +38,9 @@ test('actions the app sends are accepted', () => {
     { t: 'ATTACK', ids: [3], v: true, tap: [3] },
     { t: 'KW', ids: [1, 2], kw: 'vigilance', on: true },
     { t: 'KW', ids: [1], kw: 'defender', on: null },
-    { t: 'AUTO_KW', on: false },
     { t: 'REVEAL_OK', n: 2 },
-    { t: 'AUTO_KW', seat: 'a1b2-c3', on: true },
-    { t: 'AUTO_KW', kw: 'vigilance', on: false },
-    { t: 'AUTO_KW', seat: 'a1b2-c3', kw: 'defender', on: true },
+    { t: 'SIDE_KW', kw: 'vigilance', on: false },
+    { t: 'SIDE_KW', seat: 'a1b2-c3', kw: 'defender', on: true },
     { t: 'FLIP', ids: [1] },
     { t: 'FLIP', ids: [1], dfc: true },
   ];
@@ -70,14 +68,17 @@ test('malformed actions are rejected', () => {
     { t: 'KW', ids: [1], kw: 'flying', on: true },
     { t: 'KW', ids: [1], kw: 'vigilance', on: 'yes' },
     { t: 'KW', kw: 'vigilance', on: true },                            // no ids
-    { t: 'AUTO_KW', on: 1 },
-    { t: 'AUTO_KW', kw: 'flying', on: true },
-    { t: 'AUTO_KW', kw: 'toString', on: true },
-    { t: 'AUTO_KW', kw: null, on: true },
+    { t: 'SIDE_KW', on: true },                                        // no kw
+    { t: 'SIDE_KW', kw: 'vigilance', on: 1 },
+    { t: 'SIDE_KW', kw: 'vigilance' },
+    { t: 'SIDE_KW', kw: 'flying', on: true },
+    { t: 'SIDE_KW', kw: 'toString', on: true },
+    { t: 'SIDE_KW', kw: null, on: true },
+    { t: 'AUTO_KW', on: true },                                        // the old name
     { t: 'REVEAL_OK' },
     { t: 'REVEAL_OK', n: 0 },
     { t: 'REVEAL_OK', n: 1.5 },
-    { t: 'AUTO_KW', seat: '__proto__', on: true },
+    { t: 'SIDE_KW', seat: '__proto__', kw: 'vigilance', on: true },
     { t: 'FLIP', ids: [1], dfc: 'yes' },
   ];
   for (const a of bad) assert.ok(!validAction(a), JSON.stringify(a));

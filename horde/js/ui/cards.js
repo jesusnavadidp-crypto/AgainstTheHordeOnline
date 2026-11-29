@@ -2,7 +2,7 @@
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { KW_TOGGLES, seatOf, zoneOf } from '../game.js';
-import { attackTaps, autoLane, canTurnOver, defender, face, isFaceDown, isWalker, kwOn } from '../rules.js';
+import { attackTaps, autoLane, canTurnOver, defender, face, hasKw, isFaceDown, isWalker, kwOn } from '../rules.js';
 import { $, wait } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -147,7 +147,7 @@ function abilityItem(ids, kw) {
   const c = store.state.cards[ids[0]];
   const on = kwOn(store.state, db, c, kw), auto = kwOn(store.state, db, { ...c, kw: undefined }, kw);
   const set = typeof c.kw?.[kw] === 'boolean';
-  return { label: KW_NAME[kw] || kw, toggle: true, check: on, hint: set ? 'set by hand' : on ? 'from card text' : '',
+  return { label: KW_NAME[kw] || kw, toggle: true, check: on, hint: set ? 'set by hand' : !on ? '' : hasKw(db, c, kw) ? 'from card text' : 'whole side has it',
     fn: k => dispatch({ t: 'KW', ids: ids.slice(0, k), kw, on: !on === auto ? null : !on }) };
 }
 

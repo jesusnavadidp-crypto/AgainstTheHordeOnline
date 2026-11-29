@@ -8,7 +8,7 @@ import { dispatch, undo } from './dispatch.js';
 import { itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
-import { autoKw } from '../rules.js';
+import { sideKw } from '../rules.js';
 import { KW_TOGGLES } from '../game.js';
 import { openPanel, panelOpen, togglePanel } from './sidepanel.js';
 
@@ -60,7 +60,7 @@ document.addEventListener('click', e => {
   } else if (e.target.classList.contains('modal') && e.target.id === 'viewer') e.target.classList.remove('on');
 });
 
-/* Abilities: for each side, one "apply automatically from card text" switch per ability.
+/* Abilities: for each side, one switch per ability that gives it to every creature on that side.
    Anyone may switch the Horde's; a player only their own. */
 const KW_LABEL = { vigilance: 'Vigilance', defender: 'Defender' };
 export function renderAbilities() {
@@ -70,8 +70,8 @@ export function renderAbilities() {
   const card = (seat, name, sub) => {
     const mine = !seat || seat.id === me, id = seat ? esc(seat.id) : '';
     const rows = KW_TOGGLES.map(kw => {
-      const on = autoKw(s, seat?.id, kw);
-      return `<label class="kw-row"><span class="kw-name">${KW_LABEL[kw] || kw}</span><span class="kw-state">${on ? 'Automatic' : 'By hand'}</span>
+      const on = sideKw(s, seat?.id, kw);
+      return `<label class="kw-row"><span class="kw-name">${KW_LABEL[kw] || kw}</span><span class="kw-state">${on ? 'On' : 'Off'}</span>
         <input type="checkbox" class="switch" data-kw-seat="${id}" data-kw="${kw}"${on ? ' checked' : ''}${mine ? '' : ' disabled'}></label>`;
     }).join('');
     return `<div class="kw-side${mine ? '' : ' locked'}"${mine ? '' : ` title="Only ${esc(name)} can change this"`}>
@@ -86,9 +86,9 @@ $('#kw-sides').addEventListener('change', e => {
   const i = e.target.closest('[data-kw-seat]');
   if (!i || !store.state) return;
   const seat = i.dataset.kwSeat, kw = i.dataset.kw, on = i.checked;
-  if (!seat) { dispatch({ t: 'AUTO_KW', kw, on }); return; }
+  if (!seat) { dispatch({ t: 'SIDE_KW', kw, on }); return; }
   if (seat !== mySeat()) { i.checked = !on; return; }
-  const go = () => dispatch({ t: 'AUTO_KW', seat, kw, on });
+  const go = () => dispatch({ t: 'SIDE_KW', seat, kw, on });
   if (!store.state.seats?.[seat]) dispatch({ t: 'SEAT', seat, name: myDisplayName() }, false).then(go); else go();
 });
 
