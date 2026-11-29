@@ -36,9 +36,8 @@ test('the reveal, the stack, graveyards, exile and libraries open the menu on a 
   assert.equal(clickAction('battlefield', undefined, 'main'), null);
 });
 
-test('piles: the Horde library mills one, the others open as before', () => {
-  assert.equal(pileClickAction('library'), 'mill');
-  for (const p of ['graveyard', 'exile', 'S:s1:library', 'S:s1:graveyard']) assert.equal(pileClickAction(p), 'open');
+test('piles: every pile opens on a click; the Horde library doesn\'t mill (M does)', () => {
+  for (const p of ['library', 'graveyard', 'exile', 'S:s1:library', 'S:s1:graveyard']) assert.equal(pileClickAction(p), 'open');
 });
 
 test('a long press is longer than the double-click window', () => {

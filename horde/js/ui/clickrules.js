@@ -18,10 +18,10 @@ export function clickAction(zone, c, phase) {
   return 'menu';
 }
 
-// A left click on a pile: the Horde's library mills one card (as M); any other pile opens as before
-// (its menu or the pile viewer).
+// A left click on a pile opens it: its menu or the pile viewer. The Horde's library opens its menu too
+// (owner's playtest, 2026-11-29): milling stays on M, so a stray click never mills.
 export function pileClickAction(pile) {
-  return pile === 'library' ? 'mill' : 'open';
+  return 'open';
 }
 
 // A press on touch held this long without moving opens the card's menu (as right click).

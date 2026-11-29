@@ -13,7 +13,6 @@ import { openMenu } from './menu.js';
 import { openViewer } from './panels.js';
 import { chooseBlocker } from './dock.js';
 import { afterContinue, revealAck } from './reveal.js';
-import { cardClick } from './showcard.js';
 import { LONG_PRESS_MS, clickAction, pileClickAction } from './clickrules.js';
 import { allCopies } from '../copies.js';
 
@@ -217,13 +216,11 @@ document.addEventListener('contextmenu', e => {
 });
 
 /* piles */
-// The Horde's library: a left click mills one card (after the double-click window, so a double click
-// never mills two); right click or a long press opens its menu.
+// The Horde's library: a click, right click or long press opens its menu (M over it mills one).
 const libPile = $('#pile-library');
 libPile.addEventListener('click', e => {
   if (!store.state || store.busy || libPress.menued) return;
-  if (pileClickAction('library') === 'mill')
-    cardClick('pile:library', e.clientX, e.clientY, () => { if (!store.busy && store.state.zones.library.length) dispatch({ t: 'MILL', n: 1 }); });
+  if (pileClickAction('library') === 'open') libraryMenu(e.clientX, e.clientY);
 });
 libPile.addEventListener('contextmenu', e => { e.preventDefault(); libraryMenu(e.clientX, e.clientY); });
 const libPress = { t: 0, menued: false };
