@@ -158,7 +158,8 @@ function attackTap(s, ids, tap) {
 }
 
 export function canAttack(s, c) {
-  return c.creature && !c.cantAttack && !c.tapped &&
+  // The deck's "can't attack" flag (c.cantAttack) is Defender: rules.js defender() checks it, so it can be switched.
+  return c.creature && !c.tapped &&
     (s.deck.haste === 'all' || (s.deck.haste === 'tokens' && c.token) || c.enteredTurn < s.turn);
 }
 

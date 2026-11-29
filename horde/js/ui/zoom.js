@@ -38,7 +38,6 @@ export function showZoom(t) {
     const { p, t: tt } = power(store.state, db, c);
     tags.push(`<span class="tag hot">${p}/${tt}</span>`);
     if (c.owner) { if (survivorSick(store.state, c) && !hasKw(db, c, 'haste')) tags.push('<span class="tag">Summoning sick</span>'); }
-    else if (c.cantAttack) tags.push('<span class="tag">Can\'t attack or block</span>');
     else if (defender(store.state, db, c)) tags.push('<span class="tag">Doesn\'t attack</span>');
     else if (!canAttack(store.state, { ...c, tapped: false })) tags.push('<span class="tag">Summoning sick</span>');
     else tags.push('<span class="tag">Haste</span>');

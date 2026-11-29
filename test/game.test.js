@@ -210,7 +210,7 @@ test('only creatures that can attack: haste rules and "can\'t attack"', () => {
   assert.ok(!canAttack(s, t) && canAttack(s, z));
   s.deck.haste = 'none';
   assert.ok(!canAttack(s, z));
-  assert.ok(!canAttack(s, { ...t, cantAttack: true, enteredTurn: 0 }));
+  assert.ok(canAttack(s, { ...t, cantAttack: true, enteredTurn: 0 }));    // the "d" flag is Defender: rules.js
 });
 
 test('a full Horde attack: blocks, deaths, damage, then the Survivors untap and draw', () => {

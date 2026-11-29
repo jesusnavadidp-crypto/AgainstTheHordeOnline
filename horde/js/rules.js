@@ -37,7 +37,8 @@ export function kwState(s, db, c, kw) {
   if (typeof f === 'boolean') return { on: f, from: 'card' };
   const v = sideKw(s, c?.owner, kw);
   if (v !== null) return { on: v, from: 'side' };
-  return { on: hasKw(db, c, kw), from: 'text' };
+  // A Horde deck's "d" flag (walls, Eldrazi Spawn…) counts as printed Defender, so the switches reach it too.
+  return { on: hasKw(db, c, kw) || (kw === 'defender' && !!c?.cantAttack), from: 'text' };
 }
 export const kwOn = (s, db, c, kw) => kwState(s, db, c, kw).on;
 // What a player sees when they look closely (hover, full screen): a face-down card shows its real
@@ -52,7 +53,7 @@ export const attackTaps = (s, db, ids) => ids.filter(id => s.cards[id] && !vigil
 /** "All attack": every untapped Horde creature not attacking yet, sick or not (a card let them), but no defenders. */
 export const allAttackers = (s, db) => s.zones.battlefield.filter(id => {
   const c = s.cards[id];
-  return c.creature && !c.cantAttack && !c.tapped && !c.attacking && !defender(s, db, c);
+  return c.creature && !c.tapped && !c.attacking && !defender(s, db, c);
 });
 /** A Survivor creature that may be marked to attack the Horde. */
 export function survivorCanAttack(s, db, c) {

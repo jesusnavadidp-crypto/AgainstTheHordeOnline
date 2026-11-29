@@ -86,6 +86,10 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Side panel Abilities tab: an Auto / Active / Inactive segmented control per ability and side, with a sliding gold pill.
 - [x] Old saved states: `allKw` becomes Active, `autoKw` is dropped. A rematch starts every side on Auto. Old builds' `SIDE_KW { on }` is rejected (their tabs are told to reload).
 
+## Wave 3 fixes, round 7 (2026-11-29)
+
+- [x] Defender set to Inactive didn't send walls into the attack: Horde deck files mark them with their own "can't attack" flag, which ignored the switches. That flag now counts as printed Defender.
+
 ## Wave 4: interaction model
 
 - [ ] The new click model (see Decisions). Right click already opens a card's menu (round 2 fixes).

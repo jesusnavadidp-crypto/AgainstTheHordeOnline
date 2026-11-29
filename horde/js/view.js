@@ -1,7 +1,7 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
 import { PILES, canAttack, survivorSick } from './game.js';
-import { face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
+import { defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
 
 const els = new Map();          // entity key -> element
@@ -135,10 +135,10 @@ function update(el, e, s, db) {
   const seatBoard = ['seat-creatures', 'seat-other', 'seat-lands'].includes(e.cont);
   el.classList.toggle('sick', c.owner
     ? seatBoard && c.creature && !e.attached && survivorSick(s, c) && !hasKw(db, c, 'haste')
-    : c.creature && e.cont === 'bf-creatures' && s.phase !== 'setup' && !canAttack(s, { ...c, tapped: false }) && !c.cantAttack);
+    : c.creature && e.cont === 'bf-creatures' && s.phase !== 'setup' && !canAttack(s, { ...c, tapped: false }) && !defender(s, db, c));
   el.classList.toggle('blocking', !!c.blocking);
   el.classList.toggle('mine', !!c.owner && c.owner === view.me);
-  el.classList.toggle('pacifist', c.cantAttack);
+  el.classList.toggle('pacifist', !c.owner && c.creature && defender(s, db, c));   // stays home: greyed
   // Where a revealed card or spell came from: flashback (the graveyard) or the Horde's hand.
   const casting = e.cont === 'reveal-lane' || e.cont === 'stack-lane';
   const fb = casting && !!c.castFromGy, hand = casting && !fb && fromHand.has(c.id);

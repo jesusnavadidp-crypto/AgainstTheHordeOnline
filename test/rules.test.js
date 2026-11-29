@@ -251,6 +251,17 @@ test('defenders don\'t attack when the Horde attacks; vigilance attackers don\'t
   assert.deepEqual(attackTaps(allVig, db, hordeAttackers(allVig, db)), []);
 });
 
+test('a Horde deck\'s "can\'t attack" flag (walls) is Defender, so Inactive or a card switch sends them in', () => {
+  const s = hordeBoard(['bear', 'angel']);
+  const [bear, wall] = s.zones.battlefield;
+  s.cards[wall].cantAttack = true;                                      // the deck file's "d" flag
+  assert.deepEqual(hordeAttackers(s, db), [bear]);
+  assert.deepEqual(kwState(s, db, s.cards[wall], 'defender'), { on: true, from: 'text' });
+  assert.deepEqual(hordeAttackers(run(s, { t: 'SIDE_KW', kw: 'defender', v: false }), db), [bear, wall]);
+  assert.deepEqual(hordeAttackers(run(s, { t: 'KW', ids: [wall], kw: 'defender', on: false }), db), [bear, wall]);
+  assert.deepEqual(allAttackers(run(s, { t: 'SIDE_KW', kw: 'defender', v: false }), db), [bear, wall]);
+});
+
 test('all attack: untapped Horde creatures not attacking yet, even summoning sick, but not defenders', () => {
   let s = hordeBoard(['bear', 'barrier', 'angel', 'zombie']);
   const [bear, barrier, angel, zombie] = s.zones.battlefield;
