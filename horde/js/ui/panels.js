@@ -49,8 +49,6 @@ $('#viewer-grid').addEventListener('click', e => {
 });
 
 /* =================== top bar =================== */
-$('#btn-tokens').addEventListener('click', () => togglePanel('tokens'));
-$('#btn-tokens-hud').addEventListener('click', () => (panelOpen('tokens') && tokOwner === 'horde' ? togglePanel('tokens') : openTokens('horde')));
 $('#btn-log').addEventListener('click', () => togglePanel('log'));
 $('#btn-undo').addEventListener('click', undo);
 $('#btn-menu').addEventListener('click', () => { if (confirm('Leave this game and set up a new one? (Your current game stays saved until you start another.)')) showSetup(); });

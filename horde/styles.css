@@ -105,8 +105,6 @@ body.show-attack .attack-zone { display: flex; }
 .card.tapped:hover .tilt { transform: rotate(90deg) scale(.9); }
 .card.tapped .face.front { filter: brightness(.78); }
 .card.sick .face.front { filter: saturate(.6); }
-/* A face-down card keeps the library's card back as it is: turned sideways already says tapped. */
-.card.facedown.tapped .face.front, .card.facedown.sick .face.front { filter: none; }
 .card.pacifist .face.front { filter: grayscale(.5); }
 .card.attacking .face.front { box-shadow: 0 0 0 2px var(--blood2), 0 0 22px rgba(255,90,70,.55); }
 .card.attacking .tilt { animation: menace 1.6s ease-in-out infinite; }
@@ -151,6 +149,10 @@ body.show-attack .attack-zone { display: flex; }
     radial-gradient(ellipse at 50% 110%, color-mix(in srgb, var(--shield) 45%, transparent), transparent 70%);
   animation: spectral 2.4s ease-in-out infinite; }
 @keyframes spectral { 50% { opacity: .5; } }
+/* A face-down card looks exactly like the library's card back: no state tints it (tapped already shows
+   as sideways, blocked as the shield mark). It comes after every card filter rule it undoes. */
+.card.facedown.tapped .face.front, .card.facedown.sick .face.front, .card.facedown.pacifist .face.front,
+.card.facedown.blocked .face.front, .card.facedown.fb .face.front { filter: none; }
 @keyframes spectral-ring { 50% { box-shadow: 0 0 0 2px var(--shield), 0 0 40px 4px color-mix(in srgb, var(--shield) 70%, transparent); } }
 
 /* ---------- spotlight (reveal / stack) ---------- */
@@ -1042,13 +1044,15 @@ body { grid-template-columns: minmax(0, 1fr); }
 
 /* ---------- the side panel: a "<" handle on the right edge, tabs inside (sidepanel.js) ---------- */
 :root { --sp-w: min(380px, 100vw); --sp-top: 52px; }
-.sp-handle { position: fixed; right: 0; top: calc(50% + var(--sp-top) / 2); z-index: 61; width: 22px; height: 76px; padding: 0; transform: translateY(-50%);
-  display: grid; place-items: center; border: 1px solid var(--line); border-right: none; border-radius: 12px 0 0 12px;
-  background: linear-gradient(90deg, var(--bg2), var(--bg1)); color: var(--gold); box-shadow: -6px 0 18px rgba(0,0,0,.45);
-  transition: right .32s var(--ease), width .2s var(--ease), color .2s, box-shadow .2s; }
-.sp-handle::before { content: ''; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 2px; border-radius: 2px; background: linear-gradient(transparent, var(--gold), transparent); opacity: .55; }
-.sp-handle:hover, .sp-handle:focus-visible { width: 28px; color: var(--gold2); box-shadow: -6px 0 22px rgba(0,0,0,.5), 0 0 16px rgba(217,180,91,.25); }
-.sp-chev { font-size: 22px; line-height: 1; transition: transform .32s var(--ease); }
+.sp-handle { position: fixed; right: 0; top: calc(50% + var(--sp-top) / 2); z-index: 61; width: 18px; height: 116px; padding: 0; transform: translateY(-50%);
+  display: grid; place-items: center; border: 1px solid var(--gold2); border-right: none; border-radius: 10px 0 0 10px;
+  background: linear-gradient(90deg, var(--gold2), var(--gold)); color: var(--bg0);
+  box-shadow: -4px 0 14px rgba(0,0,0,.45), 0 0 12px rgba(217,180,91,.3), inset 0 1px 0 rgba(255,255,255,.5);
+  transition: right .32s var(--ease), width .2s var(--ease), box-shadow .2s, filter .2s; }
+/* it stays inside the board's 20px side padding, even on hover, so it never covers a card or button */
+.sp-handle:hover, .sp-handle:focus-visible { width: 20px; filter: brightness(1.08);
+  box-shadow: -4px 0 16px rgba(0,0,0,.5), 0 0 22px rgba(217,180,91,.55), inset 0 1px 0 rgba(255,255,255,.6); }
+.sp-chev { font-size: 18px; font-weight: 700; line-height: 1; transition: transform .32s var(--ease); }
 body.sp-open .sp-handle { right: var(--sp-w); }
 body.sp-open .sp-chev { transform: rotate(180deg); }
 body:has(#setup:not(.off)) .sp-handle { display: none; }
@@ -1118,7 +1122,7 @@ body:has(#setup:not(.off)) .sp-handle { display: none; }
   :root { --sp-top: 48px; }
   .side-panel { top: auto; left: 0; width: auto; height: min(72vh, 560px); border-left: none; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
     transform: translateY(100%); }
-  .sp-handle { height: 60px; width: 20px; }
+  .sp-handle { height: 84px; width: 18px; }
   body.sp-open .sp-handle { right: 0; opacity: 0; pointer-events: none; }
 }
 @media (prefers-reduced-motion: reduce) { .side-panel, .sp-handle, .sp-chev, .sp-tab.on { transition: none; animation: none; } }

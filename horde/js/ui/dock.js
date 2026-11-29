@@ -10,7 +10,7 @@ import { renderAll } from './render.js';
 import { banner, survivorStrike } from './fx.js';
 import { graveyardMenu, itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
-import { openTokens, openViewer } from './panels.js';
+import { openViewer } from './panels.js';
 import { mulligan, openDeckDrawer, renderCmdDeaths, renderMull } from './mydeck.js';
 
 /* =================== Survivor boards =================== */
@@ -132,7 +132,6 @@ document.addEventListener('click', e => {
   const me = mySeat(), seat = store.state.seats?.[me];
   const act = b.dataset.seatAct;
   if (act === 'deck') return openDeckDrawer();
-  if (act === 'tokens') return openTokens('me');
   if (!seat?.deckName) return openDeckDrawer();
   if (act === 'draw') dispatch({ t: 'SEAT_DRAW', seat: me, n: 1 });
   else if (act === 'untap') dispatch({ t: 'UNTAP_ALL', seat: me });
