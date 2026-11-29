@@ -100,13 +100,16 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [ ] Box selection: drag on empty table to select several cards, then drag them together.
 - [x] Since wave 3, identical cards spread into sub-stacks, so a menu's "Apply to N" only reaches the clicked sub-stack. Box selection (or an "all copies" option) should let one action hit every copy again. Done as "all copies": a stacked card's menu counts up past its pile, with "This pile" and "All N" chips (every copy on that battlefield, `horde/js/copies.js`, tested).
 
+## Wave 4 leftovers (2026-11-29)
+
+- [x] F (and the menu's Transform) works on the big reveal and in a pile viewer: both redraw the face a card shows when it's turned over, and F finds the card under the mouse there.
+- [x] During the Horde's own turn K and L open the side panel (they waited for the turn to end), and the panel and its handle sit above the big reveal, so the log and tokens open over it too. Space/Enter still press Continue. Other board keys still wait for the Horde.
+- [x] Top bar fits at 1024 px with every button (checked at 880, 1024, 1280, 1920 and phone width): tighter buttons below 1100 px, and below ~880 px it scrolls sideways as on phones rather than cutting off Mill. The Keys button is gone: Shortcuts is a side panel tab, and ? opens it.
+- [x] Creatures that enter with +1/+1 counters get them, and creatures with 0 or less toughness die (`settleBoard` in rules.js; the client that sent the action sends `COUNTER` and the new `SBA` action, in the same undo step). Counted: a fixed number ("enters with three +1/+1 counters"), and "for each [other] <type> you control / <type> card in your graveyard" (Unbreathing Horde). X, kicker and other conditions are left to the players, with a toast. A printed 0/0 without such text (an Army or Germ token) isn't killed as it enters, since another card gives it counters; it dies once counters, a flip or the Horde's −X/−X bring it to 0 later. A "*" toughness is never checked. The Horde never attacks with a 0-toughness creature.
+
 ## Noticed, not yet planned
 
-- Flipping a card while it's shown on the big reveal or in a pile viewer doesn't redraw it there, so F skips those two places for now.
-- During the Horde's own turn, K and L (and the side panel) don't open.
-
-- At 1024 px wide the top bar hides Keys and Rematch (Rematch is still on the end-of-game screen).
-- Creatures that enter with counters (e.g. Unbreathing Horde, printed 0/0) arrive as 0/0 and still attack; the table doesn't add their counters or remove 0-toughness creatures.
+- Nothing right now.
 
 ## Anytime (separate code)
 

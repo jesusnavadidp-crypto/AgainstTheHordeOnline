@@ -12,7 +12,7 @@ import { dispatch } from './dispatch.js';
 const box = $('#reveal-show');
 const EASE = 'cubic-bezier(.2,.9,.25,1)';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let shownId = null, shownAt = 0;
+let shownId = null, shownAt = 0, shownFlip = false;
 const waiters = [];          // the Horde's turn, waiting for Continue
 
 export function revealPending(s = store.state) {
@@ -60,8 +60,10 @@ function what(c) {
   return 'The Horde reveals';
 }
 
-function enter(s, id) {
+// Draw the card's face up now (its other face once transformed: F works on the big reveal too).
+function paint(s, id) {
   const c = s.cards[id], d = face(db, c);
+  shownFlip = !!c.flipped;
   const src = d.large || d.img, low = d.img && d.img !== src ? d.img : '';
   const card = box.querySelector('.rs-card');
   card.className = 'rs-card' + (c.castFromGy ? ' fb' : '');
@@ -70,6 +72,10 @@ function enter(s, id) {
   card.innerHTML = `<div class="face front${src ? '' : ' noimg'}"${low ? ` style="background:center/cover url('${esc(low)}')"` : ''}>${src ? `<img alt="${esc(d.name || c.name)}" src="${esc(src)}" draggable="false">` : ''}<div class="fallback"><b>${esc(d.name || c.name)}</b><span>${esc(d.type || '')}</span></div></div><div class="face back"></div><div class="origin">${c.castFromGy ? 'Flashback' : ''}</div>`;
   box.querySelector('.rs-what').textContent = what(c);
   box.classList.toggle('fb', !!c.castFromGy);
+  return card;
+}
+function enter(s, id) {
+  const card = paint(s, id);
   shownAt = performance.now();
   if (reduced) return;
   card.animate([
@@ -105,6 +111,9 @@ export function renderReveal() {
     box.classList.toggle('on', on);
     if (id != null) enter(s, id);
     shownId = id;
+  } else if (id != null && !!s.cards[id]?.flipped !== shownFlip) {
+    const card = paint(s, id);
+    if (!reduced) card.animate([{ transform: 'rotateY(90deg)' }, { transform: 'none' }], { duration: 300, easing: EASE });
   }
   box.classList.toggle('on', on);
   if (!on && box.contains(document.activeElement)) document.activeElement.blur();

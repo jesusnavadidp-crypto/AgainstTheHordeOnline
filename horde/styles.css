@@ -1001,9 +1001,20 @@ body { grid-template-columns: minmax(0, 1fr); }
   .top-dmg .life-label { display: none; }
   #deck-title { max-width: 150px; }
 }
+/* Narrow laptops: tighter buttons rather than hidden ones (Keys moved to the side panel's Shortcuts tab, and "?"). */
 @media (max-width: 1100px) {
-  #btn-keys, #btn-rematch-top { display: none; }        /* also on "?" and in the New game / result screens */
+  .topbar { gap: 8px; padding: 0 12px; }
+  .tb { padding: 5px 7px; }
+  .top-dmg { gap: 4px; }
+  .top-dmg .go { padding: 5px 9px; }
+  #deck-title { max-width: 110px; }
 }
+@media (max-width: 960px) {
+  .topbar { overflow-x: auto; scrollbar-width: none; }   /* below ~880px it scrolls sideways, as on phones, instead of cutting off Mill */
+  .room-chip .players { display: none; }
+  #deck-title { max-width: 70px; }
+}
+
 /* the attack lane: card size set by layout.js */
 .attack-zone .row { min-width: 0; }
 
@@ -1044,7 +1055,8 @@ body { grid-template-columns: minmax(0, 1fr); }
 
 /* ---------- the side panel: a "<" handle on the right edge, tabs inside (sidepanel.js) ---------- */
 :root { --sp-w: min(380px, 100vw); --sp-top: 52px; --sp-hw: 28px; }   /* --sp-hw: handle width, thick enough to tap */
-.sp-handle { position: fixed; right: 0; top: calc(50% + var(--sp-top) / 2); z-index: 61; width: var(--sp-hw); height: 116px; padding: 0; transform: translateY(-50%);
+/* The handle and panel sit above the big reveal (#reveal-show), so the log and tokens open during the Horde's turn. */
+.sp-handle { position: fixed; right: 0; top: calc(50% + var(--sp-top) / 2); z-index: 68; width: var(--sp-hw); height: 116px; padding: 0; transform: translateY(-50%);
   display: grid; place-items: center; border: 1px solid var(--gold2); border-right: none; border-radius: 10px 0 0 10px;
   background: linear-gradient(90deg, var(--gold2), var(--gold)); color: var(--bg0);
   box-shadow: -4px 0 14px rgba(0,0,0,.45), 0 0 12px rgba(217,180,91,.3), inset 0 1px 0 rgba(255,255,255,.5);
@@ -1058,7 +1070,7 @@ body.sp-open .sp-handle { right: var(--sp-w); }
 body.sp-open .sp-chev { transform: rotate(180deg); }
 body:has(#setup:not(.off)) .sp-handle { display: none; }
 @media (min-width: 761px) { body.sp-open #zoom:not(.left) { right: calc(var(--sp-w) + 18px); } }
-.side-panel { position: fixed; top: var(--sp-top); right: 0; bottom: 0; width: var(--sp-w); z-index: 60; display: flex; flex-direction: column;
+.side-panel { position: fixed; top: var(--sp-top); right: 0; bottom: 0; width: var(--sp-w); z-index: 67; display: flex; flex-direction: column;
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg1) 97%, transparent), color-mix(in srgb, var(--bg0) 97%, transparent));
   border-left: 1px solid var(--line); backdrop-filter: blur(10px);
   transform: translateX(100%); visibility: hidden; transition: transform .32s var(--ease), visibility 0s .32s, box-shadow .32s; }

@@ -11,7 +11,7 @@ import { closeMenu } from './menu.js';
 import { closePanel, togglePanel } from './sidepanel.js';
 import { chooseBlocker } from './dock.js';
 import { hideZoom } from './zoom.js';
-import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, pileKeyAction, shortcutKey } from './keyrules.js';
+import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, panelKeyTab, pileKeyAction, shortcutKey, worksWhileHordePlays } from './keyrules.js';
 import { hideCard, showingCard } from './showcard.js';
 
 /* =================== keyboard =================== */
@@ -34,11 +34,19 @@ function hoveredPile() {
   const id = el?.closest('.pile')?.id || '';
   return id.startsWith('pile-') ? id.slice(5) : null;
 }
+// The big reveal's card and a pile viewer's cards aren't table cards, so they're found by their data-id.
+function hoveredFlipId() {
+  const card = hoveredCard();
+  if (card) return card._ids[0];
+  const el = pointer ? document.elementFromPoint(pointer[0], pointer[1]) : document.querySelector('.rs-card:hover, .vcard:hover');
+  const shown = el?.closest('#reveal-show.on .rs-card[data-id], #viewer.on .vcard[data-id]');
+  return shown ? +shown.dataset.id : null;
+}
 // F (or R): turn over the card under the mouse: a double-faced card transforms in any zone of the table
-// (your hand, the reveal and the stack too); any other card turns face down or up, on the battlefield or
-// in a hand. It works while the Horde plays its turn (a card it reveals may need its other face).
+// (your hand, the reveal, the big reveal, a pile viewer and the stack too); any other card turns face down
+// or up, on the battlefield or in a hand. It works while the Horde plays its turn (a card it reveals may need its other face).
 function flipHovered() {
-  const id = hoveredCard()?._ids[0], c = store.state?.cards[id];
+  const id = hoveredFlipId(), c = store.state?.cards[id];
   if (!c || !canTurnOver(db, c, zoneOf(store.state, id))) return false;
   flipCard(id);
   return true;
@@ -47,8 +55,8 @@ function flipHovered() {
 let focusByPointer = true;
 document.addEventListener('pointerdown', () => { focusByPointer = true; }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Tab') focusByPointer = false; }, true);
+// ? opens the side panel's Shortcuts tab (the top bar has no Keys button: the panel has the tab).
 const toggleKeys = () => togglePanel('keys');
-$('#btn-keys').addEventListener('click', toggleKeys);
 
 // Letter keys: the open menu's item with that letter, else an action on the card under the mouse.
 function letterKey(k) {
@@ -85,13 +93,12 @@ function letterKey(k) {
       }
     }
   }
+  if (panelKeyTab(k)) { togglePanel(panelKeyTab(k)); return true; }
   const me = mySeat();
-  if (store.busy) return false;
+  if (store.busy && !worksWhileHordePlays(k)) return false;
   switch (k) {
     case 'n': if (store.state.seats?.[me]?.deckName) { dispatch({ t: 'SEAT_DRAW', seat: me, n: 1 }); return true; } break;
     case 'u': if (store.state.seats?.[me]?.deckName) { dispatch({ t: 'UNTAP_ALL', seat: me }); return true; } break;
-    case 'k': togglePanel('tokens'); return true;
-    case 'l': togglePanel('log'); return true;
   }
   return false;
 }

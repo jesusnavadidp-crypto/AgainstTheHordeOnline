@@ -44,6 +44,7 @@ test('actions the app sends are accepted', () => {
     { t: 'SIDE_KW', seat: 'a1b2-c3', kw: 'defender', v: true },
     { t: 'FLIP', ids: [1] },
     { t: 'FLIP', ids: [1], dfc: true },
+    { t: 'SBA', ids: [4, 5] },
   ];
   for (const a of ok) assert.ok(validAction(a), JSON.stringify(a));
 });
@@ -69,6 +70,8 @@ test('malformed actions are rejected', () => {
     { t: 'KW', ids: [1], kw: 'flying', on: true },
     { t: 'KW', ids: [1], kw: 'vigilance', on: 'yes' },
     { t: 'KW', kw: 'vigilance', on: true },                            // no ids
+    { t: 'SBA' },                                                      // no ids
+    { t: 'SBA', ids: 'all' },
     { t: 'SIDE_KW', v: true },                                         // no kw
     { t: 'SIDE_KW', kw: 'vigilance', v: 1 },
     { t: 'SIDE_KW', kw: 'vigilance', v: 'auto' },

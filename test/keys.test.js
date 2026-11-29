@@ -1,7 +1,7 @@
 // Keyboard helpers: which focused elements swallow shortcuts, and how keys are read.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardKeyWorks, closesShownCard, DOUBLE_CLICK_MS, isDoubleClick, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, pileKeyAction, shortcutKey } from '../horde/js/ui/keyrules.js';
+import { cardKeyWorks, closesShownCard, DOUBLE_CLICK_MS, isDoubleClick, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, panelKeyTab, pileKeyAction, shortcutKey, worksWhileHordePlays } from '../horde/js/ui/keyrules.js';
 
 test('text fields swallow shortcut letters; checkboxes, sliders and buttons do not', () => {
   for (const el of [{ tagName: 'INPUT', type: 'text' }, { tagName: 'INPUT' }, { tagName: 'input', type: 'number' },
@@ -84,4 +84,12 @@ test('which zones each card key acts in', () => {
   assert.ok(works('p', 'command', true) && works('p', 'stolen', true));
   assert.ok(!works('p', 'stolen', false) && !works('p', 'battlefield', true) && !works('p', 'stack'));
   assert.ok(!works('z', 'battlefield') && !works('n', 'hand'));
+});
+
+test('during the Horde\'s turn K and L still open the side panel, and F/R still turn cards over; other board keys wait', () => {
+  assert.equal(panelKeyTab('k'), 'tokens');
+  assert.equal(panelKeyTab('l'), 'log');
+  assert.equal(panelKeyTab('t'), null);
+  for (const k of ['k', 'l', 'f', 'r']) assert.equal(worksWhileHordePlays(k), true, k);
+  for (const k of ['t', 'd', 'e', 'n', 'u', 'p', 'm']) assert.equal(worksWhileHordePlays(k), false, k);
 });
