@@ -2,7 +2,7 @@
 import { db } from '../scryfall.js';
 import { canAttack, survivorSick, zoneOf } from '../game.js';
 import { esc } from '../view.js';
-import { defender, face, hasKw, isWalker, power, vigilant } from '../rules.js';
+import { defender, face, hasKw, isFaceDown, isWalker, peekFace, power, vigilant } from '../rules.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
 
@@ -22,10 +22,11 @@ export function showZoom(t) {
   const id = cardIdOf(t);
   const c = store.state?.cards[id];
   if (!c) return;
-  const d = face(db, c);
+  const d = face(db, c), down = isFaceDown(db, c);
+  const p = peekFace(db, c);                                   // face down: its real front, only to look at
   const z = $('#zoom');
   const img = z.querySelector('img');
-  if (d.large || d.img) img.src = d.large || d.img; else img.removeAttribute('src');
+  if (p.large || p.img) img.src = p.large || p.img; else img.removeAttribute('src');
   const tags = [];
   const n = t._ids?.length || 1;
   if (n > 1) tags.push(`<span class="tag hot">${n} in this stack</span>`);
@@ -51,11 +52,11 @@ export function showZoom(t) {
   }
   if (c.flashback) tags.push('<span class="tag">Recast from graveyard</span>');
   if (db[c.ref]?.back) tags.push(`<span class="tag hot">Double-faced · F to transform${c.flipped ? ' back' : ''}</span>`);
-  else if (d.faceDown) tags.push('<span class="tag hot">Face down: a 2/2 with no name or abilities · F to turn face up</span>');
+  else if (down) tags.push('<span class="tag hot">Face down: plays as a 2/2 with no name or abilities · F to turn face up</span>');
   if (isWalker(db, c) && zone === 'battlefield') tags.push(`<span class="tag hot">Loyalty ${(parseInt(d.loyalty) || 0) + (c.loy || 0)}</span>`);
   if (c.marks) tags.push(`<span class="tag">${c.marks} counter${c.marks > 1 ? 's' : ''}</span>`);
   if (c.commander && c.deaths) tags.push(`<span class="tag">Died ${c.deaths}×</span>`);
-  z.querySelector('.zoom-info').innerHTML = `<h4>${esc(d.faceDown ? 'Face-down card' : d.name || c.name)} <span class="t">${esc(d.cost || '')}</span></h4><div class="t">${esc(d.type || '')}</div>${d.text ? `<div class="o">${esc(d.text)}</div>` : ''}<div class="tags">${tags.join('')}</div>`;
+  z.querySelector('.zoom-info').innerHTML = `<h4>${esc(p.name || c.name)} <span class="t">${esc(p.cost || '')}</span></h4><div class="t">${esc(p.type || '')}</div>${p.text ? `<div class="o">${esc(p.text)}</div>` : ''}<div class="tags">${tags.join('')}</div>`;
   const r = t.getBoundingClientRect();
   z.classList.toggle('left', r.left + r.width / 2 > innerWidth * 0.58);
   z.classList.add('on');

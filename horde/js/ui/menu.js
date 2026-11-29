@@ -16,6 +16,7 @@ export function openMenu(x, y, { title, max = 1, items }) {
       items.map((it, i) => it === 'sep' ? '<div class="sep"></div>'
         : it.head ? `<div class="mh">${esc(it.head)}</div>`          // a section title
         : it.note ? `<div class="mnote">${esc(it.note)}</div>`
+        : it.toggle ? `<button class="mi tgl ${it.check ? 'checked' : ''}" data-i="${i}" role="menuitemcheckbox" aria-checked="${!!it.check}"><span>${esc(it.label)}</span><span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}<i class="tg"></i></span></button>`   // an on/off switch
         : `<button class="mi ${it.danger ? 'danger' : ''} ${it.check ? 'checked' : ''}" data-i="${i}"><span>${it.check !== undefined ? '<i class="ck"></i>' : ''}${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}</button>`).join('');
   };
   draw();

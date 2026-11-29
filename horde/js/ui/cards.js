@@ -1,8 +1,8 @@
 // What can be done with a card: its buttons, its menu, attaching, and the Horde's library and graveyard menus.
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
-import { seatOf, zoneOf } from '../game.js';
-import { attackTaps, autoKw, autoLane, canTurnOver, defender, face, hasKw, isFaceDown, isWalker, kwOn } from '../rules.js';
+import { KW_TOGGLES, seatOf, zoneOf } from '../game.js';
+import { attackTaps, autoLane, canTurnOver, defender, face, isFaceDown, isWalker, kwOn } from '../rules.js';
 import { $, wait } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -47,7 +47,6 @@ document.addEventListener('click', e => {
   const ids = card._ids;
   const c = store.state.cards[ids[0]];
   switch (b.dataset.act) {
-    case 'flip': flipCard(ids[0]); break;
     case 'block': chooseBlocker(ids[0], e.clientX, e.clientY); break;
     case 's-attack': {
       const id = c.attacking ? ids.find(i => store.state.cards[i].attacking) : ids.find(i => !store.state.cards[i].attacking);
@@ -109,7 +108,7 @@ export function itemsFor(ids, zone) {
     }
     if (c.creature) {
       out.push({ head: 'Abilities' });
-      for (const kw of ['vigilance', 'defender']) out.push(I(KW_NAME[kw], k => abilityMenu(ids.slice(0, k), kw), { hint: kwState(c, kw) }));
+      for (const kw of KW_TOGGLES) out.push(abilityItem(ids, kw));
     }
     out.push('sep');
     out.push(I(c.creature ? 'Destroy' : 'Destroy / sacrifice', mv('graveyard'), { danger: true, kbd: 'D' }));
@@ -141,24 +140,15 @@ export function itemsFor(ids, zone) {
   return out;
 }
 
-// Keyword abilities on a card: automatic (from its text, if its side applies them), or forced on or off.
+// Keyword abilities on a card, as switches in its menu: checked when the card has it now. A click flips it;
+// landing back on what the card's text (and its side's setting) gives returns it to automatic.
 const KW_NAME = { vigilance: 'Vigilance', defender: 'Defender' };
-function kwState(c, kw) {
-  const f = c.kw?.[kw];
-  if (typeof f === 'boolean') return f ? 'On · set by hand' : 'Off · set by hand';
-  return `Auto · ${kwOn(store.state, db, c, kw) ? 'on' : 'off'}`;
-}
-function abilityMenu(ids, kw) {
+function abilityItem(ids, kw) {
   const c = store.state.cards[ids[0]];
-  if (!c) return;
-  const f = c.kw?.[kw], side = autoKw(store.state, c.owner);
-  const set = on => dispatch({ t: 'KW', ids, kw, on });
-  openMenu(store.lastMenuAt[0], store.lastMenuAt[1], { title: `${KW_NAME[kw]} · ${c.name}${ids.length > 1 ? ` ×${ids.length}` : ''}`, items: [
-    { label: 'Automatic', check: typeof f !== 'boolean', fn: () => set(null),
-      hint: !side ? 'off for this side' : hasKw(db, c, kw) ? 'card has it' : "card doesn't have it" },
-    { label: 'Always on', check: f === true, fn: () => set(true) },
-    { label: 'Always off', check: f === false, fn: () => set(false) },
-  ] });
+  const on = kwOn(store.state, db, c, kw), auto = kwOn(store.state, db, { ...c, kw: undefined }, kw);
+  const set = typeof c.kw?.[kw] === 'boolean';
+  return { label: KW_NAME[kw] || kw, toggle: true, check: on, hint: set ? 'set by hand' : on ? 'from card text' : '',
+    fn: k => dispatch({ t: 'KW', ids: ids.slice(0, k), kw, on: !on === auto ? null : !on }) };
 }
 
 // Auras and Equipment can be attached to a permanent: from the card menu, or by dropping them on it.

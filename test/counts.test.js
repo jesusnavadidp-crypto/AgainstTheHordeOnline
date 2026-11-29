@@ -1,7 +1,7 @@
 // The numbers the table shows big: the Horde's life and the count on the big reveal.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countSteps, lifeChange, revealCount } from '../horde/js/counts.js';
+import { countSteps, floatTone, lifeChange, revealCount } from '../horde/js/counts.js';
 import { card, token, game, run, skipSetup } from './helpers.js';
 
 const zombie = token('Zombie');
@@ -66,4 +66,12 @@ test('cards recast from the hand or graveyard are counted on their own, before t
   assert.equal(label(s), 'recast 2/2');
   s = run(seeNext(s), { t: 'REVEAL' });
   assert.equal(label(s), 'card 1/2');
+});
+
+test('floating numbers: the Horde losing cards or life is damage (red), gaining them is green', () => {
+  assert.deepEqual(floatTone(-1, 'signed'), { heal: false, hurt: false });   // a mill: red, but no dark screen
+  assert.deepEqual(floatTone(3, 'signed'), { heal: true, hurt: false });     // cards put back into the library
+  assert.deepEqual(floatTone(-4, false), { heal: false, hurt: true });       // the Survivors' life
+  assert.deepEqual(floatTone(2, false), { heal: true, hurt: false });
+  assert.deepEqual(floatTone(1, true), { heal: true, hurt: false });         // poison counters stay green
 });

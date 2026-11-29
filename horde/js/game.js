@@ -589,12 +589,19 @@ export function reduce(s0, a) {
       break;
     }
     case 'AUTO_KW': {
-      // Whether a side (a seat, or the Horde without one) applies keyword abilities from card text.
+      // Whether a side (a seat, or the Horde without one) applies a keyword ability (kw), or all of them
+      // (no kw), from card text. Stored as the keywords switched off: { vigilance: false }; none: no field.
+      // Old states saved one boolean for all of them (false: all off).
       const seat = a.seat === undefined ? null : seatOf(s, a.seat);
       if (a.seat !== undefined && !seat) break;
+      if (a.kw !== undefined && !KW_TOGGLES.includes(a.kw)) break;
       const o = seat || s;
-      if (a.on) delete o.autoKw; else o.autoKw = false;
-      log(s, `${seat ? seat.name : 'The Horde'}: abilities ${a.on ? 'applied automatically' : 'handled by hand'}.`);
+      const off = o.autoKw === false ? Object.fromEntries(KW_TOGGLES.map(k => [k, false]))
+        : o.autoKw && typeof o.autoKw === 'object' ? { ...o.autoKw } : {};
+      for (const k of a.kw ? [a.kw] : KW_TOGGLES) if (a.on) delete off[k]; else off[k] = false;
+      if (Object.keys(off).length) o.autoKw = off; else delete o.autoKw;
+      const what = a.kw ? a.kw[0].toUpperCase() + a.kw.slice(1) : 'Abilities';
+      log(s, `${seat ? seat.name : 'The Horde'}: ${what} ${a.on ? 'applied automatically from card text' : 'handled by hand'}.`);
       break;
     }
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;
