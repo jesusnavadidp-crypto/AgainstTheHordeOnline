@@ -1,44 +1,22 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
-import { PILES, canAttack, survivorSick } from './game.js?v=19';
+import { PILES, canAttack, survivorSick } from './game.js';
+import { defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
+import { chunks } from './stacks.js';
 
 const els = new Map();          // entity key -> element
 let prevZone = {};              // card id -> zone at last render
 let prevRef = {};               // card id -> scryfall id at last render
+let fromHand = new Set();       // Horde cards cast from its hand, while they're revealed or on the stack
 const EASE = 'cubic-bezier(.2,.9,.25,1)';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DUR = reduced ? 0 : 520;
 let view = { me: null, seat: null };   // whose board is shown in the Survivor dock, and who "I" am
 
-// The face a card shows: the back of a double-faced card once it has transformed.
-export function face(db, c) {
-  const d = db[c?.ref] || {};
-  if (!d.back) return d;
-  return c?.flipped ? { ...d, ...d.back } : { ...d, name: d.name.split(' // ')[0] };
-}
-// Keyword on the card's own keyword line (e.g. "Flying, haste").
-export function hasKw(db, c, kw) {
-  return new RegExp(`^(?:[\\w' -]+, )*${kw}\\b`, 'im').test(face(db, c).text || '');
-}
-// Lane on a Survivor's board: the player's choice, else by the face that's up.
-export function autoLane(db, c) {
-  const t = face(db, c).type || '';
-  return /\bCreature\b/.test(t) || (!t && c.creature) ? 'cre' : /\bLand\b/.test(t) ? 'land' : 'oth';
-}
 const LANE_CONT = { cre: 'seat-creatures', oth: 'seat-other', land: 'seat-lands' };
-export const isWalker = (db, c) => /\bPlaneswalker\b/.test(face(db, c).type || '');
 const onBattlefield = (s, c) => (c.owner ? s.seats?.[c.owner]?.zones.battlefield : s.zones.battlefield)?.includes(c.id);
+const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '');      // abilities set by hand keep a card out of a stack
 const isLib = z => z === 'library' || /:library$/.test(z || '');
-
-export function power(s, db, c) {
-  const d = face(db, c);
-  const p = parseInt(d.power), t = parseInt(d.toughness);
-  return {
-    p: (isNaN(p) ? 0 : p) + c.counters + (c.owner ? 0 : s.anthem),
-    t: (isNaN(t) ? 0 : t) + c.counters + (c.owner ? 0 : s.anthem),
-    raw: d.power != null,
-  };
-}
 
 function entities(s, db) {
   const out = { 'bf-creatures': [], 'bf-other': [], 'attack-lane': [], 'reveal-lane': [], 'stack-lane': [], 'hand-row': [],
@@ -64,7 +42,7 @@ function entities(s, db) {
       const land = ln === 'land';
       const cont = LANE_CONT[ln];
       if ((c.token || land) && !attachedTo.has(id)) {           // identical tokens and lands stack (Forest ×5)
-        const key = `g:${seat.id}:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${c.blocking || 0}|${ln}|${+!!c.flipped}|${c.marks || 0}`;
+        const key = `g:${seat.id}:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${c.blocking || 0}|${ln}|${+!!c.flipped}|${c.marks || 0}|${kwKey(c)}`;
         let g = groups.get(key);
         if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
         g.ids.push(id);
@@ -78,7 +56,7 @@ function entities(s, db) {
     const c = s.cards[id];
     const cont = c.attacking ? 'attack-lane' : c.creature ? 'bf-creatures' : 'bf-other';
     if (c.token && !attachedTo.has(id)) {
-      const key = `g:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}`;
+      const key = `g:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${+!!c.flipped}|${kwKey(c)}`;
       let g = groups.get(key);
       if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
       g.ids.push(id);
@@ -98,11 +76,27 @@ function entities(s, db) {
   return out;
 }
 
+// Stacks become `piles.get(key)` piles (sub-stacks, or single cards). Pile i keeps the key `<stack>#i`,
+// so pile 0 stays the same element while a stack spreads out or gathers up, and new piles fly out of it.
+function spread(ents, piles) {
+  for (const cont in ents) ents[cont] = ents[cont].flatMap(e => !e.group ? [e]
+    : chunks(e.ids, piles?.get(e.key) || 1).map((ids, i) => ({ ...e, key: e.key + '#' + i, ids })));
+}
+
+const differs = (a, b) => [...new Set([...a.keys(), ...b.keys()])].some(k => (a.get(k) || 1) !== (b.get(k) || 1));
+let last = null;                 // the last render: its state and how its stacks were split
+// After the page settles (fonts, a hand row taking its height), would the stacks split differently?
+export function stalePlan() {
+  if (!last?.plan) return false;
+  view = { me: last.opts.me ?? null, seat: last.opts.seat ?? last.opts.me ?? null };
+  return differs(last.plan, last.opts.plan(entities(last.s, last.db), last.s));
+}
+
 function cardShell() {
   const el = document.createElement('div');
   el.className = 'card';
   el.innerHTML = `<div class="tilt"><div class="inner"><div class="face front"><img alt="" draggable="false"><div class="fallback"></div></div><div class="face back"></div></div></div>
-    <div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><button class="act flipb" data-act="flip" title="Transform (F)">⟲</button><div class="acts"></div>`;
+    <div class="origin"></div><div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><div class="acts"></div>`;
   return el;
 }
 
@@ -119,8 +113,16 @@ export const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;'
 function update(el, e, s, db) {
   const c = s.cards[e.ids[0]];
   const d = face(db, c);
-  setFace(el, d, d.back ? d.name : c.name);
-  el.classList.toggle('dfc', !!db[c.ref]?.back);
+  const dfc = !!db[c.ref]?.back, down = isFaceDown(db, c);
+  setFace(el, d, d.back ? d.name : down ? 'Face down' : c.name);
+  el.classList.toggle('dfc', dfc);
+  // Turning a card face down or up: a quick half turn as the picture changes.
+  if (el._down !== undefined && el._down !== down && DUR && !el._isNew) el.querySelector('.inner').animate([{ transform: 'rotateY(90deg)' }, { transform: 'none' }], { duration: 280, easing: EASE });
+  el._down = down;
+  el.classList.toggle('facedown', down);
+  // A face-down hand card shows its real front while it's hovered (hand cards grow instead of a preview).
+  const peek = down && db[c.ref]?.img ? `url("${db[c.ref].img}")` : '';
+  if (el.style.getPropertyValue('--peek') !== peek) { if (peek) el.style.setProperty('--peek', peek); else el.style.removeProperty('--peek'); }
   const n = e.ids.length;
   el.classList.toggle('tapped', c.tapped);
   el.classList.toggle('attacking', c.attacking);
@@ -133,14 +135,21 @@ function update(el, e, s, db) {
   const seatBoard = ['seat-creatures', 'seat-other', 'seat-lands'].includes(e.cont);
   el.classList.toggle('sick', c.owner
     ? seatBoard && c.creature && !e.attached && survivorSick(s, c) && !hasKw(db, c, 'haste')
-    : c.creature && e.cont === 'bf-creatures' && s.phase !== 'setup' && !canAttack(s, { ...c, tapped: false }) && !c.cantAttack);
+    : c.creature && e.cont === 'bf-creatures' && s.phase !== 'setup' && !canAttack(s, { ...c, tapped: false }) && !defender(s, db, c));
   el.classList.toggle('blocking', !!c.blocking);
   el.classList.toggle('mine', !!c.owner && c.owner === view.me);
-  el.classList.toggle('pacifist', c.cantAttack);
+  el.classList.toggle('pacifist', !c.owner && c.creature && defender(s, db, c));   // stays home: greyed
+  // Where a revealed card or spell came from: flashback (the graveyard) or the Horde's hand.
+  const casting = e.cont === 'reveal-lane' || e.cont === 'stack-lane';
+  const fb = casting && !!c.castFromGy, hand = casting && !fb && fromHand.has(c.id);
+  el.classList.toggle('fb', fb);
+  el.classList.toggle('from-hand', hand);
+  const origin = el.querySelector('.origin'), otext = fb ? 'Flashback' : hand ? 'From hand' : '';
+  if (origin.textContent !== otext) { origin.textContent = otext; origin.title = fb ? 'Cast from the graveyard' : hand ? "Cast from the Horde's hand" : ''; }
   el.querySelector('.count').textContent = n > 1 ? '×' + n : '';
   el.querySelector('.ctr').textContent = c.counters ? (c.counters > 0 ? '+' : '') + c.counters + '/' + (c.counters > 0 ? '+' : '') + c.counters : '';
   const pt = el.querySelector('.pt');
-  if (c.creature && !isWalker(db, c) && onBattlefield(s, c)) {
+  if ((c.creature || down) && !isWalker(db, c) && onBattlefield(s, c)) {
     const { p, t } = power(s, db, c);
     pt.textContent = `${p}/${t}`;
     pt.classList.toggle('buffed', c.counters + (c.owner ? 0 : s.anthem) > 0);
@@ -162,7 +171,7 @@ function update(el, e, s, db) {
   } else if (e.cont === 'stack-lane') {
     acts = `<button class="act primary" data-act="resolve">Resolved</button><button class="act" data-act="counter">Countered</button>`;
   } else if (seatBoard && c.creature && c.owner === view.me && s.phase === 'survivors') {
-    const ready = !c.tapped && (!survivorSick(s, c) || hasKw(db, c, 'haste'));
+    const ready = survivorCanAttack(s, db, c);
     if (c.attacking) acts = `<button class="act danger" data-act="s-attack">Attacking ✕</button>`;
     else if (ready) acts = `<button class="act" data-act="s-attack">${n > 1 ? 'Attack 1' : 'Attack'}</button>`;
   } else if (c.blocking && seatBoard) {
@@ -200,6 +209,26 @@ function spawn(el) {
   if (!DUR) return;
   el.animate([{ transform: 'scale(.4)', opacity: 0, filter: 'brightness(3)' }, { transform: 'scale(1.06)', opacity: 1, offset: 0.6 }, { transform: 'none', filter: 'none' }],
     { duration: DUR, easing: EASE });
+}
+
+// A card entering the spotlight while it fades in would be invisible for most of its flight,
+// so a copy flies above everything from the pile, and the real card appears where it lands.
+function flyIn(el, from, to, faceFlip) {
+  if (!DUR) return null;
+  const copy = el.cloneNode(true);
+  copy.style.setProperty('--cw', to.width + 'px');
+  ghost({ from, to, el: copy, faceDown: faceFlip, flipToFront: faceFlip });
+  el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.98 }, { opacity: 1 }], { duration: DUR + 80 });
+  return copy;
+}
+
+// Flashback: the graveyard flares as a card rises out of it, and the card arrives glowing.
+function rise(el, pile) {
+  if (!DUR) return;
+  el.querySelector('.face.front').animate([{ filter: 'brightness(2.4) saturate(0)', opacity: 0.4 }, { filter: 'brightness(1.4) saturate(.5)', opacity: 0.9, offset: 0.6 }, { }],
+    { duration: DUR + 500, easing: 'ease-out' });
+  pile?.animate([{ boxShadow: '0 0 0 0 transparent' }, { boxShadow: '0 0 0 3px var(--shield), 0 0 34px 8px color-mix(in srgb, var(--shield) 70%, transparent)' }, { boxShadow: '0 0 0 0 transparent' }],
+    { duration: DUR + 300, easing: 'ease-out' });
 }
 
 // A temporary flying card in the fx layer.
@@ -240,10 +269,10 @@ function updatePiles(s, db) {
   for (const p of PILES) {
     const pile = document.getElementById('pile-' + p);
     const ids = s.zones[p];
-    const cnt = pile.querySelector('.pile-count');
-    const before = +cnt.dataset.n || 0;
-    cnt.textContent = ids.length;
-    cnt.dataset.n = ids.length;
+    const cnt = pile.querySelector('.pile-count');          // the library has none: its count is the Horde's life (hordelife.js)
+    const before = +pile.dataset.n || 0;
+    if (cnt) cnt.textContent = ids.length;
+    pile.dataset.n = ids.length;
     pile.classList.toggle('empty', !ids.length);
     pile.style.setProperty('--depth', Math.min(10, Math.ceil(ids.length / 8)));
     if (p !== 'library') {
@@ -263,6 +292,7 @@ export function resetView() {
   els.clear();
   prevZone = {};
   prevRef = {};
+  fromHand = new Set();
 }
 
 export function render(s, db, opts = {}) {
@@ -275,32 +305,58 @@ export function render(s, db, opts = {}) {
     for (const id of el._ids) prevIdRect.set(id, r);
   }
   const pilesBefore = pileRects();
+  const spotWasOn = document.body.classList.contains('show-spotlight');
   const newZone = zoneMap(s);
+  const casting = new Set([...s.zones.reveal, ...s.zones.stack]);
+  for (const id of casting) if (prevZone[id] === 'hand') fromHand.add(id);
+  for (const id of fromHand) if (!casting.has(id)) fromHand.delete(id);
   for (const el of els.values()) { el.style.transform = ''; el.style.opacity = ''; } // drop offsets set by drag & drop
 
-  // Build / reuse elements
-  const ents = entities(s, db);
-  const seen = new Set();
-  for (const cont in ents) {
-    const host = document.getElementById(cont);
-    let i = 0;
-    for (const e of ents[cont]) {
-      seen.add(e.key);
-      let el = els.get(e.key);
-      const isNew = !el;
-      if (isNew) { el = cardShell(); el._key = e.key; els.set(e.key, el); }
-      el._ids = e.ids; el._ent = e; el._isNew = isNew;
-      update(el, e, s, db);
-      if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null);
-      i++;
-    }
-    host.classList.toggle('has-cards', i > 0);
-  }
-  const removed = [];
-  for (const [key, el] of els) if (!seen.has(key)) { removed.push(el); els.delete(key); el.remove(); }
-  updatePiles(s, db);
+  // Classes that change the free space come first, so stacks are split to fit the final space.
+  const raw = entities(s, db);
+  for (const cont in raw) document.getElementById(cont).classList.toggle('has-cards', raw[cont].length > 0);
   document.body.classList.toggle('show-spotlight', s.zones.reveal.length + s.zones.stack.length > 0);
   document.body.classList.toggle('show-attack', s.zones.battlefield.some(id => s.cards[id].attacking));
+
+  // Build / reuse elements
+  const fresh = new Set();          // keys whose element was made during this render
+  let seen;
+  const build = ents => {
+    seen = new Set();
+    for (const cont in ents) {
+      const host = document.getElementById(cont);
+      let i = 0;
+      for (const e of ents[cont]) {
+        seen.add(e.key);
+        let el = els.get(e.key);
+        if (!el) { el = cardShell(); el._key = e.key; els.set(e.key, el); fresh.add(e.key); }
+        el._ids = e.ids; el._ent = e; el._isNew = fresh.has(e.key);
+        update(el, e, s, db);
+        if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null);
+        i++;
+      }
+      host.classList.toggle('has-cards', i > 0);
+    }
+  };
+  // Stacks split into as many piles as the space takes. The space is only certain once every card is
+  // in place (a hand row, say, takes its height then), so check the split once more and redo it if needed.
+  const plan = opts.plan?.(raw, s);
+  const ents = { ...raw };
+  spread(ents, plan);
+  build(ents);
+  last = { s, db, opts, plan };
+  if (plan) {
+    const again = opts.plan(raw, s);
+    if (differs(plan, again)) {
+      const ents2 = { ...raw };
+      spread(ents2, again);
+      build(ents2);
+      last.plan = again;
+    }
+  }
+  const removed = [];
+  for (const [key, el] of els) if (!seen.has(key)) { els.delete(key); el.remove(); if (!fresh.has(key)) removed.push(el); }
+  updatePiles(s, db);
 
   opts.beforeMeasure?.();          // e.g. resize cards to fit the space, before measuring where they land
   // LAST + INVERT + PLAY
@@ -311,8 +367,12 @@ export function render(s, db, opts = {}) {
     const id = el._ids[0];
     const pz = prevZone[id];
     const from = prevIdRect.get(id) || pilesBefore[pz] || null;
-    if (from) flip(el, from, to, isLib(pz));
+    const spot = el._ent.cont === 'reveal-lane' || el._ent.cont === 'stack-lane';
+    let copy = null;
+    if (from && spot && !spotWasOn) copy = flyIn(el, from, to, isLib(pz));
+    else if (from) flip(el, from, to, isLib(pz));
     else spawn(el);
+    if (pz === 'graveyard' && s.cards[id]?.castFromGy) { rise(el, document.querySelector('#pile-graveyard .pile-top')); if (copy) rise(copy); }
   }
   const takenIds = new Set();
   for (const el of removed) {

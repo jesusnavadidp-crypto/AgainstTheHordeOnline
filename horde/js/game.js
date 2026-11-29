@@ -2,6 +2,9 @@
 // same reducer can later run on a server and be broadcast to all players.
 
 export const PILES = ['library', 'graveyard', 'exile'];
+// Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
+export const KW_TOGGLES = ['vigilance', 'defender'];
+export const kwName = kw => kw[0].toUpperCase() + kw.slice(1);
 // Each Survivor ("seat") has their own zones. Their cards carry `owner: seatId`.
 export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stolen'];
 // 'stolen': cards a Survivor exiled from someone else (usually the Horde's library) and may play.
@@ -30,6 +33,7 @@ export function initState({ deck, entries, opts }) {
     zones: { library: [], reveal: [], stack: [], hand: [], battlefield: [], graveyard: [], exile: [] },
     life: opts.life, poison: 0, hordeLife: opts.hordeLife ? 20 : null,
     turn: 0, phase: 'setup', setupLeft: 3, anthem: 0, lastCast: [],
+    revealSeen: 0,              // how many revealed cards the players have pressed Continue on
     seats: {}, sTurn: 1,        // sTurn counts Survivor turns (setup ones included), for summoning sickness
     log: [], nextId: 1, startSize: entries.length,
   };
@@ -79,17 +83,34 @@ function log(s, msg) {
   s.log.push({ turn: s.turn, msg });
   if (s.log.length > 400) s.log.shift();
 }
+// A change to a total by hand (+/− or a typed value): one log line per run of changes in a row,
+// so clicking − ten times reads "Survivors' life 20 → 10." rather than ten lines.
+function logTotal(s, kind, label, was, now) {
+  const last = s.log.at(-1);
+  if (last?.total === kind && last.turn === s.turn) { was = last.from; s.log.pop(); }
+  if (was === now) return;
+  log(s, `${label} ${was} → ${now}.`);
+  Object.assign(s.log.at(-1), { total: kind, from: was });
+}
 function names(s, ids) {
   const m = new Map();
   for (const id of ids) { const n = s.cards[id]?.name; if (n) m.set(n, (m.get(n) || 0) + 1); }
   return [...m].map(([n, k]) => (k > 1 ? `${k}× ${n}` : n)).join(', ');
 }
 
+// Zones a card is played or cast from.
+const PLAY_FROM = ['hand', 'command', 'stolen', 'reveal', 'stack'];
+
 /** Move one card. Returns 'vanish' if a token ceased to exist. */
 function put(s, id, to, pos) {
   const c = s.cards[id];
   const from = detach(s, id);
-  if (from !== to) { c.loy = 0; c.marks = 0; c.flipped = false; c.lane = null; }
+  if (from !== to) {
+    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw;
+    // A double-faced card is played or cast on the face its player turned up (a Pathway on its
+    // back face is that land); anywhere else it goes back to its front face.
+    if (!(PLAY_FROM.includes(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
+  }
   if (to !== 'battlefield') {
     // Leaving the battlefield: it falls off what it was attached to, and what was attached to it
     // falls off too (Auras go to the graveyard with it, Equipment stays).
@@ -105,6 +126,7 @@ function put(s, id, to, pos) {
     if (c.blocking && s.cards[c.blocking]) s.cards[c.blocking].blockedBy = null;     // attacker stays blocked
     if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
     c.tapped = false; c.counters = 0; c.attacking = false; c.blocked = false; c.blockedBy = null; c.blocking = null;
+    delete c.atkTapped;
   }
   if (c.token && !['battlefield', 'reveal', 'stack', 'stolen'].includes(to) && !s.opts.tokensPersist) {
     delete s.cards[id];
@@ -125,8 +147,19 @@ function put(s, id, to, pos) {
   return from;
 }
 
+// Horde attackers tap, except those the client left out of `tap` (vigilance: the reducer has no
+// card text). atkTapped remembers it, so taking one back out of the attack untaps it.
+function attackTap(s, ids, tap) {
+  for (const id of tap || []) {
+    const c = s.cards[id];
+    if (!c || c.owner || !ids.includes(id) || !c.attacking || c.tapped) continue;
+    c.tapped = true; c.atkTapped = true;
+  }
+}
+
 export function canAttack(s, c) {
-  return c.creature && !c.cantAttack && !c.tapped &&
+  // The deck's "can't attack" flag (c.cantAttack) is Defender: rules.js defender() checks it, so it can be switched.
+  return c.creature && !c.tapped &&
     (s.deck.haste === 'all' || (s.deck.haste === 'tokens' && c.token) || c.enteredTurn < s.turn);
 }
 
@@ -145,6 +178,15 @@ export function reduce(s0, a) {
   const s = structuredClone(s0);
   s.seats ||= {};                      // games saved before Survivor decks existed
   s.sTurn ||= 1;
+  for (const o of [s, ...Object.values(s.seats)]) {
+    delete o.autoKw;                   // old "apply abilities from card text" switches: text always counts now
+    if (o.allKw) {                     // old "every creature has it" switches: Active now
+      const v = { ...o.sideKw };
+      for (const kw in o.allKw) if (o.allKw[kw] === true && KW_TOGGLES.includes(kw)) v[kw] ??= true;
+      if (Object.keys(v).length) o.sideKw = v;
+      delete o.allKw;
+    }
+  }
   const z = s.zones;
   switch (a.t) {
     case 'MOVE': {
@@ -168,7 +210,13 @@ export function reduce(s0, a) {
     }
     case 'REVEAL': {
       const id = z.library.shift();
-      if (id) z.reveal.push(id);
+      if (id) { z.reveal.push(id); delete s.cards[id].castFromHand; }
+      break;
+    }
+    // Players pressed Continue on the revealed card number `n` (counting from 1). Sent as a number,
+    // not "next", so two players pressing at once acknowledge the same card.
+    case 'REVEAL_OK': {
+      s.revealSeen = Math.min(z.reveal.length, Math.max(s.revealSeen || 0, a.n || 0));
       break;
     }
     case 'DRAW': {
@@ -180,10 +228,10 @@ export function reduce(s0, a) {
     case 'GATHER_CASTS': {
       const fromHand = [...z.hand];
       const fromGy = z.graveyard.filter(id => s.cards[id].flashback);
-      for (const id of fromHand) { detach(s, id); z.reveal.push(id); }
+      for (const id of fromHand) { detach(s, id); s.cards[id].castFromHand = true; z.reveal.push(id); }
       for (const id of fromGy) { detach(s, id); s.cards[id].castFromGy = true; z.reveal.push(id); }
       if (fromHand.length) log(s, `Horde casts from hand: ${names(s, fromHand)}.`);
-      if (fromGy.length) log(s, `Horde casts from graveyard: ${names(s, fromGy)}.`);
+      if (fromGy.length) log(s, `Flashback: Horde casts from its graveyard: ${names(s, fromGy)}.`);
       break;
     }
     case 'CAST_REVEALED': {
@@ -195,7 +243,9 @@ export function reduce(s0, a) {
         else { z.battlefield.push(id); c.enteredTurn = s.turn; }
       }
       s.lastCast = [...(s.lastCast || []), ...ids];
-      if (ids.length) log(s, `Horde casts ${names(s, ids)}.`);
+      // Name flashback casts apart, so the log says which cards came back from the graveyard.
+      const fb = ids.filter(id => s.cards[id].castFromGy), fresh = ids.filter(id => !s.cards[id].castFromGy);
+      if (ids.length) log(s, `Horde casts ${[fresh.length && names(s, fresh), fb.length && `${names(s, fb)} (flashback, from the graveyard)`].filter(Boolean).join(', ')}.`);
       break;
     }
     case 'RESOLVE_STACK': {
@@ -203,15 +253,17 @@ export function reduce(s0, a) {
       if (!c) break;
       detach(s, a.id);
       const to = a.countered ? 'graveyard' : (c.castFromGy && c.flashbackExile ? 'exile' : 'graveyard');
-      c.castFromGy = false;
+      const fb = c.castFromGy && !a.countered;
+      c.castFromGy = false; c.flipped = false;
       z[to].push(a.id);
-      log(s, `${c.name} ${a.countered ? 'was countered' : 'resolved'}.`);
+      log(s, a.countered ? `${c.name} was countered.`
+        : fb ? `${c.name} resolved (flashback) and ${to === 'exile' ? 'was exiled' : 'went back to the graveyard'}.` : `${c.name} resolved.`);
       break;
     }
     case 'START_HORDE_TURN': {
       if (s.phase !== 'horde-ready') break; // two players pressed it at once
       s.turn++; s.phase = 'horde'; s.lastCast = [];
-      for (const id of z.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocked = false; c.blockedBy = null; }
+      for (const id of z.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.atkTapped; }
       for (const k in s.seats) for (const id of s.seats[k].zones.battlefield) { s.cards[id].attacking = false; s.cards[id].blocking = null; }
       log(s, `— Horde turn ${s.turn} —`);
       break;
@@ -220,16 +272,24 @@ export function reduce(s0, a) {
     case 'BEGIN_COMBAT': {
       if (s.phase === 'combat') break;
       for (const id of a.ids) if (s.cards[id]) s.cards[id].attacking = true;
+      attackTap(s, a.ids, a.tap);
       s.phase = 'combat';
       log(s, a.ids.length ? `Horde attacks with ${names(s, a.ids)}.` : 'Horde has no creatures able to attack.');
       break;
     }
-    case 'ATTACK': for (const id of a.ids || []) {
-      const c = s.cards[id];
-      if (!c) continue;
-      if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
-      c.attacking = !!a.v; c.blocked = false; c.blockedBy = null;
-    } break;
+    case 'ATTACK': {
+      for (const id of a.ids || []) {
+        const c = s.cards[id];
+        if (!c) continue;
+        if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
+        c.attacking = !!a.v; c.blocked = false; c.blockedBy = null;
+        if (!a.v && c.atkTapped) { c.tapped = false; delete c.atkTapped; }       // taken back out: it untaps again
+      }
+      if (a.v) attackTap(s, a.ids || [], a.tap);
+      const joined = (a.ids || []).filter(id => s.cards[id] && !s.cards[id].owner);
+      if (a.v && s.phase === 'combat' && joined.length) log(s, `${names(s, joined)} join${joined.length > 1 ? '' : 's'} the attack.`);
+      break;
+    }
     case 'BLOCK': {
       for (const id of a.ids) {
         const c = s.cards[id];
@@ -260,7 +320,7 @@ export function reduce(s0, a) {
         log(s, `Survivors get ${pz} poison counter${pz > 1 ? 's' : ''} (total ${s.poison}).` +
           (s.deck.poison ? ` Each Survivor exiles the top ${pz} card${pz > 1 ? 's' : ''} of their library face down.` : ''));
       }
-      for (const id of z.battlefield) { const c = s.cards[id]; c.attacking = false; c.blocked = false; c.blockedBy = null; }
+      for (const id of z.battlefield) { const c = s.cards[id]; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.atkTapped; }
       s.phase = 'survivors';
       log(s, `Survivors take ${a.damage} combat damage (life ${s.life}).`);
       survivorsUpkeep(s);
@@ -277,9 +337,15 @@ export function reduce(s0, a) {
       s.phase = 'horde-ready';
       break;
     }
-    case 'LIFE': s.life += a.d; break;
-    case 'POISON': s.poison = Math.max(0, s.poison + a.d); break;
-    case 'HORDE_LIFE': if (s.hordeLife !== null) s.hordeLife = Math.max(0, s.hordeLife + a.d); break;
+    case 'LIFE': { const was = s.life; s.life += a.d; logTotal(s, 'life', "Survivors' life", was, s.life); break; }
+    case 'POISON': { const was = s.poison; s.poison = Math.max(0, s.poison + a.d); logTotal(s, 'poison', 'Poison', was, s.poison); break; }
+    case 'HORDE_LIFE': {
+      if (s.hordeLife === null) break;
+      const was = s.hordeLife;
+      s.hordeLife = Math.max(0, s.hordeLife + a.d);
+      logTotal(s, 'hordeLife', 'Horde life', was, s.hordeLife);
+      break;
+    }
     case 'MILL': {
       const ids = z.library.slice(0, a.n);
       const label = names(s, ids);
@@ -302,7 +368,7 @@ export function reduce(s0, a) {
       }
       break;
     }
-    case 'TAP': for (const id of a.ids) if (s.cards[id]) s.cards[id].tapped = a.v; break;
+    case 'TAP': for (const id of a.ids) if (s.cards[id]) { s.cards[id].tapped = a.v; delete s.cards[id].atkTapped; } break;
     case 'COUNTER': {
       // kind: '+1/+1' counters (default), 'loyalty' (planeswalkers) or 'generic' (any card).
       for (const id of a.ids) {
@@ -361,10 +427,11 @@ export function reduce(s0, a) {
       break;
     }
     case 'FLIP': {
-      // Double-faced cards: show the other face.
+      // Turn cards over: a double-faced card (`dfc`, the client knows from card data) shows its other
+      // face; any other card turns face down, or back up.
       const ids = [...new Set(a.ids || [])].filter(id => s.cards[id]);
       for (const id of ids) s.cards[id].flipped = !s.cards[id].flipped;
-      if (ids.length) log(s, `${names(s, ids)} transformed.`);
+      if (ids.length) log(s, `${names(s, ids)} ${a.dfc ? 'transformed' : s.cards[ids[0]].flipped ? 'turned face down' : 'turned face up'}.`);
       break;
     }
     case 'CMD_DEATH': {
@@ -519,8 +586,64 @@ export function reduce(s0, a) {
       z.library = [...a.order]; log(s, 'Horde library shuffled.');
       break;
     }
+    case 'KW': {
+      // Switch a keyword on (true) or off (false) on cards, overriding their side and text, or unset it (null).
+      if (!KW_TOGGLES.includes(a.kw)) break;
+      const ids = [...new Set(a.ids || [])].filter(id => s.cards[id]);
+      if (!ids.length) break;
+      for (const id of ids) {
+        const c = s.cards[id];
+        if (typeof a.on === 'boolean') c.kw = { ...c.kw, [a.kw]: a.on };
+        else if (c.kw) { delete c.kw[a.kw]; if (!Object.keys(c.kw).length) delete c.kw; }
+      }
+      log(s, `${names(s, ids)}: ${kwName(a.kw)} ${a.on === true ? 'on' : a.on === false ? 'off' : 'back to its side\'s setting'}.`);
+      break;
+    }
+    case 'SIDE_KW': {
+      // A side's setting for one keyword (a seat, or the Horde without one): true (Active: every creature on
+      // that side has it), false (Inactive: none has it) or null (Auto: each card follows its text). Stored as
+      // sideKw: { vigilance: true, defender: false }; Auto is no entry. It's a standing rule, so creatures
+      // entering later are covered too. The last change wins: card switches for it on that side's cards go.
+      const seat = a.seat === undefined ? null : seatOf(s, a.seat);
+      if (a.seat !== undefined && !seat) break;
+      if (!KW_TOGGLES.includes(a.kw) || !(a.v === null || typeof a.v === 'boolean')) break;
+      const o = seat || s, v = { ...o.sideKw };
+      if (a.v === null) delete v[a.kw]; else v[a.kw] = a.v;
+      if (Object.keys(v).length) o.sideKw = v; else delete o.sideKw;
+      for (const id of seat ? seat.zones.battlefield : z.battlefield) {
+        const c = s.cards[id];
+        if (!c?.kw || typeof c.kw[a.kw] !== 'boolean') continue;
+        delete c.kw[a.kw]; if (!Object.keys(c.kw).length) delete c.kw;
+      }
+      // Not "Name: …": in a room the log already puts the player's name in front of their own line.
+      const who = seat ? `${seat.name}'s` : "The Horde's", what = kwName(a.kw);
+      log(s, a.v === null ? `${who} ${what} follows card text again.` : `${who} creatures all ${a.v ? 'have' : 'lack'} ${what}.`);
+      break;
+    }
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;
     case 'NOTE': log(s, a.msg); break;
+  }
+  // Cards seen on the reveal can't outnumber the cards there (it empties when they're cast).
+  if (s.revealSeen > z.reveal.length) s.revealSeen = z.reveal.length;
+  return s;
+}
+
+/** The deck a seat brought, rebuilt from the cards it owns (wherever they are now, whoever controls
+ * them; not tokens), as SEAT_DECK entries in the order they were loaded. */
+export function seatEntries(s, seat) {
+  return Object.values(s.cards)
+    .filter(c => !c.token && (c.orig !== undefined ? c.orig : c.owner) === seat)
+    .sort((a, b) => a.id - b.id)
+    .map(c => ({ ref: c.ref, name: c.name, type: 'card', creature: !!c.creature, spell: !!c.spell, section: c.commander ? 'commander' : 'main' }));
+}
+
+/** A rematch: the seats of `old` sit down at the fresh game `s` (from initState), each with the deck it
+ * had, reshuffled (`orders[seat]`: a shuffled list of main-deck indexes, as in SEAT_DECK) and a new hand. */
+export function reseat(s, old, orders = {}) {
+  for (const seat of Object.values(old.seats || {})) {
+    if (!seat.deckName) { s = reduce(s, { t: 'SEAT', seat: seat.id, name: seat.name }); continue; }
+    s = reduce(s, { t: 'SEAT_DECK', seat: seat.id, name: seat.name, deckName: seat.deckName, entries: seatEntries(old, seat.id),
+      order: orders[seat.id], hand: 7, freeMull: !!seat.freeMull });
   }
   return s;
 }

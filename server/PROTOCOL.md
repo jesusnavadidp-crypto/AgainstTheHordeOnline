@@ -21,12 +21,14 @@ Each browser keeps a random `clientId` (string, ≤ 64 chars) in localStorage an
 
 | t | fields | meaning |
 |---|---|---|
-| `create` | `clientId, name, state` | Make a new room whose game state is `state` (the client built it with `initState`). Reply `joined`. |
-| `join` | `clientId, name, room` | Join an existing room by code (case-insensitive). Reply `joined`, or `error` with `code: 'no-room'`. |
+| `create` | `clientId, name, state, build` | Make a new room whose game state is `state` (the client built it with `initState`). Reply `joined`. |
+| `join` | `clientId, name, room, build` | Join an existing room by code (case-insensitive). Reply `joined`, or `error` with `code: 'no-room'`. |
 | `act` | `a, checkpoint, nonce` | Apply action `a` via `reduce`. If `checkpoint` is true, first push the current state to the room's undo history (max 100). `nonce` is any client string, echoed back. |
 | `undo` | — | Pop the last undo snapshot and make it the state. Broadcast `state` with `reason: 'undo'`. If history is empty, reply `error` with `code: 'no-undo'`. |
 | `reset` | `state` | New game in the same room: replace state, clear undo history. Broadcast `state` with `reason: 'reset'`. |
 | `ping` | — | Reply `pong`. |
+
+`build` is the hash the server wrote into `index.html` (`<meta name="build">`). If it isn't the server's current build, the reply is `error` with `code: 'outdated'` and the client should reload the page.
 
 `act`/`undo`/`reset` before a successful `create`/`join` → `error` with `code: 'not-in-room'`.
 Invalid JSON or unknown `t` → `error` with `code: 'bad-message'` (do not crash, do not disconnect).

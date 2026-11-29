@@ -1,0 +1,112 @@
+// The Horde's turn sequence, combat and the primary button.
+import { db } from '../scryfall.js';
+import { attackTaps, hordeAttackers } from '../rules.js';
+import { $, wait } from './dom.js';
+import { store } from './store.js';
+import { dispatch, step } from './dispatch.js';
+import { combatHits, hordeStalled, renderAll } from './render.js';
+import { banner, strikeAnimation } from './fx.js';
+import { madeTokenRefs, openTokens } from './panels.js';
+import { closeAutoPanel } from './sidepanel.js';
+import { survivorAttack, survivorAttackers } from './dock.js';
+import { afterContinue, continueReveal, revealAck, revealPending } from './reveal.js';
+
+/* =================== the Horde's turn =================== */
+const INTERRUPTED = new Error('interrupted');
+// Like step(), but stops the sequence if the action was lost (disconnect, rejoin, rejected).
+async function go(a, checkpoint = false) {
+  const r = await dispatch(a, checkpoint);
+  if (!r.before) throw INTERRUPTED;
+  return r;
+}
+
+// Runs the Horde's turn. With resume=true it picks up a turn that stopped halfway
+// (the player driving it disconnected or refreshed).
+// Each revealed card is shown big until a player (anyone, in a room) presses Continue.
+async function seen() {
+  if (!await revealAck()) throw INTERRUPTED;
+  await afterContinue();
+}
+
+async function hordeTurn(resume = false) {
+  if (store.busy) return;
+  store.busy = true;
+  renderAll(store.state);
+  try {
+    if (!resume) {
+      const r = await go({ t: 'START_HORDE_TURN' }, true);    // one undo step for the whole turn
+      if (r.before.phase !== 'horde-ready') return;            // someone else already started it
+      banner(`HORDE TURN ${store.state.turn}`);
+      await wait(1000);
+      if (store.state.zones.hand.length || store.state.zones.graveyard.some(id => store.state.cards[id].flashback)) {
+        await go({ t: 'GATHER_CASTS' });
+        await seen();
+      }
+    } else await seen();            // a card revealed before the stall may still wait for Continue
+    const isToken = id => store.state.cards[id]?.token;
+    // Reveals from the library so far (not tokens, nor the cards recast from the hand or graveyard).
+    const fromLibrary = id => { const c = store.state.cards[id]; return !c.token && !c.castFromGy && !c.castFromHand; };
+    let done = resume ? store.state.zones.reveal.filter(fromLibrary).length : 0;
+    for (let d = done; d < store.state.opts.draws; d++) {
+      while (store.state.zones.library.length) {
+        await go({ t: 'REVEAL' });
+        await seen();
+        if (!isToken(store.state.zones.reveal.at(-1))) break;
+      }
+    }
+    await wait(600);
+    await go({ t: 'CAST_REVEALED' });
+    await wait(650);
+    if (store.state.phase !== 'horde') return;
+    if (store.state.zones.stack.length) await go({ t: 'PHASE', phase: 'resolve', from: 'horde' });
+    else await enterMain('horde');
+  } catch (err) {
+    if (err !== INTERRUPTED) throw err;
+  } finally { store.busy = false; renderAll(store.state); }
+}
+
+// Pause after casting so the Survivors can apply what the new cards do
+// (tokens, counters, anthems) before the Horde attacks.
+export async function enterMain(from = store.state.phase) {
+  const r = await step({ t: 'PHASE', phase: 'main', from });
+  if (r.before?.phase === from && madeTokenRefs().length) openTokens('horde', 'auto');
+}
+
+async function beginCombat() {
+  const ids = hordeAttackers(store.state, db);
+  const r = await step({ t: 'BEGIN_COMBAT', ids, tap: attackTaps(store.state, db, ids) });
+  if (ids.length && r.before?.phase !== 'combat') banner('THE HORDE ATTACKS');
+}
+
+export async function primary() {
+  if (revealPending()) { continueReveal(); return; }
+  if (store.busy || !store.state) return;
+  const p = store.state.phase;
+  if (p === 'survivors' && survivorAttackers().length) { await survivorAttack(); return; }
+  if (p === 'setup' || p === 'survivors') {
+    store.busy = true;
+    let r;
+    try { r = await dispatch({ t: 'END_SURVIVOR_TURN', setupLeft: store.state.setupLeft }); } finally { store.busy = false; renderAll(store.state); }
+    if (r.before?.phase !== p || r.before.setupLeft !== store.state.setupLeft + (p === 'setup' ? 1 : 0)) return; // someone else pressed it first
+    if (store.state.phase === 'horde-ready') hordeTurn();
+    else banner(`SETUP TURN ${4 - store.state.setupLeft}`);
+  }
+  else if (p === 'horde-ready') hordeTurn();
+  else if (p === 'horde' && hordeStalled()) hordeTurn(true);
+  else if (p === 'resolve' && !store.state.zones.stack.length) enterMain('resolve');
+  else if (p === 'main') { closeAutoPanel(); beginCombat(); }
+  else if (p === 'combat') resolveCombat();
+}
+$('#btn-primary').addEventListener('click', primary);
+
+async function resolveCombat() {
+  if (store.busy) return;
+  const hits = combatHits();
+  store.busy = true;
+  hits.kill = hits.kill || []; hits.counters = hits.counters || [];
+  renderAll(store.state);
+  try {
+    await strikeAnimation(hits);
+    await dispatch({ t: 'END_COMBAT', damage: hits.damage, poison: hits.poison, kill: hits.kill, counters: hits.counters });
+  } finally { store.busy = false; store.counting = null; renderAll(store.state); }
+}

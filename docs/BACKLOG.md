@@ -1,0 +1,111 @@
+# Backlog
+
+Changes from the first playtest with friends (2026-11-27), grouped into waves. Waves are ordered by dependency and risk: each one builds on the one before. Tick items off as they land, and add decisions as they're made.
+
+## Decisions
+
+- **Click model (Arena-style).** Left click does a card's main action: the Horde library mills 1, a battlefield card taps or untaps, a hand card is played, an attacker during combat opens Block. Right click (long press on touch) opens the full menu. Undo fixes misclicks.
+- **Show a card to the table.** Double click a card to show it full screen with everything else blurred. Any click or Esc closes it. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice. (Playtest 2026-11-28: F goes back to Transform, since double click is enough for full screen.)
+- **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen.
+- **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (per side, one Auto / Active / Inactive control per ability), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
+- **Keyword abilities (Vigilance, Defender, more later).** A card has or lacks an ability by its text (the face that's up; a face-down card has none). Two levels of settings on top, and the last change wins:
+  - Per side: side panel → Abilities has, for the Horde (anyone can change it) and for each Survivor (only that player), one Auto / Active / Inactive control per ability. Auto (the default): each card follows its text. Active: every creature on that side has it. Inactive: none has it. It's a standing rule, so creatures entering later are covered. Changing it (back to Auto too) clears the card switches for that ability on that side's battlefield. A rematch starts every side on Auto.
+  - Per card: the right-click menu shows each ability as an On/Off switch with where it comes from ("card text", "the Horde's setting" / "<name>'s setting", "set by hand"); a click flips it for that card only, overriding its side. Landing back on what the side and text give unsets it. A card switch lasts while the card stays on the battlefield. The hover preview lists the abilities on with the same notes; no badges on the card.
+  - Vigilance: attacking doesn't tap. Defender: left out of the Horde's automatic attack, "All attack" and the Survivor's Attack button; a defender switched off (by its side or by hand) joins all of them.
+- **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
+
+## Wave 0: foundation (no visible change)
+
+- [x] Split `horde/js/app.js` into modules by area, so several changes can be made in parallel without colliding.
+- [x] Bug: combat reads keywords from a card's front face, so a transformed card's back-face keywords (e.g. trample) are ignored. `keywords()` in `rules.js` should use `face()`.
+
+## Wave 1: quick wins
+
+- [x] Bug: many shortcuts don't work even while hovering a card. Find the clash and fix it.
+- [x] Number selectors (Horde deck size, life, etc.): let players type a value directly. When a life total changes by a typed amount, show the heal/damage animation.
+- [x] Random Horde button on the start page.
+- [x] Flip (Transform) button: show it only on hover, and bigger.
+- [x] Rematch: restart the current game in the same room with the same Horde and options, reshuffling everything.
+
+## Wave 2: rules
+
+- [x] Horde attackers tap when they attack (unless they have Vigilance), so players can see what's tapped.
+- [x] Vigilance and Defender, automatic from card text, with the toggles above.
+- [x] Flashback: mark cards the Horde casts from its graveyard so they're easy to tell apart from fresh ones.
+- [x] "All attack" button during the Horde's main phase (like "Block all"): every Horde creature that can attack joins combat.
+
+## Wave 3: table mode (readable on a shared screen)
+
+- [x] A bigger Horde library: its size is the Horde's life (plus Horde life if that option is on), so it should be easy to read.
+- [x] Revealing cards: show each card very big, one at a time, and wait for players to press Continue before closing the reel.
+- [x] Show a card full screen (see Decisions).
+- [x] Damage: unblocked attackers hit one by one, and the life total drops step by step.
+- [x] Stacks of identical cards: spread out to use the free space first, and stack only when space runs out (or make cards bigger).
+- [x] Seen while testing wave 2: at 1024 px wide, the Horde's battlefield row runs off the right edge of the screen (a fourth card was cut in half). Cards should shrink or wrap to fit.
+
+## Wave 3 fixes (owner's playtest of waves 0–3, 2026-11-28)
+
+- [x] Transform: the R shortcut didn't work, the flip button was hard to find, and double-faced cards in hand couldn't be flipped or played flipped. Transform goes back to F (keep R as a second key), the button must be visible on hover everywhere (hand included), and a hand card can be flipped and played on its other face.
+- [x] Shortcuts: work better, but need an extensive check across every zone and state.
+- [x] Horde life counter: after moving cards from the graveyard into the library, the number didn't update (it only counted down). Show one number only, the current count: drop the duplicate number behind it and the "of N".
+- [x] Reveal count jumped ("2 of 4", then "3 of 5") as tokens appeared. Number only the real cards to reveal, and show tokens as extras that don't change the count.
+- [x] Stacking: cap at 5 copies side by side (see Decisions).
+- [x] Side panel with Tokens, Abilities, Game log and Shortcuts tabs (see Decisions); the per-side ⚙ chips move into its Abilities tab.
+
+## Wave 3 fixes, round 2 (2026-11-29)
+
+- [x] Any card can be turned face down (F / R, the ⟲ button on hover, or the menu's "Turn face down"), on the battlefield or in a hand: it shows the Magic card back and counts as a nameless 2/2 with no abilities. Double-faced cards still transform. The log says "turned face down" / "turned face up".
+- [x] Abilities toggles "did nothing": they worked, but nothing showed on the card, right click didn't open the menu, and a long card menu ran off the bottom of the screen. Cards now show Vigilance / Defender chips (outlined when set by hand), right click opens the card's menu, and long menus fit and scroll.
+- [x] M over the Horde library mills one card (it only worked with the library menu open).
+- [x] Big reveal: the card is sized from the space left between the caption and Continue, so Continue never runs off the screen (it did on tall windows, e.g. 1080 px).
+- [x] Removed the gold progress bar under the Horde library.
+
+## Wave 3 fixes, round 3 (2026-11-29)
+
+- [x] Flip: removed the ⟲ button from cards; turning a card over stays on F / R and the menu. Hovering a face-down card (not double-faced) shows its real front, and so does full screen (with a "Face down: plays as a 2/2" tag); the table still shows the card back. In the hand, a face-down card shows its front while hovered.
+- [x] Abilities per card: the right-click menu shows Vigilance and Defender directly as on/off switches (no submenu), still honouring "Apply to N". The Vigilance / Defender chips on cards are gone.
+- [x] Abilities per side: one "apply automatically from card text" switch per ability, for the Horde and for each Survivor (`autoKw` becomes `{ vigilance: false }`; old boolean states still read as all on or all off). `AUTO_KW` takes an optional `kw`.
+- [x] Milling the Horde library floated a green "-1" like a heal. A loss of Horde cards or Horde life now floats red like damage; cards put back (or undo) still float green.
+
+## Wave 3 fixes, round 4 (2026-11-29)
+
+- [x] Side ability switches now mean "all creatures on this side have it": On gives the ability to every creature of the Horde or of that Survivor, Off adds nothing, and card text always counts (the "apply from card text" setting is gone). A card's own switch still wins. `AUTO_KW`/`autoKw` became `SIDE_KW { seat?, kw, on }` / `allKw: { vigilance: true }`; old `autoKw` values are dropped.
+- [x] Face-down cards looked darker than the library's card back: a tapped (or summoning-sick) card's dimming filter applied to the back too. Face-down cards skip those filters now.
+
+## Wave 3 fixes, round 5 (2026-11-29)
+
+- [x] Face-down cards still looked darker than the library's card back: the pacifist ("can't attack", `grayscale`) and blocked (`brightness(.7)`) filters, and the flashback tint, still reached face-down cards. One rule after all card filters now clears every state filter on a face-down card (blocked still shows its blue ring and shield). Measured on screen: untapped, tapped, Horde and Survivor face-down cards match the library pile's colors.
+- [x] Tokens open only from the side panel's Tokens tab: the top-bar "Tokens" button, the "Add tokens" chip next to the Horde bonus, the card menu's "Create its tokens…" and the unused Survivor-board tokens action are gone. K still opens the Tokens tab.
+- [x] Side panel handle: taller (116px), gold like the primary button with a soft glow that brightens on hover, no animation. It stays inside the board's 20px side padding, so it never covers cards or buttons.
+
+## Wave 3 fixes, round 6 (2026-11-29)
+
+- [x] Bug: "cards that have defender inactive are not auto-joining the attack". A side's Off only meant "nothing extra", so a creature whose text has Defender still stayed home. Each side now sets each ability to Auto / Active / Inactive (`sideKw: { vigilance: true, defender: false }` on the state and each seat; `SIDE_KW { seat?, kw, v: true | false | null }`); Inactive takes the ability away even from card text. Tested: side Inactive or the card's own switch Off joins the automatic Horde attack and "All attack".
+- [x] The last change wins: a side change clears that ability's card switches on that side's battlefield; a card switch made afterwards overrides the side for that card.
+- [x] Card menu: each ability shows On/Off with its source ("card text", "the Horde's setting", "set by hand"); the hover preview lists the same.
+- [x] Side panel Abilities tab: an Auto / Active / Inactive segmented control per ability and side, with a sliding gold pill.
+- [x] Old saved states: `allKw` becomes Active, `autoKw` is dropped. A rematch starts every side on Auto. Old builds' `SIDE_KW { on }` is rejected (their tabs are told to reload).
+
+## Wave 3 fixes, round 7 (2026-11-29)
+
+- [x] Defender set to Inactive didn't send walls into the attack: Horde deck files mark them with their own "can't attack" flag, which ignored the switches. That flag now counts as printed Defender.
+- [x] Side panel handle thicker (28px, 32px on phones) so it's easy to tap; the board and dock keep room for it on the right.
+
+## Wave 4: interaction model
+
+- [ ] The new click model (see Decisions). Right click already opens a card's menu (round 2 fixes).
+- [ ] Drag anything anywhere, e.g. the top card of the Horde library into your hand or exile, using the number selector to drag several.
+- [ ] Box selection: drag on empty table to select several cards, then drag them together.
+- [ ] Since wave 3, identical cards spread into sub-stacks, so a menu's "Apply to N" only reaches the clicked sub-stack. Box selection (or an "all copies" option) should let one action hit every copy again.
+
+## Noticed, not yet planned
+
+- Flipping a card while it's shown on the big reveal or in a pile viewer doesn't redraw it there, so F skips those two places for now.
+- During the Horde's own turn, K and L (and the side panel) don't open.
+
+- At 1024 px wide the top bar hides Keys and Rematch (Rematch is still on the end-of-game screen).
+- Creatures that enter with counters (e.g. Unbreathing Horde, printed 0/0) arrive as 0/0 and still attack; the table doesn't add their counters or remove 0-toughness creatures.
+
+## Anytime (separate code)
+
+- [x] Start page: "Download all card images" for every Horde (and saved decks), with progress, for game-night prep.
