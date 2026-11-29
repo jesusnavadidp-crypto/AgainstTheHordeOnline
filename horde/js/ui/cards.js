@@ -10,7 +10,7 @@ import { renderAll } from './render.js';
 import { toast } from './fx.js';
 import { enterMain } from './turn.js';
 import { openMenu } from './menu.js';
-import { openTokens, openViewer } from './panels.js';
+import { openViewer } from './panels.js';
 import { chooseBlocker } from './dock.js';
 import { afterContinue, revealAck } from './reveal.js';
 
@@ -70,7 +70,6 @@ export function itemsFor(ids, zone) {
   const d = db[c.ref];
   if (d?.back) out.push(I(`Transform to ${c.flipped ? d.name.split(' // ')[0] : d.back.name}`, () => flipCard(c.id), { kbd: 'F' }));
   else if (canTurnOver(db, c, zone)) out.push(I(c.flipped ? 'Turn face up' : 'Turn face down', () => flipCard(c.id), { kbd: 'F' }));
-  if (!c.token && db[c.ref]?.parts?.length) out.push(I('Create its tokens…', () => openTokens(c.owner ? 'me' : 'horde')));
   if (c.commander && zone !== 'command') out.push(I('Return to command zone', mv('command')));
   if (zone === 'battlefield' && ids.length) {
     if (!c.owner && store.state.seats?.[mySeat()]) out.push(I(c.orig === mySeat() ? 'Take it back' : 'Gain control of it', k => dispatch({ t: 'TAKE', ids: ids.slice(0, k), seat: mySeat(), to: 'battlefield' })));

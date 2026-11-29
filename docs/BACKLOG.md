@@ -71,6 +71,12 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Side ability switches now mean "all creatures on this side have it": On gives the ability to every creature of the Horde or of that Survivor, Off adds nothing, and card text always counts (the "apply from card text" setting is gone). A card's own switch still wins. `AUTO_KW`/`autoKw` became `SIDE_KW { seat?, kw, on }` / `allKw: { vigilance: true }`; old `autoKw` values are dropped.
 - [x] Face-down cards looked darker than the library's card back: a tapped (or summoning-sick) card's dimming filter applied to the back too. Face-down cards skip those filters now.
 
+## Wave 3 fixes, round 5 (2026-11-29)
+
+- [x] Face-down cards still looked darker than the library's card back: the pacifist ("can't attack", `grayscale`) and blocked (`brightness(.7)`) filters, and the flashback tint, still reached face-down cards. One rule after all card filters now clears every state filter on a face-down card (blocked still shows its blue ring and shield). Measured on screen: untapped, tapped, Horde and Survivor face-down cards match the library pile's colors.
+- [x] Tokens open only from the side panel's Tokens tab: the top-bar "Tokens" button, the "Add tokens" chip next to the Horde bonus, the card menu's "Create its tokens…" and the unused Survivor-board tokens action are gone. K still opens the Tokens tab.
+- [x] Side panel handle: taller (116px), gold like the primary button with a soft glow that brightens on hover, no animation. It stays inside the board's 20px side padding, so it never covers cards or buttons.
+
 ## Wave 4: interaction model
 
 - [ ] The new click model (see Decisions). Right click already opens a card's menu (round 2 fixes).
