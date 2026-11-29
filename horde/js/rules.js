@@ -23,16 +23,23 @@ export function hasKw(db, c, kw) {
   return new RegExp(`^(?:[\\w' -]+, )*${kw}\\b`, 'im').test(face(db, c).text || '');
 }
 
-// Keyword abilities players can switch (see KW and SIDE_KW in game.js): a value forced on the card
-// wins; otherwise the card has it if its text says so or its side gives it to all its creatures.
+// Keyword abilities players can switch (see KW and SIDE_KW in game.js). A side's setting: true (Active,
+// every creature on that side has it), false (Inactive, none has it) or null (Auto, each follows its text).
 export function sideKw(s, owner, kw) {
-  return !!(owner ? seatOf(s, owner)?.allKw : s.allKw)?.[kw];
+  const o = owner ? seatOf(s, owner) : s;
+  const v = o?.sideKw?.[kw] ?? (o?.allKw?.[kw] ? true : undefined);   // allKw: saved before Auto/Active/Inactive
+  return typeof v === 'boolean' ? v : null;
 }
-export function kwOn(s, db, c, kw) {
+/** Whether a card has a switchable ability, and why: 'card' (switched by hand), 'side' (its side's setting) or
+ * 'text' (its card text; a face-down card has none). The last change wins: a side change clears card switches. */
+export function kwState(s, db, c, kw) {
   const f = c?.kw?.[kw];
-  if (typeof f === 'boolean') return f;
-  return sideKw(s, c?.owner, kw) || hasKw(db, c, kw);
+  if (typeof f === 'boolean') return { on: f, from: 'card' };
+  const v = sideKw(s, c?.owner, kw);
+  if (v !== null) return { on: v, from: 'side' };
+  return { on: hasKw(db, c, kw), from: 'text' };
 }
+export const kwOn = (s, db, c, kw) => kwState(s, db, c, kw).on;
 // What a player sees when they look closely (hover, full screen): a face-down card shows its real
 // front to them, though on the table it shows the card back and plays as a 2/2.
 export const peekFace = (db, c) => (isFaceDown(db, c) ? { ...db[c.ref] } : face(db, c));

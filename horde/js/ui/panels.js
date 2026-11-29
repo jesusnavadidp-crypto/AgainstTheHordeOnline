@@ -9,7 +9,7 @@ import { itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
 import { sideKw } from '../rules.js';
-import { KW_TOGGLES } from '../game.js';
+import { KW_TOGGLES, kwName } from '../game.js';
 import { openPanel, panelOpen, togglePanel } from './sidepanel.js';
 
 let tokOwner = 'horde';       // who the Tokens tab creates tokens for
@@ -58,9 +58,9 @@ document.addEventListener('click', e => {
   } else if (e.target.classList.contains('modal') && e.target.id === 'viewer') e.target.classList.remove('on');
 });
 
-/* Abilities: for each side, one switch per ability that gives it to every creature on that side.
-   Anyone may switch the Horde's; a player only their own. */
-const KW_LABEL = { vigilance: 'Vigilance', defender: 'Defender' };
+/* Abilities: for each side, one row per ability with Auto / Active / Inactive (see SIDE_KW).
+   Anyone may change the Horde's; a player only their own. */
+const KW_MODES = [[null, 'Auto'], [true, 'Active'], [false, 'Inactive']];
 export function renderAbilities() {
   const s = store.state, me = mySeat();
   const seats = Object.values(s.seats || {});
@@ -68,25 +68,31 @@ export function renderAbilities() {
   const card = (seat, name, sub) => {
     const mine = !seat || seat.id === me, id = seat ? esc(seat.id) : '';
     const rows = KW_TOGGLES.map(kw => {
-      const on = sideKw(s, seat?.id, kw);
-      return `<label class="kw-row"><span class="kw-name">${KW_LABEL[kw] || kw}</span><span class="kw-state">${on ? 'On' : 'Off'}</span>
-        <input type="checkbox" class="switch" data-kw-seat="${id}" data-kw="${kw}"${on ? ' checked' : ''}${mine ? '' : ' disabled'}></label>`;
+      const v = sideKw(s, seat?.id, kw);
+      const segs = KW_MODES.map(([m, label]) => `<button type="button" role="radio" aria-checked="${m === v}" class="${m === v ? 'on' : ''}"
+        data-kw-seat="${id}" data-kw="${kw}" data-v="${m}"${mine ? '' : ' disabled'}>${label}</button>`).join('');
+      return `<div class="kw-row"><span class="kw-name">${kwName(kw)}</span>
+        <div class="kw-seg" role="radiogroup" aria-label="${kwName(kw)}" style="--i:${KW_MODES.findIndex(([m]) => m === v)}">${segs}</div></div>`;
     }).join('');
     return `<div class="kw-side${mine ? '' : ' locked'}"${mine ? '' : ` title="Only ${esc(name)} can change this"`}>
       <div class="kw-who"><b>${esc(name)}</b><small>${sub}</small></div>${rows}</div>`;
   };
   const html = card(null, 'The Horde', 'anyone can change it') +
     seats.map(x => card(x, x.id === me ? `${x.name || 'You'} (you)` : x.name || 'Survivor', x.id === me ? 'your cards' : 'only they can change it')).join('');
-  if (html !== kwHtml) $('#kw-sides').innerHTML = kwHtml = html;   // unchanged: keep the switches (and their animation)
+  if (html !== kwHtml) $('#kw-sides').innerHTML = kwHtml = html;   // unchanged: keep the controls (and their animation)
 }
 let kwHtml = '';
-$('#kw-sides').addEventListener('change', e => {
-  const i = e.target.closest('[data-kw-seat]');
-  if (!i || !store.state) return;
-  const seat = i.dataset.kwSeat, kw = i.dataset.kw, on = i.checked;
-  if (!seat) { dispatch({ t: 'SIDE_KW', kw, on }); return; }
-  if (seat !== mySeat()) { i.checked = !on; return; }
-  const go = () => dispatch({ t: 'SIDE_KW', seat, kw, on });
+$('#kw-sides').addEventListener('click', e => {
+  const b = e.target.closest('[data-kw-seat]');
+  if (!b || b.disabled || !store.state) return;
+  const seat = b.dataset.kwSeat, kw = b.dataset.kw, v = JSON.parse(b.dataset.v);
+  // The pill (--i) shows the latest click at once, before a room answers and the panel re-renders.
+  const g = b.parentElement, i = KW_MODES.findIndex(([m]) => m === v);
+  if (g.style.getPropertyValue('--i') === String(i)) return;
+  g.style.setProperty('--i', i); kwHtml = '';                         // the next render redraws from the state
+  if (!seat) { dispatch({ t: 'SIDE_KW', kw, v }); return; }
+  if (seat !== mySeat()) return;
+  const go = () => dispatch({ t: 'SIDE_KW', seat, kw, v });
   if (!store.state.seats?.[seat]) dispatch({ t: 'SEAT', seat, name: myDisplayName() }, false).then(go); else go();
 });
 

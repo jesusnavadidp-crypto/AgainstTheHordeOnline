@@ -1,8 +1,9 @@
 // The zoomed card preview shown on hover.
 import { db } from '../scryfall.js';
-import { canAttack, survivorSick, zoneOf } from '../game.js';
+import { KW_TOGGLES, canAttack, kwName, survivorSick, zoneOf } from '../game.js';
 import { esc } from '../view.js';
-import { defender, face, hasKw, isFaceDown, isWalker, peekFace, power, vigilant } from '../rules.js';
+import { defender, face, hasKw, isFaceDown, isWalker, kwState, peekFace, power } from '../rules.js';
+import { kwSource } from './cards.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
 
@@ -43,11 +44,11 @@ export function showZoom(t) {
     else tags.push('<span class="tag">Haste</span>');
   }
   if (c.creature && zone === 'battlefield') {
-    // Keyword abilities the table applies: from the text (unless that side handles them by hand) or set on this card.
-    for (const [kw, label, on] of [['vigilance', 'Vigilance', vigilant], ['defender', 'Defender', defender]]) {
-      const set = typeof c.kw?.[kw] === 'boolean';
-      if (on(store.state, db, c)) tags.push(`<span class="tag kw">${label}${set ? ' · set by hand' : ''}</span>`);
-      else if (set || hasKw(db, c, kw)) tags.push(`<span class="tag kw off">No ${kw}${set ? ' · set by hand' : ' · by hand'}</span>`);
+    // Switchable keyword abilities the card has now, and where each comes from; or that it lacks one its text gives.
+    for (const kw of KW_TOGGLES) {
+      const { on, from } = kwState(store.state, db, c, kw);
+      if (on) tags.push(`<span class="tag kw">${kwName(kw)} · ${esc(kwSource(store.state, c, from))}</span>`);
+      else if (from !== 'text' && hasKw(db, c, kw)) tags.push(`<span class="tag kw off">No ${kw} · ${esc(kwSource(store.state, c, from))}</span>`);
     }
   }
   if (c.flashback) tags.push('<span class="tag">Recast from graveyard</span>');

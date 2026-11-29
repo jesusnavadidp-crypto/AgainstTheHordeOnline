@@ -19,7 +19,7 @@ const entry = (e) => e && typeof e === 'object' && str(e.ref, 64) && str(e.name,
 export function validAction(a) {
   if (!a || typeof a !== 'object' || !ACTIONS.has(a.t)) return false;
   for (const k of ['d', 'damage', 'poison']) if (k in a && !num(a[k])) return false;
-  if ('v' in a && !num(a.v) && typeof a.v !== 'boolean') return false;          // TAP/BLOCK/ATTACK use booleans
+  if ('v' in a && !num(a.v) && typeof a.v !== 'boolean' && !(a.t === 'SIDE_KW' && a.v === null)) return false;   // TAP/BLOCK/ATTACK use booleans; SIDE_KW null is Auto
   for (const k of ['ids', 'order', 'kill', 'tap']) if (k in a && !idList(a[k])) return false;
   if ('n' in a && !int(a.n, 0, 500)) return false;
   for (const k of ['id', 'by', 'host', 'target']) if (k in a && a[k] !== null && !int(a[k], 0, 1e7)) return false;
@@ -36,7 +36,7 @@ export function validAction(a) {
   if (a.t === 'SET_OPT' && !(a.k === 'tokensPersist' && typeof a.v === 'boolean')) return false;
   if (a.t === 'KW' && !(KW_TOGGLES.includes(a.kw) && (a.on === null || typeof a.on === 'boolean'))) return false;
   if (a.t === 'REVEAL_OK' && !int(a.n, 1, 500)) return false;
-  if (a.t === 'SIDE_KW' && !(typeof a.on === 'boolean' && KW_TOGGLES.includes(a.kw))) return false;
+  if (a.t === 'SIDE_KW' && !((a.v === null || typeof a.v === 'boolean') && KW_TOGGLES.includes(a.kw))) return false;   // v null: Auto
   if ('setupLeft' in a && !int(a.setupLeft, 0, 3)) return false;
   for (const k of ['to', 'pos', 'phase', 'from', 'ref', 'name', 'msg', 'deckName']) if (k in a && !str(a[k])) return false;
   // Seat ids are client ids (UUIDs, or 'local'): never anything like __proto__.
