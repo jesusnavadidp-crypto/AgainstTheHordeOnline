@@ -1,7 +1,7 @@
 // Card rules and combat (horde/js/rules.js), with a fake Scryfall `db`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, autoKw, peekFace } from '../horde/js/rules.js';
+import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, peekFace } from '../horde/js/rules.js';
 import { card, game, run, skipSetup, castTop } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });
@@ -202,27 +202,24 @@ test('a value forced on the card wins over its text, either way', () => {
   assert.ok(kwOn(s, db, { ref: 'angel', kw: { defender: false } }, 'vigilance'));     // other keywords stay automatic
 });
 
-test('a side with automatic abilities off ignores the text, but cards set by hand still count', () => {
-  let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'AUTO_KW', on: false });
-  assert.ok(!vigilant(s, db, { ref: 'angel' }));
-  assert.ok(vigilant(s, db, { ref: 'angel', owner: 's1' }));                         // the Survivor's switch is separate
-  assert.ok(vigilant(s, db, { ref: 'bear', kw: { vigilance: true } }));
-  s = run(s, { t: 'AUTO_KW', seat: 's1', on: false });
-  assert.ok(!defender(s, db, { ref: 'barrier', owner: 's1' }));
+test('a side switched on gives the ability to all its creatures; text still counts; cards set by hand win', () => {
+  let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'SIDE_KW', kw: 'vigilance', on: true });
+  assert.ok(vigilant(s, db, { ref: 'bear' }) && !vigilant(s, db, { ref: 'bear', owner: 's1' }));   // the Survivor's switch is separate
+  assert.ok(!defender(s, db, { ref: 'bear' }) && defender(s, db, { ref: 'barrier' }));            // only vigilance; text counts
+  assert.ok(!vigilant(s, db, { ref: 'bear', kw: { vigilance: false } }));
+  s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', on: true });
+  assert.ok(defender(s, db, { ref: 'bear', owner: 's1' }) && !vigilant(s, db, { ref: 'bear', owner: 's1' }));
+  s = run(s, { t: 'SIDE_KW', kw: 'vigilance', on: false });
+  assert.ok(!vigilant(s, db, { ref: 'bear' }) && vigilant(s, db, { ref: 'angel' }));
+  assert.ok(sideKw(s, 's1', 'defender') && !sideKw(s, undefined, 'vigilance'));
 });
 
-test('each side switches each ability on its own; old boolean states still read as all on or all off', () => {
-  let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'AUTO_KW', kw: 'vigilance', on: false });
-  assert.ok(!vigilant(s, db, { ref: 'angel' }) && defender(s, db, { ref: 'barrier' }));     // only vigilance is by hand
-  assert.ok(vigilant(s, db, { ref: 'angel', owner: 's1' }));
-  s = run(s, { t: 'AUTO_KW', seat: 's1', kw: 'defender', on: false });
-  assert.ok(!defender(s, db, { ref: 'barrier', owner: 's1' }) && vigilant(s, db, { ref: 'angel', owner: 's1' }));
-  const old = game([]);
-  assert.ok(autoKw(old, undefined, 'vigilance'));
-  old.autoKw = true;
-  assert.ok(autoKw(old, undefined, 'defender'));
+test('old states with the "apply from card text" switches: ignored, text always counts', () => {
+  const old = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' });
   old.autoKw = false;
-  assert.ok(!autoKw(old, undefined, 'vigilance') && !autoKw(old, undefined, 'defender'));
+  old.seats.s1.autoKw = { vigilance: false };
+  assert.ok(vigilant(old, db, { ref: 'angel' }) && vigilant(old, db, { ref: 'angel', owner: 's1' }));
+  assert.ok(!vigilant(old, db, { ref: 'bear' }) && !sideKw(old, 's1', 'vigilance'));
 });
 
 test('defenders don\'t attack when the Horde attacks; vigilance attackers don\'t tap', () => {
@@ -234,7 +231,10 @@ test('defenders don\'t attack when the Horde attacks; vigilance attackers don\'t
   const after = run(s, { t: 'BEGIN_COMBAT', ids, tap: attackTaps(s, db, ids) });
   assert.ok(after.cards[bear].tapped && !after.cards[angel].tapped && !after.cards[barrier].attacking);
   assert.deepEqual(hordeAttackers(run(s, { t: 'KW', ids: [barrier], kw: 'defender', on: false }), db), [bear, barrier, angel]);
-  assert.deepEqual(hordeAttackers(run(s, { t: 'AUTO_KW', on: false }), db), [bear, barrier, angel]);
+  const allDef = run(s, { t: 'SIDE_KW', kw: 'defender', on: true });
+  assert.deepEqual(hordeAttackers(allDef, db), []);
+  const allVig = run(s, { t: 'SIDE_KW', kw: 'vigilance', on: true });
+  assert.deepEqual(attackTaps(allVig, db, hordeAttackers(allVig, db)), []);
 });
 
 test('all attack: untapped Horde creatures not attacking yet, even summoning sick, but not defenders', () => {
@@ -243,7 +243,8 @@ test('all attack: untapped Horde creatures not attacking yet, even summoning sic
   s.deck.haste = 'none';                                                // all of them are summoning sick
   s = run(s, { t: 'BEGIN_COMBAT', ids: [] }, { t: 'ATTACK', ids: [bear], v: true }, { t: 'TAP', ids: [zombie], v: true });
   assert.deepEqual(allAttackers(s, db), [angel]);
-  assert.deepEqual(allAttackers(run(s, { t: 'AUTO_KW', on: false }), db), [barrier, angel]);
+  assert.deepEqual(allAttackers(run(s, { t: 'SIDE_KW', kw: 'defender', on: true }), db), []);
+  assert.deepEqual(allAttackers(run(s, { t: 'KW', ids: [barrier], kw: 'defender', on: false }), db), [barrier, angel]);
 });
 
 test('Survivors can\'t mark a defender to attack, nor a tapped or summoning-sick creature', () => {
@@ -255,5 +256,6 @@ test('Survivors can\'t mark a defender to attack, nor a tapped or summoning-sick
   assert.ok(survivorCanAttack(s, db, s.cards[angel.id]) && !survivorCanAttack(s, db, s.cards[barrier.id]));
   const tapped = run(s, { t: 'TAP', ids: [bear.id], v: true });
   assert.ok(!survivorCanAttack(tapped, db, tapped.cards[bear.id]));
-  assert.ok(survivorCanAttack(run(s, { t: 'AUTO_KW', seat: 's1', on: false }), db, s.cards[barrier.id]));
+  assert.ok(!survivorCanAttack(run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', on: true }), db, s.cards[angel.id]));
+  assert.ok(survivorCanAttack(run(s, { t: 'SIDE_KW', kw: 'defender', on: true }), db, s.cards[angel.id]));   // the Horde's switch
 });

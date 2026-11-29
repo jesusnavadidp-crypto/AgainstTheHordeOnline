@@ -2,7 +2,7 @@
 // same reducer can later run on a server and be broadcast to all players.
 
 export const PILES = ['library', 'graveyard', 'exile'];
-// Keyword abilities players can force on or off per card (KW); missing means "from the card text".
+// Keyword abilities players can force on or off per card (KW); missing means "from the card text, or its side (SIDE_KW)".
 export const KW_TOGGLES = ['vigilance', 'defender'];
 // Each Survivor ("seat") has their own zones. Their cards carry `owner: seatId`.
 export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stolen'];
@@ -176,6 +176,8 @@ export function reduce(s0, a) {
   const s = structuredClone(s0);
   s.seats ||= {};                      // games saved before Survivor decks existed
   s.sTurn ||= 1;
+  delete s.autoKw;                     // old "apply abilities from card text" switches: text always counts now
+  for (const x of Object.values(s.seats)) delete x.autoKw;
   const z = s.zones;
   switch (a.t) {
     case 'MOVE': {
@@ -585,23 +587,20 @@ export function reduce(s0, a) {
         if (typeof a.on === 'boolean') c.kw = { ...c.kw, [a.kw]: a.on };
         else if (c.kw) { delete c.kw[a.kw]; if (!Object.keys(c.kw).length) delete c.kw; }
       }
-      log(s, `${names(s, ids)}: ${a.kw} ${a.on === true ? 'always on' : a.on === false ? 'always off' : 'from the card text'}.`);
+      log(s, `${names(s, ids)}: ${a.kw} ${a.on === true ? 'always on' : a.on === false ? 'always off' : 'from its card text and side'}.`);
       break;
     }
-    case 'AUTO_KW': {
-      // Whether a side (a seat, or the Horde without one) applies a keyword ability (kw), or all of them
-      // (no kw), from card text. Stored as the keywords switched off: { vigilance: false }; none: no field.
-      // Old states saved one boolean for all of them (false: all off).
+    case 'SIDE_KW': {
+      // Gives a keyword ability (kw) to every creature on a side (a seat, or the Horde without one), on top
+      // of card text. Stored as the abilities switched on: { vigilance: true }; none: no field.
       const seat = a.seat === undefined ? null : seatOf(s, a.seat);
       if (a.seat !== undefined && !seat) break;
-      if (a.kw !== undefined && !KW_TOGGLES.includes(a.kw)) break;
-      const o = seat || s;
-      const off = o.autoKw === false ? Object.fromEntries(KW_TOGGLES.map(k => [k, false]))
-        : o.autoKw && typeof o.autoKw === 'object' ? { ...o.autoKw } : {};
-      for (const k of a.kw ? [a.kw] : KW_TOGGLES) if (a.on) delete off[k]; else off[k] = false;
-      if (Object.keys(off).length) o.autoKw = off; else delete o.autoKw;
-      const what = a.kw ? a.kw[0].toUpperCase() + a.kw.slice(1) : 'Abilities';
-      log(s, `${seat ? seat.name : 'The Horde'}: ${what} ${a.on ? 'applied automatically from card text' : 'handled by hand'}.`);
+      if (!KW_TOGGLES.includes(a.kw) || typeof a.on !== 'boolean') break;
+      const o = seat || s, all = { ...o.allKw };
+      if (a.on) all[a.kw] = true; else delete all[a.kw];
+      if (Object.keys(all).length) o.allKw = all; else delete o.allKw;
+      const who = seat ? seat.name : 'The Horde', what = a.kw[0].toUpperCase() + a.kw.slice(1);
+      log(s, `${who}: ${a.on ? `all creatures have ${what}` : `creatures no longer all have ${what}`}.`);
       break;
     }
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;

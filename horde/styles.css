@@ -105,6 +105,8 @@ body.show-attack .attack-zone { display: flex; }
 .card.tapped:hover .tilt { transform: rotate(90deg) scale(.9); }
 .card.tapped .face.front { filter: brightness(.78); }
 .card.sick .face.front { filter: saturate(.6); }
+/* A face-down card keeps the library's card back as it is: turned sideways already says tapped. */
+.card.facedown.tapped .face.front, .card.facedown.sick .face.front { filter: none; }
 .card.pacifist .face.front { filter: grayscale(.5); }
 .card.attacking .face.front { box-shadow: 0 0 0 2px var(--blood2), 0 0 22px rgba(255,90,70,.55); }
 .card.attacking .tilt { animation: menace 1.6s ease-in-out infinite; }

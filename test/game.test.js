@@ -301,33 +301,30 @@ test('a keyword set by hand ends when the card leaves the battlefield', () => {
   assert.equal(s.cards[t].kw, undefined);
 });
 
-test('AUTO_KW switches automatic abilities per side: the Horde, or one seat; no kw means all of them', () => {
+test('SIDE_KW switches one ability on for every creature of a side: the Horde, or one seat', () => {
   let s = withSeat(game([zombie]));
-  s = run(s, { t: 'AUTO_KW', on: false });
-  assert.deepEqual(s.autoKw, { vigilance: false, defender: false });
-  assert.equal(s.seats.s1.autoKw, undefined);
-  s = run(s, { t: 'AUTO_KW', seat: 's1', on: false }, { t: 'AUTO_KW', on: true });
-  assert.equal(s.autoKw, undefined);
-  assert.deepEqual(s.seats.s1.autoKw, { vigilance: false, defender: false });
-  assert.deepEqual(run(s, { t: 'AUTO_KW', seat: 'nobody', on: true }), s);
+  s = run(s, { t: 'SIDE_KW', kw: 'vigilance', on: true });
+  assert.deepEqual(s.allKw, { vigilance: true });
+  assert.equal(s.seats.s1.allKw, undefined);
+  assert.equal(s.log.at(-1).msg, 'The Horde: all creatures have Vigilance.');
+  s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', on: true }, { t: 'SIDE_KW', kw: 'vigilance', on: false });
+  assert.equal(s.allKw, undefined);                                    // nothing on: no field
+  assert.equal(s.log.at(-1).msg, 'The Horde: creatures no longer all have Vigilance.');
+  assert.deepEqual(s.seats.s1.allKw, { defender: true });
+  assert.deepEqual(run(s, { t: 'SIDE_KW', seat: 'nobody', kw: 'defender', on: true }), s);
+  assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'flying', on: true }), s);   // unknown keyword: ignored
+  assert.deepEqual(run(s, { t: 'SIDE_KW', on: true }), s);
 });
 
-test('AUTO_KW with a kw switches one ability per side, and reads old boolean states', () => {
-  let s = withSeat(game([zombie]));
-  s = run(s, { t: 'AUTO_KW', kw: 'vigilance', on: false });
-  assert.deepEqual(s.autoKw, { vigilance: false });
-  assert.equal(s.log.at(-1).msg, 'The Horde: Vigilance handled by hand.');
-  s = run(s, { t: 'AUTO_KW', kw: 'vigilance', on: true });
-  assert.equal(s.autoKw, undefined);                                   // all automatic again: no field
-  assert.equal(s.log.at(-1).msg, 'The Horde: Vigilance applied automatically from card text.');
-  s = run(s, { t: 'AUTO_KW', seat: 's1', kw: 'defender', on: false });
-  assert.deepEqual(s.seats.s1.autoKw, { defender: false });
-  assert.equal(s.autoKw, undefined);
-  // A room saved before: one boolean for all abilities.
+test('old "apply from card text" switches (autoKw) are dropped from saved states', () => {
   const old = withSeat(game([zombie]));
   old.autoKw = false;
-  assert.deepEqual(run(old, { t: 'AUTO_KW', kw: 'defender', on: true }).autoKw, { vigilance: false });
-  assert.deepEqual(run(old, { t: 'AUTO_KW', kw: 'flying', on: true }), old);   // unknown keyword: ignored
+  old.seats.s1.autoKw = { vigilance: false };
+  const s = run(old, { t: 'SIDE_KW', kw: 'defender', on: true });
+  assert.equal(s.autoKw, undefined);
+  assert.equal(s.seats.s1.autoKw, undefined);
+  assert.deepEqual(s.allKw, { defender: true });
+  assert.equal(old.autoKw, false);                                     // the input is untouched
 });
 
 test('poison: 10 counters lose the game, except against a poison Horde', () => {
