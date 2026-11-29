@@ -72,17 +72,17 @@ test('Space/Enter stay on a control only when it was reached with Tab, not after
 test('which zones each card key acts in', () => {
   const works = (k, zone, owned = false) => cardKeyWorks(k, zone, owned);
   for (const z of ['battlefield']) assert.ok(works('t', z));
-  for (const z of ['hand', 'stack', 'reveal', 'command', 'stolen']) assert.ok(!works('t', z), 't ' + z);
+  for (const z of ['hand', 'stack', 'reveal', 'command', 'area:1']) assert.ok(!works('t', z), 't ' + z);
   for (const z of ['battlefield', 'hand']) assert.ok(works('d', z), 'd ' + z);
-  for (const z of ['stack', 'reveal', 'stolen']) assert.ok(!works('d', z), 'd ' + z);
+  for (const z of ['stack', 'reveal', 'area:1']) assert.ok(!works('d', z), 'd ' + z);
   for (const z of ['battlefield', 'hand', 'stack']) assert.ok(works('e', z), 'e ' + z);
   assert.ok(!works('e', 'reveal'), 'a revealed card waits for Continue');
   assert.ok(works('h', 'battlefield') && !works('h', 'hand'));
   for (const k of ['+', '=', '-']) assert.ok(works(k, 'battlefield') && !works(k, 'hand'), k);
-  // P: any hand; a Survivor's command zone and the Horde cards they exiled and may play.
+  // P: any hand; a Survivor's command zone; any card in an area.
   assert.ok(works('p', 'hand') && works('p', 'hand', true));
-  assert.ok(works('p', 'command', true) && works('p', 'stolen', true));
-  assert.ok(!works('p', 'stolen', false) && !works('p', 'battlefield', true) && !works('p', 'stack'));
+  assert.ok(works('p', 'command', true) && works('p', 'area:1', true) && works('p', 'area:1', false));
+  assert.ok(!works('p', 'command', false) && !works('p', 'battlefield', true) && !works('p', 'stack'));
   assert.ok(!works('z', 'battlefield') && !works('n', 'hand'));
 });
 

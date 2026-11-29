@@ -23,11 +23,12 @@ test('a Horde attacker during combat: left click chooses a blocker; once blocked
   assert.equal(clickAction('battlefield', mine({ attacking: true }), 'combat'), 'tap');
 });
 
-test('left click plays a hand card (yours or the Horde\'s), your commander and the Horde cards you exiled to play', () => {
+test('left click plays a hand card (yours or the Horde\'s), your commander and any card in an area', () => {
   assert.equal(clickAction('hand', mine(), 'survivors'), 'play');
   assert.equal(clickAction('hand', horde(), 'main'), 'play');
   assert.equal(clickAction('command', mine(), 'survivors'), 'play');
-  assert.equal(clickAction('stolen', mine(), 'survivors'), 'play');
+  assert.equal(clickAction('area:1', mine(), 'survivors'), 'play');
+  assert.equal(clickAction('area:2', horde(), 'main'), 'play');                // a Horde card in an area
 });
 
 test('the reveal, the stack, graveyards, exile and libraries open the menu on a left click', () => {

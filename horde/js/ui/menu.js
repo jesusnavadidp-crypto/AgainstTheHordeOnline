@@ -21,11 +21,13 @@ export function openMenu(x, y, { title, max = 1, pile = max, amt = 1, items }) {
     m.innerHTML = `<h5><span>${esc(title)}</span>${max > 1 ? `<span>×${pile < max ? `${pile} of ${max}` : max}</span>` : ''}</h5>` +
       (max > 1 ? `<div class="amt">Apply to <button class="step sm" data-amt="-1">−</button><b class="num-edit" data-amt-edit title="Click to type a number">${store.menuState.amt}</b><button class="step sm" data-amt="1">+</button>${chips}</div>` : '') +
       items.map((it, i) => it === 'sep' ? '<div class="sep"></div>'
+        : typeof it.label === 'function' ? item({ ...it, label: it.label(store.menuState.amt) }, i)     // a label that names the amount
         : it.head ? `<div class="mh">${esc(it.head)}</div>`          // a section title
         : it.note ? `<div class="mnote">${esc(it.note)}</div>`
         : it.toggle ? `<button class="mi tgl ${it.check ? 'checked' : ''}" data-i="${i}" role="menuitemcheckbox" aria-checked="${!!it.check}"><span>${esc(it.label)}</span><span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}<i class="tg"></i></span></button>`   // an on/off switch
-        : `<button class="mi ${it.danger ? 'danger' : ''} ${it.check ? 'checked' : ''}" data-i="${i}"><span>${it.check !== undefined ? '<i class="ck"></i>' : ''}${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}</button>`).join('');
+        : item(it, i)).join('');
   };
+  const item = (it, i) => `<button class="mi ${it.danger ? 'danger' : ''} ${it.check ? 'checked' : ''}" data-i="${i}"><span>${it.check !== undefined ? '<i class="ck"></i>' : ''}${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}</button>`;
   draw();
   m._draw = draw;
   m.classList.add('on');

@@ -953,35 +953,68 @@ body.dragging #seat-hand .card .tilt { transform: none; }
 .s-thumbs { margin: 0 0 22px; } .s-name { top: clamp(84px, 11vh, 110px); }
 @media (max-width: 760px) { .s-name { top: 160px; } }
 
-/* "Exiled by you": Horde cards you may play, kept face up across the bottom of your board */
-.dock-board .lane-stolen { grid-column: 1 / -1; background: rgba(95,168,255,.05); border: 1px dashed rgba(95,168,255,.35); }
-.dock-board .lane-stolen::before { writing-mode: horizontal-tb; transform: none; top: 3px; left: 10px; color: #9fc8ff; }
-.dock-board .lane-stolen .row { padding-top: 14px; }
-#seat-stolen .card .face.front { box-shadow: 0 0 0 1px rgba(95,168,255,.6), 0 4px 12px rgba(0,0,0,.55); }
-body.dragging .dock-board .lane-stolen { display: block; min-height: 46px; }
 /* a card someone else owns, under your control */
 .card.borrowed .face.front { box-shadow: 0 0 0 2px #9fc8ff, 0 4px 12px rgba(0,0,0,.55); }
 
-/* second row of your board: lands | other permanents | exiled by you, side by side */
+/* second row of your board: lands | other permanents | your drop areas, side by side */
 .dock-board { display: flex !important; flex-direction: column !important; }
-.dock-board .lane-row { display: flex; gap: 14px; min-width: 0; }
+.dock-board .lane-row { display: flex !important; gap: 14px; min-width: 0; }
 .dock-board .lane-row > .lane { flex: 1 1 0; min-width: 0; }
-.dock-board .lane-row:not(:has(.card)) { display: none; }
-body.dragging .dock-board .lane-row { display: flex; }
-.dock-board .lane-stolen { flex-grow: 1; }
-
-/* "Exiled by you": a small fixed box, always on your board, like a pile */
-.dock-board .lane-row { display: flex !important; }
-.dock-board .lane-row > .lane-stolen { display: block; flex: 0 0 clamp(150px, 13vw, 230px); height: 104px; align-self: flex-start; overflow: hidden; padding: 4px 8px; }
-.dock-board .lane-stolen .row { padding-top: 16px; --cw: 46px !important; flex-wrap: nowrap; justify-content: flex-start; gap: 0; }
-#seat-stolen .card + .card { margin-left: -24px; }
-#seat-stolen .card:hover { z-index: 3; }
-.dock-board .lane-stolen:not(:has(.card))::after { content: 'Cards you exile from the Horde'; position: absolute; inset: 24px 10px 8px; display: grid; place-items: center;
-  text-align: center; font-size: 11px; color: var(--ink3); border: 1px dashed rgba(255,255,255,.12); border-radius: 8px; }
-.dock-board .lane-row > .lane:not(.lane-stolen):not(:has(.card)) { display: none; }
+.dock-board .lane-row > .lane:not(:has(.card)) { display: none; }
 body.dragging .dock-board .lane-row > .lane { display: block; }
-body.dock-compact .dock-board .lane-row { display: none !important; }
-.dock-board .lane-row > .lane-stolen { margin-left: auto; }
+body.dock-compact:not(.dragging) .dock-board .lane-row { display: none !important; }
+
+/* ---------- drop areas (areas.js): named piles of cards on a board ---------- */
+.areas { --cw: 40px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: stretch; gap: 8px; margin-left: auto; min-width: 0; }
+#hand-row { flex: 1 1 auto; min-width: 0; }
+.hand-wrap:has(.area) { display: flex; }
+.dock-board .lane-row > .areas { flex: 0 1 auto; max-width: 62%; align-self: flex-start; padding: 2px 0; }
+.area { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 3px 7px 6px; border-radius: 10px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 9%, transparent), color-mix(in srgb, var(--bg0) 45%, transparent));
+  border: 1px solid color-mix(in srgb, var(--gold) 32%, transparent); box-shadow: 0 4px 14px color-mix(in srgb, var(--bg0) 50%, transparent);
+  transition: box-shadow .2s, border-color .2s, background-color .2s; }
+.area.entering { animation: area-in .42s var(--ease) both; }
+@keyframes area-in { from { opacity: 0; transform: scale(.7) translateY(6px); } 60% { opacity: 1; transform: scale(1.04); } }
+.area-head { display: flex; align-items: baseline; gap: 4px; min-width: 0; max-width: calc(var(--cw) * 3 + 12px); font-size: 10.5px; line-height: 1.2; letter-spacing: .04em; }
+.area.collapsed .area-head { max-width: max(var(--cw), 74px); }
+.area-name { color: var(--gold2); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px; padding: 0 2px; margin: 0 -2px; }
+.area-name.editable { cursor: text; }
+.area-name.editable:hover { background: color-mix(in srgb, var(--gold) 16%, transparent); }
+.area-n { color: var(--ink); font-weight: 700; }
+.area-n:not(:empty)::before { content: '· '; color: var(--ink3); font-weight: 400; }
+.area-row { flex-wrap: nowrap; gap: 5px; min-height: calc(var(--cw) * 88 / 63); }
+.area.collapsed .area-row { display: none; }
+.card.in-area .face.front, .card.borrowed.in-area .face.front { box-shadow: 0 0 0 1px var(--gold), 0 4px 12px color-mix(in srgb, var(--bg0) 60%, transparent); }
+.area-tile { display: none; }
+.area.collapsed .area-tile { display: block; }
+.area-tile .pile-top.has { box-shadow: 0 0 0 1px var(--gold), 2px 2px 0 -1px var(--bg2), 4px 4px 0 -1px color-mix(in srgb, var(--gold) 45%, var(--bg2)), 0 6px 16px color-mix(in srgb, var(--bg0) 60%, transparent); }
+/* "+ New area": a slim dashed strip; while dragging it widens and glows like the other places to drop */
+.area-new { flex: 0 0 auto; width: 22px; min-height: calc(var(--cw) * 88 / 63 + 20px); display: grid; place-items: center; border-radius: 10px; cursor: pointer;
+  border: 1px dashed color-mix(in srgb, var(--gold) 35%, transparent); color: color-mix(in srgb, var(--gold2) 70%, var(--ink3));
+  font-size: 10px; font-weight: 600; letter-spacing: .08em; white-space: nowrap; overflow: hidden;
+  transition: width .25s var(--ease), background-color .2s, box-shadow .2s, color .2s, border-color .2s; }
+.area-new span { writing-mode: vertical-rl; transform: rotate(180deg); }
+.area-new:hover { color: var(--gold2); border-color: var(--gold); background: color-mix(in srgb, var(--gold) 6%, transparent); }
+.area-new .an-drag { display: none; }
+body.dragging .area-new { width: 86px; }
+body.dragging .area-new span { writing-mode: horizontal-tb; transform: none; }
+body.dragging .area-new .an-idle { display: none; }
+body.dragging .area-new .an-drag { display: inline; }
+body.dragging .area-new.drop-ok, body.dragging .area.drop-ok { outline: 2px dashed color-mix(in srgb, var(--gold) 45%, transparent); outline-offset: 2px; }
+.area-new.drop-hot, .area.drop-hot { outline: 2px solid var(--gold) !important; outline-offset: 2px; color: var(--gold2); border-color: var(--gold);
+  background-color: color-mix(in srgb, var(--gold) 12%, transparent); box-shadow: 0 0 26px color-mix(in srgb, var(--gold) 45%, transparent); }
+.area-new.drop-hot { animation: area-glow 1s ease-in-out infinite alternate; }
+@keyframes area-glow { to { box-shadow: 0 0 36px color-mix(in srgb, var(--gold) 65%, transparent); } }
+.area-new.drop-bad, .area.drop-bad { outline: 2px dashed var(--blood) !important; outline-offset: 2px; background-color: color-mix(in srgb, var(--blood) 6%, transparent); }
+.area .pile.drop-hot .pile-top, .area .pile.drop-bad .pile-top { outline: none !important; box-shadow: none; }
+.text-input { text-align: left !important; }
+@media (max-width: 760px) {
+  /* phones: areas wrap to a line of their own rather than squeezing the board */
+  .hand-wrap { flex-wrap: wrap; }
+  .areas, .dock-board .lane-row > .areas { flex: 1 0 100%; max-width: none; justify-content: flex-start; margin-left: 0; }
+  .dock-board .lane-row { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) { .area.entering, .area-new.drop-hot { animation: none; } }
 
 /* the mini pictures plus a dice that jumps to a random Horde */
 .s-thumbs-row { display: flex; align-items: flex-start; gap: 8px; max-width: min(1100px, calc(100vw - 32px)); }

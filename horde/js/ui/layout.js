@@ -144,13 +144,12 @@ function fitHand() {
   // Carousel: the cards beside a hovered card slide away so the big card covers none of them.
   row.style.setProperty('--push', Math.round(cw * (hz - 1) / 2 - ov + 10) + 'px');
 }
-// Two lanes: creatures on top; lands and other permanents side by side below, next to the small fixed
-// "Exiled by you" box. Each lane wraps.
-const STOLEN_BOX_H = 104;                                                      // that box's height (see styles)
+// Two lanes: creatures on top; lands and other permanents side by side below, next to this board's drop
+// areas (areas.js). Each lane wraps.
 function seatSpace() {
-  const box = $('.dock-board'), stolenBox = $('.lane-stolen');
-  return { W: box.clientWidth - 40, H: (box.clientHeight - 18) * 0.97,
-    side: { w: stolenBox?.offsetParent ? stolenBox.offsetWidth + 14 : 0, h: STOLEN_BOX_H } };
+  const box = $('.dock-board'), areas = $('#seat-areas');
+  const side = areas?.offsetParent && innerWidth > 760 ? { w: areas.offsetWidth + 14, h: areas.offsetHeight } : { w: 0, h: 0 };
+  return { W: box.clientWidth - 40, H: (box.clientHeight - 18) * 0.97, side };
 }
 function fitLanes(min, max) {
   const groups = [[$('#seat-creatures')], [$('#seat-lands'), $('#seat-other')]];

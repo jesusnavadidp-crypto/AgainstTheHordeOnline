@@ -1,4 +1,5 @@
 // Small pure helpers for the keyboard handler (no DOM at load, so tests can import them).
+import { isArea } from '../game.js';
 
 // Fields that take typed text: while one has focus, letters are typing, not shortcuts.
 // Checkboxes, radios, sliders and buttons don't take letters, so shortcuts still work after clicking one.
@@ -46,8 +47,8 @@ const KEY_ZONES = {
   '+': ['battlefield', 'exile'], '=': ['battlefield', 'exile'], '-': ['battlefield', 'exile'],
 };
 export function cardKeyWorks(k, zone, owned) {
-  // Play: from a hand, your command zone, or the Horde cards you exiled and may play.
-  if (k === 'p') return zone === 'hand' || (!!owned && ['command', 'stolen'].includes(zone));
+  // Play: from a hand, your command zone, or any area.
+  if (k === 'p') return zone === 'hand' || isArea(zone) || (!!owned && zone === 'command');
   return !!KEY_ZONES[k]?.includes(zone);
 }
 

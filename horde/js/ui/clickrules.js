@@ -1,5 +1,6 @@
 // What a left click does (Arena-style), as small pure helpers so tests can import them (no DOM at load).
 // Right click, or a long press on touch, always opens the card's full menu; Undo fixes a misclick.
+import { isArea } from '../game.js';
 
 // A left click on a card: its main action. `zone` as zoneOf names it, `c` the card (the top of its pile),
 // `phase` the game's phase. Returns 'tap', 'play', 'block' or 'menu' (open the full menu, as right click).
@@ -11,8 +12,9 @@ export function clickAction(zone, c, phase) {
     return 'tap';
   }
   if (zone === 'hand') return 'play';
-  // A Survivor's commander and the Horde cards they exiled to play: play, as P does.
-  if (zone === 'command' || zone === 'stolen') return c.owner ? 'play' : 'menu';
+  // A Survivor's commander, and any card in an area (on any board): play, as P does.
+  if (isArea(zone)) return 'play';
+  if (zone === 'command') return c.owner ? 'play' : 'menu';
   // The reveal and the stack (Resolved / Countered are buttons on the card), graveyards, exile,
   // libraries seen in a viewer: no one obvious action, so the menu.
   return 'menu';

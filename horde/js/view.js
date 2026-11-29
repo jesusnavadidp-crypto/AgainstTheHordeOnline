@@ -1,6 +1,6 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
-import { PILES, canAttack, survivorSick } from './game.js';
+import { PILES, areasOf, boardZones, canAttack, survivorSick } from './game.js';
 import { defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
 import { stackKey } from './copies.js';
@@ -17,10 +17,12 @@ let view = { me: null, seat: null };   // whose board is shown in the Survivor d
 const LANE_CONT = { cre: 'seat-creatures', oth: 'seat-other', land: 'seat-lands' };
 const onBattlefield = (s, c) => (c.owner ? s.seats?.[c.owner]?.zones.battlefield : s.zones.battlefield)?.includes(c.id);
 const isLib = z => z === 'library' || /:library$/.test(z || '');
+// An area with up to this many cards shows them side by side; more collapse into a pile tile (ui/areas.js).
+export const AREA_SPREAD = 3;
 
 function entities(s, db) {
   const out = { 'bf-creatures': [], 'bf-other': [], 'attack-lane': [], 'reveal-lane': [], 'stack-lane': [], 'hand-row': [],
-    'seat-creatures': [], 'seat-lands': [], 'seat-other': [], 'seat-hand': [], 'seat-stolen': [] };
+    'seat-creatures': [], 'seat-lands': [], 'seat-other': [], 'seat-hand': [] };
   const groups = new Map();
   // Attached cards (Auras, Equipment) are drawn tucked behind their host, so they and their
   // hosts never merge into a token or land stack.
@@ -48,7 +50,6 @@ function entities(s, db) {
         g.ids.push(id);
       } else out[cont].push({ key: 'c:' + id, ids: [id], cont });
     }
-    for (const id of seat.zones.stolen || []) out['seat-stolen'].push({ key: 'c:' + id, ids: [id], cont: 'seat-stolen' });
     if (view.seat === view.me) for (const id of seat.zones.hand) out['seat-hand'].push({ key: 'c:' + id, ids: [id], cont: 'seat-hand' });
   }
   for (const id of s.zones.battlefield) {
@@ -65,6 +66,12 @@ function entities(s, db) {
   }
   for (const [zn, cont] of [['reveal', 'reveal-lane'], ['stack', 'stack-lane'], ['hand', 'hand-row']])
     for (const id of s.zones[zn]) out[cont].push({ key: 'c:' + id, ids: [id], cont });
+  // Small areas of the Horde and of the board shown: their cards, in the area's row (#area-<id>, made by ui/areas.js).
+  for (const side of [null, ...(seat ? [seat.id] : [])]) for (const a of areasOf(s, side)) {
+    const ids = boardZones(s, side)?.[a.key] || [], cont = 'area-' + a.id;
+    if (!document.getElementById(cont)) continue;
+    out[cont] = ids.length <= AREA_SPREAD ? ids.map(id => ({ key: 'c:' + id, ids: [id], cont })) : [];
+  }
   // Put each host's attached cards just before it, in the host's lane.
   if (attachedTo.size) for (const cont in out) {
     const list = [];
@@ -134,6 +141,7 @@ function update(el, e, s, db) {
   el.classList.toggle('attached', !!e.attached);
   el.classList.toggle('borrowed', c.orig !== undefined);          // someone else owns it
   const seatBoard = ['seat-creatures', 'seat-other', 'seat-lands'].includes(e.cont);
+  el.classList.toggle('in-area', e.cont.startsWith('area-'));
   el.classList.toggle('sick', c.owner
     ? seatBoard && c.creature && !e.attached && survivorSick(s, c) && !hasKw(db, c, 'haste')
     : c.creature && e.cont === 'bf-creatures' && s.phase !== 'setup' && !canAttack(s, { ...c, tapped: false }) && !defender(s, db, c));

@@ -58,6 +58,8 @@
     <div class="hand-wrap" data-drop="hand">
       <span class="lane-label">Horde hand</span>
       <div class="row" id="hand-row"></div>
+      <!-- The Horde's drop areas (areas.js): "+ New area" first, so it grows to the left while dragging -->
+      <div class="areas" id="horde-areas" data-side=""></div>
     </div>
     <div class="bf-flow">
       <div class="row other" id="bf-other"></div>
@@ -108,7 +110,7 @@
         <div class="lane-row">
           <div class="lane lane-land" data-label="Lands" data-drop="s:battlefield" data-lk="land"><div class="row lands" id="seat-lands"></div></div>
           <div class="lane lane-oth" data-label="Other permanents" data-drop="s:battlefield" data-lk="oth"><div class="row other" id="seat-other"></div></div>
-          <div class="lane lane-stolen" data-label="Exiled by you" data-drop="s:stolen" title="Cards you exiled and may play. Drag a card here, or use “Exile from the top for me” on the Horde's library."><div class="row" id="seat-stolen"></div></div>
+          <div class="areas" id="seat-areas"></div>
         </div>
         <div class="dock-empty" id="dock-empty"></div>
       </div>
@@ -170,13 +172,13 @@
       <p><kbd>D</kbd><span>Destroy (to graveyard)</span></p>
       <p><kbd>E</kbd><span>Exile</span></p>
       <p><kbd>H</kbd><span>Return to hand</span></p>
-      <p><kbd>P</kbd><span>Play it (from your hand)</span></p>
+      <p><kbd>P</kbd><span>Play it (from a hand, your command zone or an area)</span></p>
       <p><kbd>A</kbd><span>Attack the Horde with it (your turn)</span></p>
       <p><kbd>B</kbd><span>Block it (a Horde attacker)</span></p>
       <p><kbd>+</kbd> / <kbd>−</kbd><span>Counters: +1/+1 on creatures, loyalty on planeswalkers, any counter on other cards</span></p>
       <p><kbd>F</kbd> / <kbd>R</kbd><span>Turn it over: a double-faced card transforms (in your hand too: it's played on that face), any other card turns face down or up</span></p>
       <h4>Mouse and touch</h4>
-      <p><kbd>Click</kbd><span>Main action: tap / untap on the battlefield, play from a hand, choose a blocker for a Horde attacker; other cards open their menu</span></p>
+      <p><kbd>Click</kbd><span>Main action: tap / untap on the battlefield, play from a hand or an area, choose a blocker for a Horde attacker; other cards open their menu</span></p>
       <p><kbd>Right click</kbd><span>Its full menu (also a long press on touch; Ctrl/⌘ click off the battlefield)</span></p>
       <p><kbd>Double click</kbd><span>Show it full screen; any click or Esc closes it</span></p>
       <p><kbd>Undo</kbd><span>Took the wrong action? Ctrl/⌘ Z</span></p>
@@ -185,6 +187,7 @@
       <p><kbd>Drag a pile</kbd><span>Takes its top cards: as many as the number next to Deal / Mill</span></p>
       <p><kbd>Wheel</kbd> / <kbd>+</kbd> / <kbd>−</kbd> / <kbd>1</kbd>–<kbd>9</kbd><span>While dragging: how many cards</span></p>
       <p><kbd>Shift drag</kbd><span>The whole stack</span></p>
+      <p><kbd>+ New area</kbd><span>Drop cards there to make a named area on that board (exiled cards you may play, suspended cards…); click its name to rename it</span></p>
       <p><kbd>Esc</kbd><span>Cancel the drag</span></p>
       <h4>Selecting several cards</h4>
       <p><kbd>Drag on empty table</kbd><span>Box: selects the cards it touches on that battlefield (touch: hold still first)</span></p>
@@ -194,7 +197,7 @@
       <p><kbd>Esc</kbd> / <kbd>Click empty table</kbd><span>Clear the selection</span></p>
       <h4>The Horde's library</h4>
       <p><kbd>M</kbd><span>Mill one card (mouse over the library)</span></p>
-      <p><kbd>Click</kbd><span>Library menu (exile, draw, reveal, search, shuffle)</span></p>
+      <p><kbd>Click</kbd><span>Library menu (exile, exile to a new area of yours, draw, reveal, search, shuffle)</span></p>
       <h4>In a menu</h4>
       <p><kbd>letter</kbd><span>The item showing that letter</span></p>
     </div>
