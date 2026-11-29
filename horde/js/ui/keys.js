@@ -6,14 +6,15 @@ import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch, undo } from './dispatch.js';
 import { primary } from './turn.js';
-import { afterResolve, castIds, flipCard } from './cards.js';
-import { closeMenu } from './menu.js';
+import { afterResolve, castIds, flipCard, playChooser } from './cards.js';
+import { closeMenu, menuBack } from './menu.js';
 import { closePanel, togglePanel } from './sidepanel.js';
 import { chooseBlocker } from './dock.js';
 import { hideZoom } from './zoom.js';
 import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, panelKeyTab, pileKeyAction, shortcutKey, worksWhileHordePlays } from './keyrules.js';
 import { hideCard, showingCard } from './showcard.js';
 import { clearSel, selIds } from './select.js';
+import { clickAction } from './clickrules.js';
 
 /* =================== keyboard =================== */
 // The card under the mouse, found from where the pointer last was rather than from :hover.
@@ -84,7 +85,11 @@ function letterKey(k) {
       case 'd': if (ok) { mv('graveyard').then(afterResolve); return true; } break;
       case 'e': if (ok) { mv('exile').then(afterResolve); return true; } break;
       case 'h': if (ok) { mv('hand'); return true; } break;
-      case 'p': if (ok) { castIds([id]); return true; } break;
+      case 'p': if (!ok) break;
+        // From an area, P asks how (face up, transformed, face down), as a click does; P again plays it face up.
+        if (clickAction(zone, c, store.state.phase) === 'choose') { const r = el.getBoundingClientRect(); playChooser(id, r.left + r.width / 2, r.top + r.height / 2); }
+        else castIds([id]);
+        return true;
       case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors' && (c.attacking || survivorCanAttack(store.state, db, c))) {
         // The selected creatures that can join (or leave) the attack as this one does.
         const go = ids.filter(i => { const x = store.state.cards[i]; return x.creature && !x.attacking === !c.attacking && (c.attacking || survivorCanAttack(store.state, db, x)); });
@@ -124,6 +129,8 @@ document.addEventListener('keydown', e => {
   if (showingCard()) { if (closesShownCard(e.key)) { e.preventDefault(); hideCard(); } return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.key === 'Escape') { if (!store.menuState) clearSel(); closeMenu(); hideZoom(); closePanel(); $$('.drawer.on, #viewer.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
+  // Backspace or ← in a submenu goes back to the menu it came from.
+  if ((e.key === 'Backspace' || e.key === 'ArrowLeft') && store.menuState && menuBack()) { e.preventDefault(); return; }
   const inGame = store.state && $('#setup').classList.contains('off');
   if ((e.key === '?' || (e.key === '/' && e.shiftKey)) && inGame) { toggleKeys(); return; }
   // While a dialog is open, or a key is held down, game keys do nothing (menus still take their letters).

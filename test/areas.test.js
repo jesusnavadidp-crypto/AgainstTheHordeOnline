@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AREA_NAME_MAX, areasOf, cleanAreaName, defaultAreaName, upgrade } from '../horde/js/game.js';
 import { ACTIONS, refusal, validAction } from '../horde/js/actions.js';
-import { dropPlan, pileSource } from '../horde/js/ui/droprules.js';
-import { clickAction } from '../horde/js/ui/clickrules.js';
+import { areaTargets, dropPlan, pileSource } from '../horde/js/ui/droprules.js';
+import { clickAction, playChoices, toTurn } from '../horde/js/ui/clickrules.js';
+import { face, isFaceDown } from '../horde/js/rules.js';
 import { cardKeyWorks } from '../horde/js/ui/keyrules.js';
 import { card, game, run, zoneOf } from './helpers.js';
 
@@ -161,11 +162,11 @@ test('permissions: only a Survivor fills or renames their own areas; anyone mana
   assert.equal(refusal(s, { t: 'AREA', ids: top(s, 1), seat: ME }, ME), null);
 });
 
-test('play from an area: a click or P plays it, onto the area board\'s battlefield (spells of the Horde to the stack)', () => {
+test('play from an area: a click or P asks how; dropped on a battlefield it plays, onto the area board\'s battlefield (spells of the Horde to the stack)', () => {
   let s = table();
   s = run(s, { t: 'AREA', ids: top(s, 1), seat: ME });
   const [z] = s.seats.s1.zones['area:1'];
-  assert.equal(clickAction('area:1', s.cards[z], 'survivors'), 'play');
+  assert.equal(clickAction('area:1', s.cards[z], 'survivors'), 'choose');
   assert.ok(cardKeyWorks('p', 'area:1', true) && cardKeyWorks('p', 'area:1', false));
   // dropped on your battlefield: played (it stays the Horde's card, under your control)
   s = apply(s, dropPlan(s, db, [z], { seat: ME, zone: 'battlefield' }, ME));
@@ -229,4 +230,109 @@ test('area actions: listed, accepted when well formed, refused when not', () => 
   const s = table();
   assert.deepEqual(run(s, { t: 'AREA', ids: top(s, 1), area: 9 }).zones.library, s.zones.library);
   assert.deepEqual(run(s, { t: 'AREA', ids: top(s, 1), area: 'constructor' }).zones.library, s.zones.library);
+});
+
+/* playing from an area: the chooser (owner's playtest, 2026-11-29) */
+const dfcDb = { ...db, wolf: { type: 'Creature — Human Werewolf', name: 'Village Wolf // Howling Wolf', power: '2', toughness: '2', back: { name: 'Howling Wolf', type: 'Creature — Werewolf', power: '4', toughness: '4' } } };
+// What playAs (cards.js) sends: a FLIP for the cards the wrong way up, then the play (castIds: a MOVE here).
+function playAs(s, ids, flipped) {
+  const turn = toTurn(ids.map(id => s.cards[id]), flipped);
+  const acts = [...(turn.length ? [{ t: 'FLIP', ids: turn, dfc: !!dfcDb[s.cards[turn[0]].ref]?.back }] : []), { t: 'MOVE', ids, to: 'battlefield' }];
+  for (const a of acts) assert.ok(validAction(a), JSON.stringify(a));
+  return run(s, ...acts);
+}
+
+test('the chooser is offered for cards in an area only (hand, commander, battlefield keep their own click)', () => {
+  const c = { id: 1, ref: 'zombie' };
+  for (const zone of ['area:1', 'area:7']) assert.equal(clickAction(zone, c, 'main'), 'choose');
+  assert.equal(clickAction('hand', c, 'main'), 'play');
+  assert.equal(clickAction('command', { ...c, owner: 's1' }, 'survivors'), 'play');
+  assert.equal(clickAction('battlefield', c, 'main'), 'tap');
+  assert.equal(clickAction('exile', c, 'main'), 'menu');
+});
+
+test('the chooser: Play, then Play transformed for a double-faced card, else Play face down', () => {
+  const one = playChoices(db.zombie, { id: 1, ref: 'zombie' });
+  assert.deepEqual(one.map(x => [x.label, x.flipped]), [['Play', false], ['Play face down', true]]);
+  assert.equal(one[0].kbd, 'P');                                              // P again plays it face up
+  const two = playChoices(dfcDb.wolf, { id: 2, ref: 'wolf' });
+  assert.deepEqual(two.map(x => [x.label, x.flipped, x.hint]), [['Play', false, undefined], ['Play transformed', true, 'Howling Wolf']]);
+  assert.ok(!two.some(x => x.how === 'down'));                                // a double-faced card can't also go face down
+  assert.deepEqual(playChoices(db.zombie, null), []);
+});
+
+test('play face down from an area: enters face down, a nameless 2/2, in one FLIP + play', () => {
+  let s = table();
+  s = run(s, { t: 'AREA', ids: top(s, 1), seat: ME });
+  const [z] = s.seats.s1.zones['area:1'];
+  s = playAs(s, [z], true);
+  assert.equal(where(s, z), 's1:battlefield');
+  assert.ok(isFaceDown(db, s.cards[z]));
+  assert.deepEqual([face(db, s.cards[z]).power, face(db, s.cards[z]).toughness], ['2', '2']);
+  assert.ok(!face(db, s.cards[z]).name);
+  assert.equal(s.areas[1], undefined);                                        // the emptied area went
+  // "Play": face up, no FLIP
+  let t = table();
+  t = run(t, { t: 'AREA', ids: top(t, 2), seat: ME });
+  const before = t.log.length, [a] = t.seats.s1.zones['area:1'];
+  t = playAs(t, [a], false);
+  assert.equal(t.cards[a].flipped, false);
+  assert.equal(t.log.length, before + 1);
+});
+
+test('play transformed from an area enters on its back face; "Play" turns a card transformed in the area back', () => {
+  let s = game([card('Village Wolf', { ref: 'wolf', creature: true })]);
+  s = run(s, { t: 'SEAT', seat: ME, name: 'Ann' });
+  s = run(s, { t: 'AREA', ids: top(s, 1), seat: ME });
+  const [w] = s.seats.s1.zones['area:1'];
+  const back = playAs(s, [w], true);
+  assert.equal(back.cards[w].flipped, true);
+  assert.equal(face(dfcDb, back.cards[w]).name, 'Howling Wolf');
+  // transformed while still in the area (its menu's Transform), then "Play": front face up
+  const t = run(s, { t: 'FLIP', ids: [w], dfc: true });
+  assert.deepEqual(toTurn([t.cards[w]], false), [w]);
+  assert.equal(playAs(t, [w], false).cards[w].flipped, false);
+});
+
+/* "Exile the top N to ›" and "Move to area ›": areas grouped by board */
+const heads = groups => groups.map(g => [g.head, g.lines.map(l => l.n == null ? l.label : `${l.label} (${l.n})`)]);
+
+test('area targets in a room: your board and the Horde\'s only, each board\'s areas then "New area"', () => {
+  let s = table();
+  s = run(s, { t: 'AREA', ids: top(s, 2), seat: ME });
+  s = run(s, { t: 'AREA', ids: top(s, 1) });
+  s = run(s, { t: 'AREA', ids: top(s, 1), seat: 's2' });
+  const g = areaTargets(s, db, top(s, 2), ME, true);
+  assert.deepEqual(heads(g), [['Your board', ['Exile 1 (2)', 'New area']], ['The Horde', ['Exile 1 (1)', 'New area']]]);
+  assert.deepEqual(g.map(x => x.side), [ME, null]);
+  // every line is a drop a room accepts from you
+  for (const ln of g.flatMap(x => x.lines)) for (const st of ln.plan.steps) assert.equal(refusal(s, st.a, ME), null);
+  // not sat down yet: your board still shows, sitting down first
+  const fresh = run(game([card('Zombie')]), { t: 'SEAT', seat: 's2', name: 'Bob' });
+  const f = areaTargets(fresh, db, top(fresh, 1), ME, true);
+  assert.deepEqual(heads(f), [['Your board', ['New area']], ['The Horde', ['New area']]]);
+  assert.equal(f[0].lines[0].plan.needSeat, ME);
+});
+
+test('area targets offline (hot seat): every seat\'s board too', () => {
+  let s = table();
+  s = run(s, { t: 'AREA', ids: top(s, 1), seat: 's2' });
+  const g = areaTargets(s, db, top(s, 3), ME, false);
+  assert.deepEqual(heads(g), [['Your board', ['New area']], ['The Horde', ['New area']], ["Bob's board", ['Exile 1 (1)', 'New area']]]);
+});
+
+test('exile the top N into an existing area, or into a new one, on the board chosen', () => {
+  let s = table();
+  s = run(s, { t: 'AREA', ids: top(s, 1), seat: ME });
+  const ids = top(s, 3);
+  const pick = (st, side, zone) => areaTargets(st, db, ids, ME, true).find(g => g.side === side).lines.find(l => l.zone === zone).plan;
+  // into your "Exile 1"
+  const a = apply(s, pick(s, ME, 'area:1'));
+  assert.equal(a.seats.s1.zones['area:1'].length, 4);
+  for (const id of ids) assert.equal(zoneOf(a, id), 'area:1');
+  // into a new area of the Horde's
+  const h = apply(s, pick(s, null, 'newarea'));
+  assert.deepEqual(areasOf(h, null).map(x => x.name), ['Exile 1']);
+  assert.deepEqual(h.zones[areasOf(h, null)[0].key], ids);
+  for (const id of ids) assert.equal(h.cards[id].owner, undefined);            // still the Horde's cards
 });

@@ -3,7 +3,8 @@
 import { isArea } from '../game.js';
 
 // A left click on a card: its main action. `zone` as zoneOf names it, `c` the card (the top of its pile),
-// `phase` the game's phase. Returns 'tap', 'play', 'block' or 'menu' (open the full menu, as right click).
+// `phase` the game's phase. Returns 'tap', 'play', 'choose' (ask how to play it: playChoices), 'block' or
+// 'menu' (open the full menu, as right click).
 export function clickAction(zone, c, phase) {
   if (!c) return null;
   if (zone === 'battlefield') {
@@ -12,13 +13,28 @@ export function clickAction(zone, c, phase) {
     return 'tap';
   }
   if (zone === 'hand') return 'play';
-  // A Survivor's commander, and any card in an area (on any board): play, as P does.
-  if (isArea(zone)) return 'play';
+  // Any card in an area (on any board): ask how to play it (face up, transformed, face down), as P does.
+  if (isArea(zone)) return 'choose';
+  // A Survivor's commander: play it.
   if (zone === 'command') return c.owner ? 'play' : 'menu';
   // The reveal and the stack (Resolved / Countered are buttons on the card), graveyards, exile,
   // libraries seen in a viewer: no one obvious action, so the menu.
   return 'menu';
 }
+
+// How a card in an area can be played (owner's playtest, 2026-11-29): face up; then transformed if it has a
+// back face, else face down (a nameless 2/2, the FLIP model: `flipped` means the back face on a double-faced
+// card and face down on any other, so a double-faced card can't also go face down). `d` is the card's data.
+// Each choice says which way up the card enters (`flipped`), the menu's label and a hint.
+export function playChoices(d, c) {
+  if (!c) return [];
+  const out = [{ how: 'front', label: 'Play', flipped: false, kbd: 'P' }];
+  if (d?.back) out.push({ how: 'back', label: 'Play transformed', flipped: true, hint: d.back.name });
+  else out.push({ how: 'down', label: 'Play face down', flipped: true, hint: '2/2' });
+  return out;
+}
+// Of `cards`, the ones to turn over (FLIP) before playing them `flipped` side up.
+export const toTurn = (cards, flipped) => cards.filter(c => c && !!c.flipped !== flipped).map(c => c.id);
 
 // A left click on a pile opens it: its menu or the pile viewer. The Horde's library opens its menu too
 // (owner's playtest, 2026-11-29): milling stays on M, so a stray click never mills.

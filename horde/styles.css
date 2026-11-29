@@ -71,8 +71,7 @@ input, textarea { font: inherit; color: var(--ink); }
 .row { display: flex; flex-wrap: wrap; gap: 14px 12px; align-items: flex-start; min-height: 0; }
 .row.creatures { flex: 1; align-content: flex-start; padding-top: 8px; }
 .row.other { --cw: clamp(64px, 5.6vw, 86px); }
-.hand-wrap { display: none; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 10px; background: rgba(0,0,0,.22); border: 1px solid var(--line); --cw: clamp(56px, 4.6vw, 70px); }
-.hand-wrap:has(.has-cards), body.dragging .hand-wrap { display: flex; }
+.hand-wrap { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 10px; background: rgba(0,0,0,.22); border: 1px solid var(--line); --cw: clamp(56px, 4.6vw, 70px); }
 .lane-label { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--ink3); white-space: nowrap; }
 .empty-hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink3); font-family: Cinzel, serif; font-size: 18px; pointer-events: none; }
 body.has-board .empty-hint { display: none; }
@@ -967,7 +966,14 @@ body.dock-compact:not(.dragging) .dock-board .lane-row { display: none !importan
 /* ---------- drop areas (areas.js): named piles of cards on a board ---------- */
 .areas { --cw: 40px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: stretch; gap: 8px; margin-left: auto; min-width: 0; }
 #hand-row { flex: 1 1 auto; min-width: 0; }
-.hand-wrap:has(.area) { display: flex; }
+/* The Horde's hand row is always there, so its "+ New area" strip shows where the Horde's areas go. With no
+   hand cards and no areas it's slim: just its label and the strip, laid flat, at the right. */
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) { padding-block: 2px; background: transparent; border-color: transparent; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .lane-label { opacity: .6; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) #hand-row { min-height: 0; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .area-new { width: auto; min-height: 22px; padding: 0 10px; opacity: .75; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .area-new:hover { opacity: 1; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .area-new span { writing-mode: horizontal-tb; transform: none; }
 .dock-board .lane-row > .areas { flex: 0 1 auto; max-width: 62%; align-self: flex-start; padding: 2px 0; }
 .area { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 3px 7px 6px; border-radius: 10px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 9%, transparent), color-mix(in srgb, var(--bg0) 45%, transparent));
@@ -1013,6 +1019,8 @@ body.dragging .area-new.drop-ok, body.dragging .area.drop-ok { outline: 2px dash
   .hand-wrap { flex-wrap: wrap; }
   .areas, .dock-board .lane-row > .areas { flex: 1 0 100%; max-width: none; justify-content: flex-start; margin-left: 0; }
   .dock-board .lane-row { flex-wrap: wrap; }
+  /* the slim Horde hand row keeps its strip on the same line */
+  body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .areas { flex: 0 0 auto; margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .area.entering, .area-new.drop-hot { animation: none; } }
 
@@ -1051,6 +1059,18 @@ body.dragging .area-new.drop-ok, body.dragging .area.drop-ok { outline: 2px dash
 .menu .mi.checked .tg { background: color-mix(in srgb, var(--gold) 70%, transparent); border-color: var(--gold); }
 .menu .mi.checked .tg::after { transform: translateX(12px); background: var(--ink); }
 .menu .mi.tgl.checked > span:first-child { color: var(--gold2); }
+/* submenus: › on the item that opens one, ‹ in the submenu's title to go back */
+.menu .mi .msub { margin-left: -6px; font-style: normal; font-size: 15px; line-height: 1; color: var(--ink3); transition: transform .15s var(--ease), color .15s; }
+.menu .mi:hover .msub { color: var(--gold2); transform: translateX(2px); }
+.menu .mi:has(.msub) { justify-content: flex-start; }
+.menu .mi:has(.msub) > span:first-child { margin-right: auto; }
+.menu h5:has(.mback) { justify-content: flex-start; align-items: center; }
+.menu h5:has(.mback) > span:last-child:not(:nth-child(2)) { margin-left: auto; }
+.menu .mback { flex: 0 0 auto; width: 22px; height: 22px; margin: -3px 0 -3px -4px; padding: 0; border: none; border-radius: 6px; background: rgba(255,255,255,.06);
+  color: var(--ink2); font-size: 15px; line-height: 1; cursor: pointer; transition: background .15s, color .15s; }
+.menu .mback:hover { background: color-mix(in srgb, var(--gold) 18%, transparent); color: var(--gold2); }
+.menu.sub-in { animation: menu-sub .18s var(--ease); }
+@keyframes menu-sub { from { opacity: .4; transform: translateX(10px); } }
 .tag.kw { background: rgba(217,180,91,.16); color: var(--gold2); }
 .tag.kw.off { background: rgba(255,255,255,.05); color: var(--ink3); }
 body:not(.phase-combat) #btn-all-attack { display: none; }

@@ -1,7 +1,7 @@
 // Drag and drop: what dropping cards on a place does, as small pure helpers so tests can import them
 // (no DOM at load). drag.js turns the press into `ids` and the place under the pointer into a target.
 // Every drop reuses existing actions (MOVE, MILL, TAKE, LANE, ORDER, ATTACH, AREA, or playing it like P).
-import { areaOf, isArea, zoneOf } from '../game.js';
+import { areaOf, areasOf, boardZones, isArea, zoneOf } from '../game.js';
 import { autoLane } from '../rules.js';
 
 // A press that moves less than this is a click, not a drag.
@@ -119,4 +119,29 @@ export function dropPlan(s, db, ids, t, me) {
   if (zone === 'library') return move(t.pos === 'bottom' ? 'Bottom of the library' : 'Top of the library');
   if (zone === 'hand') return move(tSeat ? 'To your hand' : "To the Horde's hand");
   return move({ graveyard: 'To the graveyard', exile: 'Exile', command: 'To the command zone' }[zone]);
+}
+
+/**
+ * Where `ids` can be put into an area, grouped by board, for the menus ("Exile the top N to ›", "Move to
+ * area ›"): [{ side, head, lines: [{ label, zone, n, plan }] }], each board's areas by name (n: cards in it) then
+ * "New area". Boards are those player `me` may change: their own (first, even before they sit down) and the
+ * Horde's; offline (hot seat, no room to refuse it) every seat at the table too. Each line's plan is the drop
+ * that area or "+ New area" would take (dropPlan), so menus and drag and drop follow the same rules.
+ */
+export function areaTargets(s, db, ids, me, online) {
+  const sides = [me, null, ...(online ? [] : Object.keys(s.seats || {}).filter(id => id !== me))];
+  const out = [];
+  for (const side of sides) {
+    // Offline nobody refuses: each board's drop is judged as its own player would make it.
+    const who = online ? me : side || me, lines = [];
+    for (const a of areasOf(s, side)) {
+      const plan = dropPlan(s, db, ids, { seat: side, zone: a.key }, who);
+      if (plan?.ok) lines.push({ label: a.name, zone: a.key, n: boardZones(s, side)?.[a.key]?.length || 0, plan });
+    }
+    const plan = dropPlan(s, db, ids, { seat: side, zone: 'newarea' }, who);
+    if (plan?.ok) lines.push({ label: 'New area', zone: 'newarea', n: null, plan });
+    const head = side === me ? 'Your board' : side ? `${s.seats?.[side]?.name || 'Survivor'}'s board` : 'The Horde';
+    if (lines.length) out.push({ side, head, lines });
+  }
+  return out;
 }
