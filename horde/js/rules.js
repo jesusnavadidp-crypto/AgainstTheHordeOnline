@@ -2,10 +2,19 @@
 // power/toughness and combat. Pure functions, so the tests in test/ can run them in Node.
 import { canAttack, seatOf, survivorSick, zoneOf } from './game.js';
 
-// The face a card shows: the back of a double-faced card once it has transformed.
+// The usual Magic card back (the same picture as the Horde's library), shown on a face-down card.
+export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
+// Any card can be turned face down (FLIP); a double-faced card turns to its other face instead.
+// A face-down permanent is a 2/2 with no name, no text and no abilities.
+const FACE_DOWN = Object.freeze({ name: '', type: '', text: '', cost: '', power: '2', toughness: '2', img: CARD_BACK, large: CARD_BACK, faceDown: true });
+export const isFaceDown = (db, c) => !!c?.flipped && !db[c?.ref]?.back;
+/** Whether a card can be turned over in this zone: a double-faced card anywhere, any other card on the battlefield or in a hand. */
+export const canTurnOver = (db, c, zone) => !!c && (!!db[c.ref]?.back || zone === 'battlefield' || zone === 'hand');
+
+// The face a card shows: the back of a double-faced card once it has transformed, or nothing at all face down.
 export function face(db, c) {
   const d = db[c?.ref] || {};
-  if (!d.back) return d;
+  if (!d.back) return c?.flipped ? FACE_DOWN : d;
   return c?.flipped ? { ...d, ...d.back } : { ...d, name: d.name.split(' // ')[0] };
 }
 
@@ -40,6 +49,7 @@ export function survivorCanAttack(s, db, c) {
 
 // Lane on a Survivor's board: the player's choice, else by the face that's up.
 export function autoLane(db, c) {
+  if (isFaceDown(db, c)) return 'cre';                    // a face-down permanent is a creature
   const t = face(db, c).type || '';
   return /\bCreature\b/.test(t) || (!t && c.creature) ? 'cre' : /\bLand\b/.test(t) ? 'land' : 'oth';
 }

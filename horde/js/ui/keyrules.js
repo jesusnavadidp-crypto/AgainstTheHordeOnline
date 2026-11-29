@@ -51,7 +51,13 @@ export function cardKeyWorks(k, zone, owned) {
   return !!KEY_ZONES[k]?.includes(zone);
 }
 
-// Transform (turn a double-faced card to its other face): F, and R as a second key.
+// Keys over a pile rather than a card (piles are hovered by their id: 'library' is the Horde's library).
+// M mills one card off the Horde's library, as the library menu's Mill does.
+export function pileKeyAction(k, pile) {
+  return k === 'm' && pile === 'library' ? 'mill' : null;
+}
+
+// Turn a card over: F, and R as a second key (a double-faced card transforms, any other turns face down or up).
 export const isFlipKey = k => k === 'f' || k === 'r';
 
 // While a card is shown full screen (double click), these keys close it; any other key does nothing.

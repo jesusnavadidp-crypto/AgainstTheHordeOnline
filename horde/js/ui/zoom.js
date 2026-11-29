@@ -51,10 +51,11 @@ export function showZoom(t) {
   }
   if (c.flashback) tags.push('<span class="tag">Recast from graveyard</span>');
   if (db[c.ref]?.back) tags.push(`<span class="tag hot">Double-faced · F to transform${c.flipped ? ' back' : ''}</span>`);
+  else if (d.faceDown) tags.push('<span class="tag hot">Face down: a 2/2 with no name or abilities · F to turn face up</span>');
   if (isWalker(db, c) && zone === 'battlefield') tags.push(`<span class="tag hot">Loyalty ${(parseInt(d.loyalty) || 0) + (c.loy || 0)}</span>`);
   if (c.marks) tags.push(`<span class="tag">${c.marks} counter${c.marks > 1 ? 's' : ''}</span>`);
   if (c.commander && c.deaths) tags.push(`<span class="tag">Died ${c.deaths}×</span>`);
-  z.querySelector('.zoom-info').innerHTML = `<h4>${esc(d.name || c.name)} <span class="t">${esc(d.cost || '')}</span></h4><div class="t">${esc(d.type || '')}</div>${d.text ? `<div class="o">${esc(d.text)}</div>` : ''}<div class="tags">${tags.join('')}</div>`;
+  z.querySelector('.zoom-info').innerHTML = `<h4>${esc(d.faceDown ? 'Face-down card' : d.name || c.name)} <span class="t">${esc(d.cost || '')}</span></h4><div class="t">${esc(d.type || '')}</div>${d.text ? `<div class="o">${esc(d.text)}</div>` : ''}<div class="tags">${tags.join('')}</div>`;
   const r = t.getBoundingClientRect();
   z.classList.toggle('left', r.left + r.width / 2 > innerWidth * 0.58);
   z.classList.add('on');

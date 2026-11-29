@@ -1,7 +1,7 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
 import { PILES, canAttack, survivorSick } from './game.js';
-import { face, hasKw, autoLane, isWalker, power, survivorCanAttack } from './rules.js';
+import { canTurnOver, defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack, vigilant } from './rules.js';
 import { chunks } from './stacks.js';
 
 const els = new Map();          // entity key -> element
@@ -56,7 +56,7 @@ function entities(s, db) {
     const c = s.cards[id];
     const cont = c.attacking ? 'attack-lane' : c.creature ? 'bf-creatures' : 'bf-other';
     if (c.token && !attachedTo.has(id)) {
-      const key = `g:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${kwKey(c)}`;
+      const key = `g:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${+!!c.flipped}|${kwKey(c)}`;
       let g = groups.get(key);
       if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
       g.ids.push(id);
@@ -96,7 +96,7 @@ function cardShell() {
   const el = document.createElement('div');
   el.className = 'card';
   el.innerHTML = `<div class="tilt"><div class="inner"><div class="face front"><img alt="" draggable="false"><div class="fallback"></div></div><div class="face back"></div></div></div>
-    <div class="origin"></div><div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><button class="act flipb" data-act="flip" title="Transform (F)">⟲</button><div class="acts"></div>`;
+    <div class="origin"></div><div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><div class="badge kws"></div><button class="act flipb" data-act="flip" title="Transform (F)">⟲</button><div class="acts"></div>`;
   return el;
 }
 
@@ -113,8 +113,18 @@ export const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;'
 function update(el, e, s, db) {
   const c = s.cards[e.ids[0]];
   const d = face(db, c);
-  setFace(el, d, d.back ? d.name : c.name);
-  el.classList.toggle('dfc', !!db[c.ref]?.back);
+  const dfc = !!db[c.ref]?.back, down = isFaceDown(db, c);
+  setFace(el, d, d.back ? d.name : down ? 'Face down' : c.name);
+  el.classList.toggle('dfc', dfc);
+  // Turning a card face down or up: a quick half turn as the picture changes.
+  if (el._down !== undefined && el._down !== down && DUR && !el._isNew) el.querySelector('.inner').animate([{ transform: 'rotateY(90deg)' }, { transform: 'none' }], { duration: 280, easing: EASE });
+  el._down = down;
+  el.classList.toggle('facedown', down);
+  // The flip button: a double-faced card in any zone; any other card on the battlefield or in a hand.
+  const flippable = canTurnOver(db, c, ['reveal-lane', 'stack-lane', 'seat-stolen'].includes(e.cont) ? null : 'battlefield');
+  el.classList.toggle('can-flip', flippable);
+  const fb0 = el.querySelector('.flipb'), ft = dfc ? 'Transform (F)' : c.flipped ? 'Turn face up (F)' : 'Turn face down (F)';
+  if (fb0.title !== ft) fb0.title = ft;
   const n = e.ids.length;
   el.classList.toggle('tapped', c.tapped);
   el.classList.toggle('attacking', c.attacking);
@@ -141,7 +151,7 @@ function update(el, e, s, db) {
   el.querySelector('.count').textContent = n > 1 ? '×' + n : '';
   el.querySelector('.ctr').textContent = c.counters ? (c.counters > 0 ? '+' : '') + c.counters + '/' + (c.counters > 0 ? '+' : '') + c.counters : '';
   const pt = el.querySelector('.pt');
-  if (c.creature && !isWalker(db, c) && onBattlefield(s, c)) {
+  if ((c.creature || down) && !isWalker(db, c) && onBattlefield(s, c)) {
     const { p, t } = power(s, db, c);
     pt.textContent = `${p}/${t}`;
     pt.classList.toggle('buffed', c.counters + (c.owner ? 0 : s.anthem) > 0);
@@ -151,6 +161,13 @@ function update(el, e, s, db) {
   const base = parseInt(d?.loyalty);
   loy.textContent = isWalker(db, c) && onBattlefield(s, c) ? String((isNaN(base) ? 0 : base) + (c.loy || 0)) : '';
   el.querySelector('.mk').textContent = c.marks ? '◆ ' + c.marks : '';
+  // Keyword abilities the table applies (from the text, or set by hand from the card's menu: outlined).
+  let kws = '';
+  if (c.creature && !e.attached && onBattlefield(s, c))
+    for (const [kw, label, on] of [['vigilance', 'Vigilance', vigilant], ['defender', 'Defender', defender]])
+      if (on(s, db, c)) kws += `<span class="${typeof c.kw?.[kw] === 'boolean' ? 'set' : ''}">${label}</span>`;
+  const kwb = el.querySelector('.kws');
+  if (kwb.innerHTML !== kws) kwb.innerHTML = kws;
 
   // contextual action buttons on the card
   let acts = '';

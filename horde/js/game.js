@@ -416,10 +416,11 @@ export function reduce(s0, a) {
       break;
     }
     case 'FLIP': {
-      // Double-faced cards: show the other face.
+      // Turn cards over: a double-faced card (`dfc`, the client knows from card data) shows its other
+      // face; any other card turns face down, or back up.
       const ids = [...new Set(a.ids || [])].filter(id => s.cards[id]);
       for (const id of ids) s.cards[id].flipped = !s.cards[id].flipped;
-      if (ids.length) log(s, `${names(s, ids)} transformed.`);
+      if (ids.length) log(s, `${names(s, ids)} ${a.dfc ? 'transformed' : s.cards[ids[0]].flipped ? 'turned face down' : 'turned face up'}.`);
       break;
     }
     case 'CMD_DEATH': {

@@ -381,6 +381,25 @@ test('FLIP transforms a double-faced card and back', () => {
   assert.equal(run(s, { t: 'FLIP', ids: [id] }).cards[id].flipped, false);
 });
 
+test('FLIP on a card that is not double-faced turns it face down, then face up, and the log says so', () => {
+  let s = castTop(game([titan]), 1);
+  const id = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'FLIP', ids: [id] });
+  assert.equal(s.cards[id].flipped, true);
+  assert.equal(s.log.at(-1).msg, 'Grave Titan turned face down.');
+  s = run(s, { t: 'FLIP', ids: [id] });
+  assert.equal(s.cards[id].flipped, false);
+  assert.equal(s.log.at(-1).msg, 'Grave Titan turned face up.');
+  assert.equal(run(s, { t: 'FLIP', ids: [id], dfc: true }).log.at(-1).msg, 'Grave Titan transformed.');
+});
+
+test('a face-down card turns face up when it leaves the battlefield', () => {
+  let s = castTop(game([titan]), 1);
+  const id = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'FLIP', ids: [id] }, { t: 'MOVE', ids: [id], to: 'graveyard' });
+  assert.equal(s.cards[id].flipped, false);
+});
+
 test('a revealed card turned to its other face is cast on that face; it resolves back to its front', () => {
   let s = run(game([card('Spell // Land', { spell: true })]), { t: 'REVEAL' });
   const id = idOf(s, 'Spell // Land');

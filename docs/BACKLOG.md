@@ -51,9 +51,17 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Stacking: cap at 5 copies side by side (see Decisions).
 - [x] Side panel with Tokens, Abilities, Game log and Shortcuts tabs (see Decisions); the per-side ⚙ chips move into its Abilities tab.
 
+## Wave 3 fixes, round 2 (2026-11-29)
+
+- [x] Any card can be turned face down (F / R, the ⟲ button on hover, or the menu's "Turn face down"), on the battlefield or in a hand: it shows the Magic card back and counts as a nameless 2/2 with no abilities. Double-faced cards still transform. The log says "turned face down" / "turned face up".
+- [x] Abilities toggles "did nothing": they worked, but nothing showed on the card, right click didn't open the menu, and a long card menu ran off the bottom of the screen. Cards now show Vigilance / Defender chips (outlined when set by hand), right click opens the card's menu, and long menus fit and scroll.
+- [x] M over the Horde library mills one card (it only worked with the library menu open).
+- [x] Big reveal: the card is sized from the space left between the caption and Continue, so Continue never runs off the screen (it did on tall windows, e.g. 1080 px).
+- [x] Removed the gold progress bar under the Horde library.
+
 ## Wave 4: interaction model
 
-- [ ] The new click model (see Decisions).
+- [ ] The new click model (see Decisions). Right click already opens a card's menu (round 2 fixes).
 - [ ] Drag anything anywhere, e.g. the top card of the Horde library into your hand or exile, using the number selector to drag several.
 - [ ] Box selection: drag on empty table to select several cards, then drag them together.
 - [ ] Since wave 3, identical cards spread into sub-stacks, so a menu's "Apply to N" only reaches the clicked sub-stack. Box selection (or an "all copies" option) should let one action hit every copy again.

@@ -41,6 +41,8 @@ test('actions the app sends are accepted', () => {
     { t: 'AUTO_KW', on: false },
     { t: 'REVEAL_OK', n: 2 },
     { t: 'AUTO_KW', seat: 'a1b2-c3', on: true },
+    { t: 'FLIP', ids: [1] },
+    { t: 'FLIP', ids: [1], dfc: true },
   ];
   for (const a of ok) assert.ok(validAction(a), JSON.stringify(a));
 });
@@ -71,6 +73,7 @@ test('malformed actions are rejected', () => {
     { t: 'REVEAL_OK', n: 0 },
     { t: 'REVEAL_OK', n: 1.5 },
     { t: 'AUTO_KW', seat: '__proto__', on: true },
+    { t: 'FLIP', ids: [1], dfc: 'yes' },
   ];
   for (const a of bad) assert.ok(!validAction(a), JSON.stringify(a));
 });

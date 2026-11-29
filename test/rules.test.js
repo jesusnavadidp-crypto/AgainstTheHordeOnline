@@ -1,7 +1,7 @@
 // Card rules and combat (horde/js/rules.js), with a fake Scryfall `db`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack } from '../horde/js/rules.js';
+import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK } from '../horde/js/rules.js';
 import { card, game, run, skipSetup, castTop } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });
@@ -126,6 +126,33 @@ test('double-faced cards: the front face, or the back once transformed', () => {
   assert.ok(!hasKw(db, { ref: 'wolf' }, 'trample'));
   const s = game([]);
   assert.equal(power(s, db, { ref: 'wolf', flipped: true, counters: 1 }).p, 5);
+});
+
+test('a face-down card (not double-faced) is a nameless 2/2 with no text or abilities, showing the card back', () => {
+  const c = { ref: 'angel', flipped: true, counters: 0 };              // a 4/4 with flying and vigilance, face down
+  const f = face(db, c);
+  assert.equal(f.name, '');
+  assert.equal(f.text, '');
+  assert.equal(f.type, '');
+  assert.equal(f.img, CARD_BACK);
+  assert.ok(isFaceDown(db, c));
+  assert.ok(!isFaceDown(db, { ref: 'wolf', flipped: true }), 'a transformed double-faced card is face up');
+  assert.ok(!hasKw(db, c, 'vigilance'));
+  assert.ok(!vigilant(game([]), db, c));
+  assert.deepEqual(keywords(db, { ref: 'golem', flipped: true }), keywords(db, { ref: 'zombie' }));
+  assert.deepEqual(power(game([]), db, { ...c, counters: 1 }), { p: 3, t: 3, raw: true });
+  assert.equal(autoLane(db, { ref: 'forest', flipped: true }), 'cre');
+  assert.ok(!isWalker(db, { ref: 'jace', flipped: true }));
+  assert.equal(face(db, { ref: 'angel' }).text, 'Flying, vigilance', 'face up again: the card itself');
+});
+
+test('any card turns over on the battlefield or in a hand; double-faced cards anywhere', () => {
+  assert.ok(canTurnOver(db, { ref: 'bear' }, 'battlefield'));
+  assert.ok(canTurnOver(db, { ref: 'bear' }, 'hand'));
+  assert.ok(!canTurnOver(db, { ref: 'bear' }, 'reveal'));
+  assert.ok(!canTurnOver(db, { ref: 'bear' }, 'graveyard'));
+  assert.ok(canTurnOver(db, { ref: 'wolf' }, 'reveal'));
+  assert.ok(!canTurnOver(db, null, 'battlefield'));
 });
 
 test('power counts counters, and the Horde bonus on Horde cards only', () => {
