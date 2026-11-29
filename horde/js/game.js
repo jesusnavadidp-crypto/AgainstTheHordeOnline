@@ -2,8 +2,9 @@
 // same reducer can later run on a server and be broadcast to all players.
 
 export const PILES = ['library', 'graveyard', 'exile'];
-// Keyword abilities players can force on or off per card (KW); missing means "from the card text, or its side (SIDE_KW)".
+// Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
 export const KW_TOGGLES = ['vigilance', 'defender'];
+export const kwName = kw => kw[0].toUpperCase() + kw.slice(1);
 // Each Survivor ("seat") has their own zones. Their cards carry `owner: seatId`.
 export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stolen'];
 // 'stolen': cards a Survivor exiled from someone else (usually the Horde's library) and may play.
@@ -176,8 +177,15 @@ export function reduce(s0, a) {
   const s = structuredClone(s0);
   s.seats ||= {};                      // games saved before Survivor decks existed
   s.sTurn ||= 1;
-  delete s.autoKw;                     // old "apply abilities from card text" switches: text always counts now
-  for (const x of Object.values(s.seats)) delete x.autoKw;
+  for (const o of [s, ...Object.values(s.seats)]) {
+    delete o.autoKw;                   // old "apply abilities from card text" switches: text always counts now
+    if (o.allKw) {                     // old "every creature has it" switches: Active now
+      const v = { ...o.sideKw };
+      for (const kw in o.allKw) if (o.allKw[kw] === true && KW_TOGGLES.includes(kw)) v[kw] ??= true;
+      if (Object.keys(v).length) o.sideKw = v;
+      delete o.allKw;
+    }
+  }
   const z = s.zones;
   switch (a.t) {
     case 'MOVE': {
@@ -578,7 +586,7 @@ export function reduce(s0, a) {
       break;
     }
     case 'KW': {
-      // Force a keyword on (true) or off (false) on cards, or back to automatic (null).
+      // Switch a keyword on (true) or off (false) on cards, overriding their side and text, or unset it (null).
       if (!KW_TOGGLES.includes(a.kw)) break;
       const ids = [...new Set(a.ids || [])].filter(id => s.cards[id]);
       if (!ids.length) break;
@@ -587,21 +595,28 @@ export function reduce(s0, a) {
         if (typeof a.on === 'boolean') c.kw = { ...c.kw, [a.kw]: a.on };
         else if (c.kw) { delete c.kw[a.kw]; if (!Object.keys(c.kw).length) delete c.kw; }
       }
-      log(s, `${names(s, ids)}: ${a.kw} ${a.on === true ? 'always on' : a.on === false ? 'always off' : 'from its card text and side'}.`);
+      log(s, `${names(s, ids)}: ${kwName(a.kw)} ${a.on === true ? 'on' : a.on === false ? 'off' : 'back to its side\'s setting'}.`);
       break;
     }
     case 'SIDE_KW': {
-      // Gives a keyword ability (kw) to every creature on a side (a seat, or the Horde without one), on top
-      // of card text. Stored as the abilities switched on: { vigilance: true }; none: no field.
+      // A side's setting for one keyword (a seat, or the Horde without one): true (Active: every creature on
+      // that side has it), false (Inactive: none has it) or null (Auto: each card follows its text). Stored as
+      // sideKw: { vigilance: true, defender: false }; Auto is no entry. It's a standing rule, so creatures
+      // entering later are covered too. The last change wins: card switches for it on that side's cards go.
       const seat = a.seat === undefined ? null : seatOf(s, a.seat);
       if (a.seat !== undefined && !seat) break;
-      if (!KW_TOGGLES.includes(a.kw) || typeof a.on !== 'boolean') break;
-      const o = seat || s, all = { ...o.allKw };
-      if (a.on) all[a.kw] = true; else delete all[a.kw];
-      if (Object.keys(all).length) o.allKw = all; else delete o.allKw;
+      if (!KW_TOGGLES.includes(a.kw) || !(a.v === null || typeof a.v === 'boolean')) break;
+      const o = seat || s, v = { ...o.sideKw };
+      if (a.v === null) delete v[a.kw]; else v[a.kw] = a.v;
+      if (Object.keys(v).length) o.sideKw = v; else delete o.sideKw;
+      for (const id of seat ? seat.zones.battlefield : z.battlefield) {
+        const c = s.cards[id];
+        if (!c?.kw || typeof c.kw[a.kw] !== 'boolean') continue;
+        delete c.kw[a.kw]; if (!Object.keys(c.kw).length) delete c.kw;
+      }
       // Not "Name: …": in a room the log already puts the player's name in front of their own line.
-      const who = seat ? `${seat.name}'s creatures` : "The Horde's creatures", what = a.kw[0].toUpperCase() + a.kw.slice(1);
-      log(s, `${who} ${a.on ? `all have ${what}` : `no longer all have ${what}`}.`);
+      const who = seat ? `${seat.name}'s` : "The Horde's", what = kwName(a.kw);
+      log(s, a.v === null ? `${who} ${what} follows card text again.` : `${who} creatures all ${a.v ? 'have' : 'lack'} ${what}.`);
       break;
     }
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;

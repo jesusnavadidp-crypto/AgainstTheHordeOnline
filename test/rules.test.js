@@ -1,7 +1,7 @@
 // Card rules and combat (horde/js/rules.js), with a fake Scryfall `db`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, peekFace } from '../horde/js/rules.js';
+import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, kwState, peekFace } from '../horde/js/rules.js';
 import { card, game, run, skipSetup, castTop } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });
@@ -202,24 +202,38 @@ test('a value forced on the card wins over its text, either way', () => {
   assert.ok(kwOn(s, db, { ref: 'angel', kw: { defender: false } }, 'vigilance'));     // other keywords stay automatic
 });
 
-test('a side switched on gives the ability to all its creatures; text still counts; cards set by hand win', () => {
-  let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'SIDE_KW', kw: 'vigilance', on: true });
-  assert.ok(vigilant(s, db, { ref: 'bear' }) && !vigilant(s, db, { ref: 'bear', owner: 's1' }));   // the Survivor's switch is separate
+test('a side setting: Active gives the ability to all its creatures, Inactive takes it away, Auto follows text', () => {
+  let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'SIDE_KW', kw: 'vigilance', v: true });
+  assert.ok(vigilant(s, db, { ref: 'bear' }) && !vigilant(s, db, { ref: 'bear', owner: 's1' }));   // the Survivor's setting is separate
   assert.ok(!defender(s, db, { ref: 'bear' }) && defender(s, db, { ref: 'barrier' }));            // only vigilance; text counts
-  assert.ok(!vigilant(s, db, { ref: 'bear', kw: { vigilance: false } }));
-  s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', on: true });
+  assert.ok(!vigilant(s, db, { ref: 'bear', kw: { vigilance: false } }));                         // a card switch wins
+  s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', v: true });
   assert.ok(defender(s, db, { ref: 'bear', owner: 's1' }) && !vigilant(s, db, { ref: 'bear', owner: 's1' }));
-  s = run(s, { t: 'SIDE_KW', kw: 'vigilance', on: false });
+  s = run(s, { t: 'SIDE_KW', kw: 'vigilance', v: false });
+  assert.ok(!vigilant(s, db, { ref: 'bear' }) && !vigilant(s, db, { ref: 'angel' }));             // Inactive: even with the text
+  assert.ok(vigilant(s, db, { ref: 'angel', kw: { vigilance: true } }));
+  assert.ok(sideKw(s, 's1', 'defender') === true && sideKw(s, undefined, 'vigilance') === false && sideKw(s, 's1', 'vigilance') === null);
+  s = run(s, { t: 'SIDE_KW', kw: 'vigilance', v: null });
   assert.ok(!vigilant(s, db, { ref: 'bear' }) && vigilant(s, db, { ref: 'angel' }));
-  assert.ok(sideKw(s, 's1', 'defender') && !sideKw(s, undefined, 'vigilance'));
 });
 
-test('old states with the "apply from card text" switches: ignored, text always counts', () => {
+test('kwState says where an ability comes from: a card switch, the side\'s setting, or the card text', () => {
+  let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' });
+  assert.deepEqual(kwState(s, db, { ref: 'angel' }, 'vigilance'), { on: true, from: 'text' });
+  assert.deepEqual(kwState(s, db, { ref: 'angel', flipped: true }, 'vigilance'), { on: false, from: 'text' });   // face down: no text
+  s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', v: false });
+  assert.deepEqual(kwState(s, db, { ref: 'barrier', owner: 's1' }, 'defender'), { on: false, from: 'side' });
+  assert.deepEqual(kwState(s, db, { ref: 'barrier', owner: 's1', kw: { defender: true } }, 'defender'), { on: true, from: 'card' });
+});
+
+test('old states: the "apply from card text" switches are ignored; allKw counts as Active before any action', () => {
   const old = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' });
   old.autoKw = false;
   old.seats.s1.autoKw = { vigilance: false };
   assert.ok(vigilant(old, db, { ref: 'angel' }) && vigilant(old, db, { ref: 'angel', owner: 's1' }));
-  assert.ok(!vigilant(old, db, { ref: 'bear' }) && !sideKw(old, 's1', 'vigilance'));
+  assert.ok(!vigilant(old, db, { ref: 'bear' }) && sideKw(old, 's1', 'vigilance') === null);
+  old.allKw = { defender: true };
+  assert.ok(defender(old, db, { ref: 'bear' }) && sideKw(old, undefined, 'defender') === true);
 });
 
 test('defenders don\'t attack when the Horde attacks; vigilance attackers don\'t tap', () => {
@@ -231,9 +245,9 @@ test('defenders don\'t attack when the Horde attacks; vigilance attackers don\'t
   const after = run(s, { t: 'BEGIN_COMBAT', ids, tap: attackTaps(s, db, ids) });
   assert.ok(after.cards[bear].tapped && !after.cards[angel].tapped && !after.cards[barrier].attacking);
   assert.deepEqual(hordeAttackers(run(s, { t: 'KW', ids: [barrier], kw: 'defender', on: false }), db), [bear, barrier, angel]);
-  const allDef = run(s, { t: 'SIDE_KW', kw: 'defender', on: true });
+  const allDef = run(s, { t: 'SIDE_KW', kw: 'defender', v: true });
   assert.deepEqual(hordeAttackers(allDef, db), []);
-  const allVig = run(s, { t: 'SIDE_KW', kw: 'vigilance', on: true });
+  const allVig = run(s, { t: 'SIDE_KW', kw: 'vigilance', v: true });
   assert.deepEqual(attackTaps(allVig, db, hordeAttackers(allVig, db)), []);
 });
 
@@ -243,8 +257,37 @@ test('all attack: untapped Horde creatures not attacking yet, even summoning sic
   s.deck.haste = 'none';                                                // all of them are summoning sick
   s = run(s, { t: 'BEGIN_COMBAT', ids: [] }, { t: 'ATTACK', ids: [bear], v: true }, { t: 'TAP', ids: [zombie], v: true });
   assert.deepEqual(allAttackers(s, db), [angel]);
-  assert.deepEqual(allAttackers(run(s, { t: 'SIDE_KW', kw: 'defender', on: true }), db), []);
+  assert.deepEqual(allAttackers(run(s, { t: 'SIDE_KW', kw: 'defender', v: true }), db), []);
   assert.deepEqual(allAttackers(run(s, { t: 'KW', ids: [barrier], kw: 'defender', on: false }), db), [barrier, angel]);
+});
+
+test('a defender switched off joins the automatic Horde attack and "All attack": side Inactive or its own switch Off', () => {
+  // Playtest: "cards that have defender inactive are not auto-joining the attack".
+  let s = hordeBoard(['bear', 'barrier', 'angel']);
+  const [bear, barrier, angel] = s.zones.battlefield;
+  const off = run(s, { t: 'SIDE_KW', kw: 'defender', v: false });
+  assert.deepEqual(hordeAttackers(off, db), [bear, barrier, angel]);
+  assert.deepEqual(allAttackers(off, db), [bear, barrier, angel]);
+  const after = run(off, { t: 'BEGIN_COMBAT', ids: hordeAttackers(off, db), tap: attackTaps(off, db, hordeAttackers(off, db)) });
+  assert.ok(after.cards[barrier].attacking && after.cards[barrier].tapped);
+  const own = run(s, { t: 'KW', ids: [barrier], kw: 'defender', on: false });
+  assert.deepEqual(hordeAttackers(own, db), [bear, barrier, angel]);
+  assert.deepEqual(allAttackers(own, db), [bear, barrier, angel]);
+  // Switched off by hand, then the side made Active: the last change wins, so it stays home again.
+  assert.deepEqual(hordeAttackers(run(own, { t: 'SIDE_KW', kw: 'defender', v: true }), db), []);
+  // Side Inactive, then this card switched back on: just this one stays home.
+  assert.deepEqual(hordeAttackers(run(off, { t: 'KW', ids: [barrier], kw: 'defender', on: true }), db), [bear, angel]);
+});
+
+test('a Survivor\'s side setting: Defender Inactive lets a defender attack, Vigilance Active keeps attackers untapped', () => {
+  let s = hordeBoard([]);
+  s = run(s, ...['barrier', 'bear'].map(ref => ({ t: 'CREATE', owner: 's1', ref, name: ref, n: 1, creature: true })));
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [] }, { t: 'END_COMBAT', damage: 0 });
+  const [barrier, bear] = s.seats.s1.zones.battlefield;
+  assert.ok(!survivorCanAttack(s, db, s.cards[barrier]));
+  s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', v: false }, { t: 'SIDE_KW', seat: 's1', kw: 'vigilance', v: true });
+  assert.ok(survivorCanAttack(s, db, s.cards[barrier]));
+  assert.deepEqual(attackTaps(s, db, [barrier, bear]), []);
 });
 
 test('Survivors can\'t mark a defender to attack, nor a tapped or summoning-sick creature', () => {
@@ -256,6 +299,6 @@ test('Survivors can\'t mark a defender to attack, nor a tapped or summoning-sick
   assert.ok(survivorCanAttack(s, db, s.cards[angel.id]) && !survivorCanAttack(s, db, s.cards[barrier.id]));
   const tapped = run(s, { t: 'TAP', ids: [bear.id], v: true });
   assert.ok(!survivorCanAttack(tapped, db, tapped.cards[bear.id]));
-  assert.ok(!survivorCanAttack(run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', on: true }), db, s.cards[angel.id]));
-  assert.ok(survivorCanAttack(run(s, { t: 'SIDE_KW', kw: 'defender', on: true }), db, s.cards[angel.id]));   // the Horde's switch
+  assert.ok(!survivorCanAttack(run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', v: true }), db, s.cards[angel.id]));
+  assert.ok(survivorCanAttack(run(s, { t: 'SIDE_KW', kw: 'defender', v: true }), db, s.cards[angel.id]));   // the Horde's switch
 });

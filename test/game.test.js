@@ -301,31 +301,61 @@ test('a keyword set by hand ends when the card leaves the battlefield', () => {
   assert.equal(s.cards[t].kw, undefined);
 });
 
-test('SIDE_KW switches one ability on for every creature of a side: the Horde, or one seat', () => {
+test('SIDE_KW sets an ability per side: Active (true), Inactive (false) or Auto (null, no entry)', () => {
   let s = withSeat(game([zombie]));
-  s = run(s, { t: 'SIDE_KW', kw: 'vigilance', on: true });
-  assert.deepEqual(s.allKw, { vigilance: true });
-  assert.equal(s.seats.s1.allKw, undefined);
+  s = run(s, { t: 'SIDE_KW', kw: 'vigilance', v: true });
+  assert.deepEqual(s.sideKw, { vigilance: true });
+  assert.equal(s.seats.s1.sideKw, undefined);
   assert.equal(s.log.at(-1).msg, "The Horde's creatures all have Vigilance.");
-  s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', on: true }, { t: 'SIDE_KW', kw: 'vigilance', on: false });
-  assert.equal(s.allKw, undefined);                                    // nothing on: no field
-  assert.equal(s.log.at(-1).msg, "The Horde's creatures no longer all have Vigilance.");
-  assert.ok(s.log.some(l => l.msg === `${s.seats.s1.name}'s creatures all have Defender.`));   // no "Name: Name:" in rooms
-  assert.deepEqual(s.seats.s1.allKw, { defender: true });
-  assert.deepEqual(run(s, { t: 'SIDE_KW', seat: 'nobody', kw: 'defender', on: true }), s);
-  assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'flying', on: true }), s);   // unknown keyword: ignored
-  assert.deepEqual(run(s, { t: 'SIDE_KW', on: true }), s);
+  s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', v: false });
+  assert.deepEqual(s.seats.s1.sideKw, { defender: false });
+  assert.equal(s.log.at(-1).msg, `${s.seats.s1.name}'s creatures all lack Defender.`);   // no "Name: Name:" in rooms
+  s = run(s, { t: 'SIDE_KW', kw: 'vigilance', v: null });
+  assert.equal(s.sideKw, undefined);                                   // all Auto: no field
+  assert.equal(s.log.at(-1).msg, "The Horde's Vigilance follows card text again.");
+  assert.deepEqual(run(s, { t: 'SIDE_KW', seat: 'nobody', kw: 'defender', v: true }), s);
+  assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'flying', v: true }), s);    // unknown keyword: ignored
+  assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'defender' }), s);           // no setting
+  assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'defender', on: true }), s); // an old client's switch
 });
 
-test('old "apply from card text" switches (autoKw) are dropped from saved states', () => {
+test('the last change wins: a side change clears card switches for that ability on that side\'s battlefield', () => {
+  let s = withSeat(castTop(game([titan, zombie]), 2));
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie'), wall = s.seats.s1.zones.battlefield[0];
+  s = run(s, { t: 'KW', ids: [t, z, wall], kw: 'defender', on: true }, { t: 'KW', ids: [t], kw: 'vigilance', on: true });
+  s = run(s, { t: 'SIDE_KW', kw: 'defender', v: false });
+  assert.deepEqual(s.cards[t].kw, { vigilance: true });                // other abilities stay
+  assert.equal(s.cards[z].kw, undefined);
+  assert.deepEqual(s.cards[wall].kw, { defender: true });              // another side's card: untouched
+  s = run(s, { t: 'KW', ids: [z], kw: 'defender', on: true });         // a card switch after the side change
+  assert.deepEqual(s.cards[z].kw, { defender: true });
+  s = run(s, { t: 'SIDE_KW', kw: 'defender', v: null });               // back to Auto clears it too
+  assert.equal(s.cards[z].kw, undefined);
+  s = run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', v: true });
+  assert.equal(s.cards[wall].kw, undefined);
+});
+
+test('old saved states: allKw becomes Active, the "apply from card text" switches (autoKw) are dropped', () => {
   const old = withSeat(game([zombie]));
   old.autoKw = false;
+  old.allKw = { defender: true };
   old.seats.s1.autoKw = { vigilance: false };
-  const s = run(old, { t: 'SIDE_KW', kw: 'defender', on: true });
+  old.seats.s1.allKw = { vigilance: true };
+  const s = run(old, { t: 'NOTE', msg: 'hi' });
   assert.equal(s.autoKw, undefined);
   assert.equal(s.seats.s1.autoKw, undefined);
-  assert.deepEqual(s.allKw, { defender: true });
+  assert.equal(s.allKw, undefined);
+  assert.deepEqual(s.sideKw, { defender: true });
+  assert.deepEqual(s.seats.s1.sideKw, { vigilance: true });
   assert.equal(old.autoKw, false);                                     // the input is untouched
+});
+
+test('a rematch starts every side on Auto', () => {
+  let old = withSeat(game([zombie]));
+  old = run(old, { t: 'SIDE_KW', kw: 'vigilance', v: true }, { t: 'SIDE_KW', seat: 's1', kw: 'defender', v: false });
+  const s = reseat(game([zombie]), old);
+  assert.equal(s.sideKw, undefined);
+  assert.equal(s.seats.s1.sideKw, undefined);
 });
 
 test('poison: 10 counters lose the game, except against a poison Horde', () => {

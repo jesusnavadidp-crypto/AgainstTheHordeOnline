@@ -39,8 +39,9 @@ test('actions the app sends are accepted', () => {
     { t: 'KW', ids: [1, 2], kw: 'vigilance', on: true },
     { t: 'KW', ids: [1], kw: 'defender', on: null },
     { t: 'REVEAL_OK', n: 2 },
-    { t: 'SIDE_KW', kw: 'vigilance', on: false },
-    { t: 'SIDE_KW', seat: 'a1b2-c3', kw: 'defender', on: true },
+    { t: 'SIDE_KW', kw: 'vigilance', v: false },
+    { t: 'SIDE_KW', kw: 'vigilance', v: null },
+    { t: 'SIDE_KW', seat: 'a1b2-c3', kw: 'defender', v: true },
     { t: 'FLIP', ids: [1] },
     { t: 'FLIP', ids: [1], dfc: true },
   ];
@@ -68,17 +69,20 @@ test('malformed actions are rejected', () => {
     { t: 'KW', ids: [1], kw: 'flying', on: true },
     { t: 'KW', ids: [1], kw: 'vigilance', on: 'yes' },
     { t: 'KW', kw: 'vigilance', on: true },                            // no ids
-    { t: 'SIDE_KW', on: true },                                        // no kw
-    { t: 'SIDE_KW', kw: 'vigilance', on: 1 },
-    { t: 'SIDE_KW', kw: 'vigilance' },
-    { t: 'SIDE_KW', kw: 'flying', on: true },
-    { t: 'SIDE_KW', kw: 'toString', on: true },
-    { t: 'SIDE_KW', kw: null, on: true },
+    { t: 'SIDE_KW', v: true },                                         // no kw
+    { t: 'SIDE_KW', kw: 'vigilance', v: 1 },
+    { t: 'SIDE_KW', kw: 'vigilance', v: 'auto' },
+    { t: 'SIDE_KW', kw: 'vigilance' },                                 // no setting
+    { t: 'SIDE_KW', kw: 'vigilance', on: true },                       // an old build's switch
+    { t: 'SIDE_KW', kw: 'flying', v: true },
+    { t: 'SIDE_KW', kw: 'toString', v: true },
+    { t: 'SIDE_KW', kw: null, v: true },
+    { t: 'TAP', ids: [1], v: null },                                   // null only means Auto for SIDE_KW
     { t: 'AUTO_KW', on: true },                                        // the old name
     { t: 'REVEAL_OK' },
     { t: 'REVEAL_OK', n: 0 },
     { t: 'REVEAL_OK', n: 1.5 },
-    { t: 'SIDE_KW', seat: '__proto__', kw: 'vigilance', on: true },
+    { t: 'SIDE_KW', seat: '__proto__', kw: 'vigilance', v: true },
     { t: 'FLIP', ids: [1], dfc: 'yes' },
   ];
   for (const a of bad) assert.ok(!validAction(a), JSON.stringify(a));

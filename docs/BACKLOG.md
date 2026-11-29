@@ -7,10 +7,11 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - **Click model (Arena-style).** Left click does a card's main action: the Horde library mills 1, a battlefield card taps or untaps, a hand card is played, an attacker during combat opens Block. Right click (long press on touch) opens the full menu. Undo fixes misclicks.
 - **Show a card to the table.** Double click a card to show it full screen with everything else blurred. Any click or Esc closes it. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice. (Playtest 2026-11-28: F goes back to Transform, since double click is enough for full screen.)
 - **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen.
-- **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (each side's on/off switches, one per ability, that give it to all that side's creatures), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
-- **Keyword abilities (Vigilance, Defender, more later).** Card text always counts. On top of that, two levels of switches; a card's own switch wins over everything:
-  - Per card: the right-click menu lists each ability as a switch (e.g. Vigilance, Defender), one click turns it on or off; no submenu, and no badges on the card. Switching it back to what the card's text and its side give makes it automatic again.
-  - Per side: side panel → Abilities has, for the Horde and for each Survivor, one On/Off switch per ability. On gives that ability to every creature on that side; Off (the default) adds nothing.
+- **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (per side, one Auto / Active / Inactive control per ability), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
+- **Keyword abilities (Vigilance, Defender, more later).** A card has or lacks an ability by its text (the face that's up; a face-down card has none). Two levels of settings on top, and the last change wins:
+  - Per side: side panel → Abilities has, for the Horde (anyone can change it) and for each Survivor (only that player), one Auto / Active / Inactive control per ability. Auto (the default): each card follows its text. Active: every creature on that side has it. Inactive: none has it. It's a standing rule, so creatures entering later are covered. Changing it (back to Auto too) clears the card switches for that ability on that side's battlefield. A rematch starts every side on Auto.
+  - Per card: the right-click menu shows each ability as an On/Off switch with where it comes from ("card text", "the Horde's setting" / "<name>'s setting", "set by hand"); a click flips it for that card only, overriding its side. Landing back on what the side and text give unsets it. A card switch lasts while the card stays on the battlefield. The hover preview lists the abilities on with the same notes; no badges on the card.
+  - Vigilance: attacking doesn't tap. Defender: left out of the Horde's automatic attack, "All attack" and the Survivor's Attack button; a defender switched off (by its side or by hand) joins all of them.
 - **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
 
 ## Wave 0: foundation (no visible change)
@@ -76,6 +77,14 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Face-down cards still looked darker than the library's card back: the pacifist ("can't attack", `grayscale`) and blocked (`brightness(.7)`) filters, and the flashback tint, still reached face-down cards. One rule after all card filters now clears every state filter on a face-down card (blocked still shows its blue ring and shield). Measured on screen: untapped, tapped, Horde and Survivor face-down cards match the library pile's colors.
 - [x] Tokens open only from the side panel's Tokens tab: the top-bar "Tokens" button, the "Add tokens" chip next to the Horde bonus, the card menu's "Create its tokens…" and the unused Survivor-board tokens action are gone. K still opens the Tokens tab.
 - [x] Side panel handle: taller (116px), gold like the primary button with a soft glow that brightens on hover, no animation. It stays inside the board's 20px side padding, so it never covers cards or buttons.
+
+## Wave 3 fixes, round 6 (2026-11-29)
+
+- [x] Bug: "cards that have defender inactive are not auto-joining the attack". A side's Off only meant "nothing extra", so a creature whose text has Defender still stayed home. Each side now sets each ability to Auto / Active / Inactive (`sideKw: { vigilance: true, defender: false }` on the state and each seat; `SIDE_KW { seat?, kw, v: true | false | null }`); Inactive takes the ability away even from card text. Tested: side Inactive or the card's own switch Off joins the automatic Horde attack and "All attack".
+- [x] The last change wins: a side change clears that ability's card switches on that side's battlefield; a card switch made afterwards overrides the side for that card.
+- [x] Card menu: each ability shows On/Off with its source ("card text", "the Horde's setting", "set by hand"); the hover preview lists the same.
+- [x] Side panel Abilities tab: an Auto / Active / Inactive segmented control per ability and side, with a sliding gold pill.
+- [x] Old saved states: `allKw` becomes Active, `autoKw` is dropped. A rematch starts every side on Auto. Old builds' `SIDE_KW { on }` is rejected (their tabs are told to reload).
 
 ## Wave 4: interaction model
 

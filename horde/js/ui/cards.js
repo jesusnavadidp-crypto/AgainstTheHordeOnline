@@ -1,8 +1,8 @@
 // What can be done with a card: its buttons, its menu, attaching, and the Horde's library and graveyard menus.
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
-import { KW_TOGGLES, seatOf, zoneOf } from '../game.js';
-import { attackTaps, autoLane, canTurnOver, defender, face, hasKw, isFaceDown, isWalker, kwOn } from '../rules.js';
+import { KW_TOGGLES, kwName, seatOf, zoneOf } from '../game.js';
+import { attackTaps, autoLane, canTurnOver, defender, face, isFaceDown, isWalker, kwOn, kwState } from '../rules.js';
 import { $, wait } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -139,15 +139,20 @@ export function itemsFor(ids, zone) {
   return out;
 }
 
-// Keyword abilities on a card, as switches in its menu: checked when the card has it now. A click flips it;
-// landing back on what the card's text (and its side's setting) gives returns it to automatic.
-const KW_NAME = { vigilance: 'Vigilance', defender: 'Defender' };
+// Keyword abilities on a card, as switches in its menu: checked when the card has it now, with where that
+// comes from. A click flips it for this card; landing back on what its side and text give unsets it.
 function abilityItem(ids, kw) {
   const c = store.state.cards[ids[0]];
-  const on = kwOn(store.state, db, c, kw), auto = kwOn(store.state, db, { ...c, kw: undefined }, kw);
-  const set = typeof c.kw?.[kw] === 'boolean';
-  return { label: KW_NAME[kw] || kw, toggle: true, check: on, hint: set ? 'set by hand' : !on ? '' : hasKw(db, c, kw) ? 'from card text' : 'whole side has it',
+  const { on, from } = kwState(store.state, db, c, kw), auto = kwOn(store.state, db, { ...c, kw: undefined }, kw);
+  return { label: kwName(kw), toggle: true, check: on, hint: `${on ? 'On' : 'Off'} · ${kwSource(store.state, c, from)}`,
     fn: k => dispatch({ t: 'KW', ids: ids.slice(0, k), kw, on: !on === auto ? null : !on }) };
+}
+/** Where a card's ability comes from, for the card menu and the hover preview. */
+export function kwSource(s, c, from) {
+  if (from === 'card') return 'set by hand';
+  if (from === 'text') return 'card text';
+  const seat = c.owner && seatOf(s, c.owner);
+  return !c.owner ? "the Horde's setting" : seat?.name ? `${seat.name}'s setting` : "their side's setting";
 }
 
 // Auras and Equipment can be attached to a permanent: from the card menu, or by dropping them on it.
