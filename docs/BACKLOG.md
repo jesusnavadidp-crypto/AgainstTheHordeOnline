@@ -7,10 +7,10 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - **Click model (Arena-style).** Left click does a card's main action: the Horde library mills 1, a battlefield card taps or untaps, a hand card is played, an attacker during combat opens Block. Right click (long press on touch) opens the full menu. Undo fixes misclicks.
 - **Show a card to the table.** Double click a card to show it full screen with everything else blurred. Any click or Esc closes it. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice. (Playtest 2026-11-28: F goes back to Transform, since double click is enough for full screen.)
 - **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen.
-- **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (each side's "apply automatically" switch), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
+- **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (each side's "apply automatically" switches, one per ability), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
 - **Keyword abilities (Vigilance, Defender, more later).** Applied automatically from the card's text. They can be switched at two levels:
-  - Per card: right-click menu → Abilities → toggle (e.g. give or remove Vigilance).
-  - Per side: each side has its own settings → Abilities → "apply automatically". The Horde has one, and each Survivor has their own.
+  - Per card: the right-click menu lists each ability as a switch (e.g. Vigilance, Defender), one click turns it on or off; no submenu, and no badges on the card. Switching it back to what the card's text gives makes it automatic again.
+  - Per side: side panel → Abilities has, for the Horde and for each Survivor, one "apply automatically from card text" switch per ability.
 - **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
 
 ## Wave 0: foundation (no visible change)
@@ -58,6 +58,13 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] M over the Horde library mills one card (it only worked with the library menu open).
 - [x] Big reveal: the card is sized from the space left between the caption and Continue, so Continue never runs off the screen (it did on tall windows, e.g. 1080 px).
 - [x] Removed the gold progress bar under the Horde library.
+
+## Wave 3 fixes, round 3 (2026-11-29)
+
+- [x] Flip: removed the ⟲ button from cards; turning a card over stays on F / R and the menu. Hovering a face-down card (not double-faced) shows its real front, and so does full screen (with a "Face down: plays as a 2/2" tag); the table still shows the card back. In the hand, a face-down card shows its front while hovered.
+- [x] Abilities per card: the right-click menu shows Vigilance and Defender directly as on/off switches (no submenu), still honouring "Apply to N". The Vigilance / Defender chips on cards are gone.
+- [x] Abilities per side: one "apply automatically from card text" switch per ability, for the Horde and for each Survivor (`autoKw` becomes `{ vigilance: false }`; old boolean states still read as all on or all off). `AUTO_KW` takes an optional `kw`.
+- [x] Milling the Horde library floated a green "-1" like a heal. A loss of Horde cards or Horde life now floats red like damage; cards put back (or undo) still float green.
 
 ## Wave 4: interaction model
 

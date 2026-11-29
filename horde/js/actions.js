@@ -36,7 +36,7 @@ export function validAction(a) {
   if (a.t === 'SET_OPT' && !(a.k === 'tokensPersist' && typeof a.v === 'boolean')) return false;
   if (a.t === 'KW' && !(KW_TOGGLES.includes(a.kw) && (a.on === null || typeof a.on === 'boolean'))) return false;
   if (a.t === 'REVEAL_OK' && !int(a.n, 1, 500)) return false;
-  if (a.t === 'AUTO_KW' && typeof a.on !== 'boolean') return false;
+  if (a.t === 'AUTO_KW' && !(typeof a.on === 'boolean' && (a.kw === undefined || KW_TOGGLES.includes(a.kw)))) return false;   // no kw: all of them
   if ('setupLeft' in a && !int(a.setupLeft, 0, 3)) return false;
   for (const k of ['to', 'pos', 'phase', 'from', 'ref', 'name', 'msg', 'deckName']) if (k in a && !str(a[k])) return false;
   // Seat ids are client ids (UUIDs, or 'local'): never anything like __proto__.

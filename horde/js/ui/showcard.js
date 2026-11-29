@@ -2,7 +2,7 @@
 // everything else blurred. Any click or Esc closes it. Only on this screen: nothing goes to the room.
 import { db } from '../scryfall.js';
 import { zoneOf } from '../game.js';
-import { face, isWalker, power } from '../rules.js';
+import { isFaceDown, isWalker, power } from '../rules.js';
 import { esc } from '../view.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
@@ -28,9 +28,10 @@ export function showCard(id) {
   // Double-faced cards show both faces, the one face up first.
   let faces = d.back ? [{ ...d, name: d.name.split(' // ')[0] }, { ...d, ...d.back }] : [d];
   if (d.back && c.flipped) faces = faces.reverse();
-  if (!d.back && c.flipped) faces = [face(db, c)];             // face down: the card back
   const zone = zoneOf(s, id);
   const tags = [];
+  // A face-down card shows its real front here, as on hover (the table still shows the back).
+  if (isFaceDown(db, c)) tags.push('<span class="sc-tag hot">Face down: plays as a 2/2</span>');
   if ((zone === 'reveal' || zone === 'stack') && c.castFromGy) tags.push('<span class="sc-tag fbt">Flashback</span>');
   const bf = zone === 'battlefield' || (c.owner && s.seats?.[c.owner]?.zones.battlefield.includes(id));
   if (bf && c.creature && !isWalker(db, c)) { const { p, t } = power(s, db, c); tags.push(`<span class="sc-tag hot">${p}/${t}</span>`); }

@@ -1,7 +1,7 @@
 // Card rules and combat (horde/js/rules.js), with a fake Scryfall `db`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK } from '../horde/js/rules.js';
+import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, autoKw, peekFace } from '../horde/js/rules.js';
 import { card, game, run, skipSetup, castTop } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });
@@ -146,6 +146,14 @@ test('a face-down card (not double-faced) is a nameless 2/2 with no text or abil
   assert.equal(face(db, { ref: 'angel' }).text, 'Flying, vigilance', 'face up again: the card itself');
 });
 
+test('a closer look (hover, full screen) shows a face-down card\'s real front; otherwise the face that is up', () => {
+  const down = { ref: 'angel', flipped: true };
+  assert.equal(face(db, down).img, CARD_BACK);                         // the table still shows the back
+  assert.equal(peekFace(db, down).text, 'Flying, vigilance');
+  assert.equal(peekFace(db, { ref: 'wolf', flipped: true }).name, 'Werewolf');   // transformed: its back face, as on the table
+  assert.equal(peekFace(db, { ref: 'angel' }).text, 'Flying, vigilance');
+});
+
 test('any card turns over on the battlefield or in a hand; double-faced cards anywhere', () => {
   assert.ok(canTurnOver(db, { ref: 'bear' }, 'battlefield'));
   assert.ok(canTurnOver(db, { ref: 'bear' }, 'hand'));
@@ -201,6 +209,20 @@ test('a side with automatic abilities off ignores the text, but cards set by han
   assert.ok(vigilant(s, db, { ref: 'bear', kw: { vigilance: true } }));
   s = run(s, { t: 'AUTO_KW', seat: 's1', on: false });
   assert.ok(!defender(s, db, { ref: 'barrier', owner: 's1' }));
+});
+
+test('each side switches each ability on its own; old boolean states still read as all on or all off', () => {
+  let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'AUTO_KW', kw: 'vigilance', on: false });
+  assert.ok(!vigilant(s, db, { ref: 'angel' }) && defender(s, db, { ref: 'barrier' }));     // only vigilance is by hand
+  assert.ok(vigilant(s, db, { ref: 'angel', owner: 's1' }));
+  s = run(s, { t: 'AUTO_KW', seat: 's1', kw: 'defender', on: false });
+  assert.ok(!defender(s, db, { ref: 'barrier', owner: 's1' }) && vigilant(s, db, { ref: 'angel', owner: 's1' }));
+  const old = game([]);
+  assert.ok(autoKw(old, undefined, 'vigilance'));
+  old.autoKw = true;
+  assert.ok(autoKw(old, undefined, 'defender'));
+  old.autoKw = false;
+  assert.ok(!autoKw(old, undefined, 'vigilance') && !autoKw(old, undefined, 'defender'));
 });
 
 test('defenders don\'t attack when the Horde attacks; vigilance attackers don\'t tap', () => {

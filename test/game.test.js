@@ -301,15 +301,33 @@ test('a keyword set by hand ends when the card leaves the battlefield', () => {
   assert.equal(s.cards[t].kw, undefined);
 });
 
-test('AUTO_KW switches automatic abilities per side: the Horde, or one seat', () => {
+test('AUTO_KW switches automatic abilities per side: the Horde, or one seat; no kw means all of them', () => {
   let s = withSeat(game([zombie]));
   s = run(s, { t: 'AUTO_KW', on: false });
-  assert.equal(s.autoKw, false);
+  assert.deepEqual(s.autoKw, { vigilance: false, defender: false });
   assert.equal(s.seats.s1.autoKw, undefined);
   s = run(s, { t: 'AUTO_KW', seat: 's1', on: false }, { t: 'AUTO_KW', on: true });
   assert.equal(s.autoKw, undefined);
-  assert.equal(s.seats.s1.autoKw, false);
+  assert.deepEqual(s.seats.s1.autoKw, { vigilance: false, defender: false });
   assert.deepEqual(run(s, { t: 'AUTO_KW', seat: 'nobody', on: true }), s);
+});
+
+test('AUTO_KW with a kw switches one ability per side, and reads old boolean states', () => {
+  let s = withSeat(game([zombie]));
+  s = run(s, { t: 'AUTO_KW', kw: 'vigilance', on: false });
+  assert.deepEqual(s.autoKw, { vigilance: false });
+  assert.equal(s.log.at(-1).msg, 'The Horde: Vigilance handled by hand.');
+  s = run(s, { t: 'AUTO_KW', kw: 'vigilance', on: true });
+  assert.equal(s.autoKw, undefined);                                   // all automatic again: no field
+  assert.equal(s.log.at(-1).msg, 'The Horde: Vigilance applied automatically from card text.');
+  s = run(s, { t: 'AUTO_KW', seat: 's1', kw: 'defender', on: false });
+  assert.deepEqual(s.seats.s1.autoKw, { defender: false });
+  assert.equal(s.autoKw, undefined);
+  // A room saved before: one boolean for all abilities.
+  const old = withSeat(game([zombie]));
+  old.autoKw = false;
+  assert.deepEqual(run(old, { t: 'AUTO_KW', kw: 'defender', on: true }).autoKw, { vigilance: false });
+  assert.deepEqual(run(old, { t: 'AUTO_KW', kw: 'flying', on: true }), old);   // unknown keyword: ignored
 });
 
 test('poison: 10 counters lose the game, except against a poison Horde', () => {

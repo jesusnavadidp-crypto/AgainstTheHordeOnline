@@ -25,12 +25,21 @@ export function hasKw(db, c, kw) {
 
 // Keyword abilities players can switch (see KW and AUTO_KW in game.js): a value forced on the card
 // wins; otherwise the card's text counts if its side applies abilities automatically.
-export const autoKw = (s, owner) => (owner ? seatOf(s, owner)?.autoKw : s.autoKw) !== false;
+// Each side switches each keyword: `autoKw` holds the ones it handles by hand ({ vigilance: false });
+// old states saved one boolean for all of them.
+export function autoKw(s, owner, kw) {
+  const v = owner ? seatOf(s, owner)?.autoKw : s.autoKw;
+  if (v === false) return false;
+  return !(v && typeof v === 'object' && v[kw] === false);
+}
 export function kwOn(s, db, c, kw) {
   const f = c?.kw?.[kw];
   if (typeof f === 'boolean') return f;
-  return autoKw(s, c?.owner) && hasKw(db, c, kw);
+  return autoKw(s, c?.owner, kw) && hasKw(db, c, kw);
 }
+// What a player sees when they look closely (hover, full screen): a face-down card shows its real
+// front to them, though on the table it shows the card back and plays as a 2/2.
+export const peekFace = (db, c) => (isFaceDown(db, c) ? { ...db[c.ref] } : face(db, c));
 export const vigilant = (s, db, c) => kwOn(s, db, c, 'vigilance');
 export const defender = (s, db, c) => kwOn(s, db, c, 'defender');
 /** The Horde creatures that attack on their own when combat begins. */

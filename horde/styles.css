@@ -89,6 +89,7 @@ body.show-attack .attack-zone { display: flex; }
 .card .inner { position: absolute; inset: 0; transform-style: preserve-3d; perspective: 900px; }
 .face { position: absolute; inset: 0; border-radius: var(--radius); overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .face.back { transform: rotateY(180deg); }
+#seat-hand .card.facedown:hover .face.front::before { content: ''; position: absolute; inset: 0; z-index: 1; background: var(--peek) center / cover; }
 .face.front { background: #1b1b1b; box-shadow: 0 4px 12px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.08) inset; transition: box-shadow .25s; }
 .face img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .face .fallback { display: none; }
@@ -121,12 +122,6 @@ body.show-attack .attack-zone { display: flex; }
 .badge.pt { bottom: -7px; right: -6px; background: #0d0f14; color: var(--ink); border: 1px solid rgba(255,255,255,.25); }
 .badge.pt.buffed { color: var(--gold2); border-color: var(--gold); }
 .card.tapped .badge.pt { bottom: 4%; right: -14%; }
-/* keyword abilities in play (vigilance, defender): small chips at the bottom left; outlined when set by hand */
-.badge.kws { bottom: 6%; left: -6px; padding: 0; background: none; display: none; flex-direction: column; align-items: flex-start; gap: 2px; }
-.badge.kws:not(:empty) { display: flex; }
-.badge.kws span { font-size: max(9px, calc(var(--cw) * .085)); font-weight: 700; padding: 1px 6px; border-radius: 999px;
-  background: color-mix(in srgb, var(--bg0) 88%, transparent); color: var(--gold2); border: 1px solid transparent; box-shadow: 0 2px 6px rgba(0,0,0,.6); }
-.badge.kws span.set { border-color: var(--gold); }
 .acts { position: absolute; left: 50%; bottom: -24px; transform: translateX(-50%); display: flex; gap: 4px; z-index: 3; }
 .act { border: 1px solid rgba(255,255,255,.2); background: #10141c; border-radius: 6px; padding: 3px 7px; font-size: 11px; font-weight: 600; white-space: nowrap; transition: .15s; }
 .act:hover { background: #1b2230; }
@@ -740,20 +735,8 @@ body.dragging #seat-hand .card .tilt { transform: none; }
 /* lanes: labels come from data-label */
 .dock-board .lane::before { content: attr(data-label); }
 .dock-board .lane.drop-hot { outline: 2px solid var(--gold); outline-offset: -2px; background: rgba(217,180,91,.06); }
-/* transform button on double-faced cards */
+/* double-faced cards: no corner mark (F transforms) */
 .card.dfc .face.front::after { content: none; }
-.flipb { --fb: clamp(28px, calc(var(--cw) * .38), 42px);
-  position: absolute; top: calc(var(--fb) * -.35); left: calc(var(--fb) * -.35); z-index: 6; display: none; place-items: center; width: var(--fb); height: var(--fb); padding: 0;
-  border-radius: 50%; font-size: calc(var(--fb) * .55); font-weight: 700; line-height: 1; color: var(--gold2); border: 2px solid var(--gold);
-  background: radial-gradient(circle at 50% 35%, var(--bg2), var(--bg0)); box-shadow: 0 4px 14px rgba(0,0,0,.7), 0 0 14px rgba(217,180,91,.35);
-  opacity: 0; transform: scale(.6) rotate(-90deg); pointer-events: none;
-  transition: opacity .18s, transform .25s var(--ease), background .15s, color .15s, left .28s var(--ease), top .28s var(--ease); }
-/* only on the card under the mouse: a big round button, easy to hit (any card can be turned face down) */
-.card.can-flip .flipb { display: grid; }
-.card.can-flip:hover .flipb { opacity: 1; transform: none; pointer-events: auto; }
-.card.can-flip .flipb:hover { background: var(--gold); color: var(--bg0); transform: scale(1.1); box-shadow: 0 4px 14px rgba(0,0,0,.7), 0 0 22px rgba(243,217,143,.6); }
-body.dragging .card .flipb { display: none; }
-.drag-ghost .flipb { display: none !important; }
 /* the Horde's attackers centred */
 .attack-zone #attack-lane { justify-content: center; }
 /* tokens: the whole row is the button */
@@ -766,7 +749,7 @@ body.dragging .card .flipb { display: none; }
 .top-dmg .mini.on { padding: 3px 8px; border-radius: 10px; background: rgba(216,71,61,.12); border: 1px solid rgba(216,71,61,.35); }
 .top-dmg #hlife-num { font-size: 16px; color: #ffd2cc; min-width: 22px; text-align: center; }
 #hlife-box.shake { animation: shake .4s; }
-.strike-copy .acts, .strike-copy .flipb { display: none !important; }
+.strike-copy .acts { display: none !important; }
 
 /* setup: Join room and Create room share the main button style */
 .online-row { align-items: stretch; }
@@ -953,10 +936,6 @@ body.dragging .dock-board .lane-row { display: flex; }
 .dock-board .lane-row > .lane:not(.lane-stolen):not(:has(.card)) { display: none; }
 body.dragging .dock-board .lane-row > .lane { display: block; }
 body.dock-compact .dock-board .lane-row { display: none !important; }
-/* the flip button follows a hand card when it grows on hover: top-left corner of the big card */
-#seat-hand .card.can-flip:hover .flipb { z-index: 30; width: 46px; height: 46px; font-size: 25px;
-  left: calc(var(--cw) * (1 - var(--hz, 1)) / 2 - 16px);
-  top: calc(var(--cw) * 1.397 * (1 - var(--hz, 1)) - 24px); }
 .dock-board .lane-row > .lane-stolen { margin-left: auto; }
 
 /* the mini pictures plus a dice that jumps to a random Horde */
@@ -986,6 +965,14 @@ body.dock-compact .dock-board .lane-row { display: none !important; }
 .menu .mi > span { display: flex; align-items: center; gap: 8px; }
 .menu .mi .ck { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--ink3); transition: .15s var(--ease); }
 .menu .mi.checked .ck { border-color: var(--gold); background: var(--gold) radial-gradient(circle, var(--bg0) 0 2.5px, transparent 3px); box-shadow: 0 0 0 3px rgba(217,180,91,.18); }
+/* ability switches in a card's menu: one click turns it on or off */
+.menu .mi.tgl small { font-size: 10.5px; color: var(--ink3); }
+.menu .mi .tg { flex: 0 0 auto; position: relative; width: 28px; height: 16px; border-radius: 999px; background: rgba(255,255,255,.12); border: 1px solid var(--line);
+  transition: background .2s, border-color .2s; }
+.menu .mi .tg::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink2); transition: transform .22s var(--ease), background .2s; }
+.menu .mi.checked .tg { background: color-mix(in srgb, var(--gold) 70%, transparent); border-color: var(--gold); }
+.menu .mi.checked .tg::after { transform: translateX(12px); background: var(--ink); }
+.menu .mi.tgl.checked > span:first-child { color: var(--gold2); }
 .tag.kw { background: rgba(217,180,91,.16); color: var(--gold2); }
 .tag.kw.off { background: rgba(255,255,255,.05); color: var(--ink3); }
 body:not(.phase-combat) #btn-all-attack { display: none; }
@@ -1093,17 +1080,25 @@ body:has(#setup:not(.off)) .sp-handle { display: none; }
 .sp-tab .keys-grid { overflow: visible; }
 .sp-tab .keys-grid p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--ink3); }
 .sp-tab .keys-grid p > span { flex: 0 0 calc(100% - 118px); margin-left: auto; color: var(--ink2); }
-/* Abilities: one row per side, with a switch */
-.kw-sides { display: flex; flex-direction: column; gap: 8px; }
-.kw-side { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; cursor: pointer;
-  background: rgba(255,255,255,.03); border: 1px solid var(--line); transition: border-color .2s, background .2s; }
+/* Abilities: one card per side, one switch per ability */
+.kw-sides { display: flex; flex-direction: column; gap: 10px; }
+.kw-side { display: flex; flex-direction: column; padding: 4px; border-radius: 14px;
+  background: linear-gradient(color-mix(in srgb, var(--bg2) 70%, transparent), color-mix(in srgb, var(--bg1) 70%, transparent));
+  border: 1px solid var(--line); box-shadow: 0 6px 18px color-mix(in srgb, var(--bg0) 60%, transparent); transition: border-color .2s; }
 .kw-side:hover { border-color: color-mix(in srgb, var(--gold) 35%, transparent); }
-.kw-side.locked { cursor: default; opacity: .65; }
+.kw-side.locked { opacity: .65; }
 .kw-side.locked:hover { border-color: var(--line); }
-.kw-who { display: flex; flex-direction: column; min-width: 0; }
+.kw-who { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 10px 6px; }
 .kw-who b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kw-who small { color: var(--ink3); font-size: 11px; }
-.kw-state { font-size: 11.5px; color: var(--ink2); }
+.kw-who small { flex: none; color: var(--ink3); font-size: 11px; }
+.kw-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer; transition: background .15s; }
+.kw-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.kw-row + .kw-row { border-top: 1px solid var(--line); }
+.kw-side.locked .kw-row { cursor: default; }
+.kw-side.locked .kw-row:hover { background: none; }
+.kw-name { font-size: 13px; color: var(--ink); }
+.kw-state { font-size: 11.5px; color: var(--ink3); }
+.kw-row:has(.switch:checked) .kw-state { color: var(--gold2); }
 .switch { appearance: none; -webkit-appearance: none; margin: 0; position: relative; width: 38px; height: 22px; border-radius: 999px; cursor: inherit;
   background: rgba(255,255,255,.12); border: 1px solid var(--line); transition: background .2s, border-color .2s; }
 .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink2);

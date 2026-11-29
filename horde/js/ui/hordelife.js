@@ -55,6 +55,6 @@ export function renderHordeLife(s, animate) {
     return;
   }
   countTo(n);
-  floatNum($('#hp-num'), n - was, true);                       // good news for the Survivors: green
+  floatNum($('#hp-num'), n - was, 'signed');                   // milled or hit: red like damage; cards put back: green
   if (kind !== 'count') flash(kind);
 }

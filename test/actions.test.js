@@ -41,6 +41,8 @@ test('actions the app sends are accepted', () => {
     { t: 'AUTO_KW', on: false },
     { t: 'REVEAL_OK', n: 2 },
     { t: 'AUTO_KW', seat: 'a1b2-c3', on: true },
+    { t: 'AUTO_KW', kw: 'vigilance', on: false },
+    { t: 'AUTO_KW', seat: 'a1b2-c3', kw: 'defender', on: true },
     { t: 'FLIP', ids: [1] },
     { t: 'FLIP', ids: [1], dfc: true },
   ];
@@ -69,6 +71,9 @@ test('malformed actions are rejected', () => {
     { t: 'KW', ids: [1], kw: 'vigilance', on: 'yes' },
     { t: 'KW', kw: 'vigilance', on: true },                            // no ids
     { t: 'AUTO_KW', on: 1 },
+    { t: 'AUTO_KW', kw: 'flying', on: true },
+    { t: 'AUTO_KW', kw: 'toString', on: true },
+    { t: 'AUTO_KW', kw: null, on: true },
     { t: 'REVEAL_OK' },
     { t: 'REVEAL_OK', n: 0 },
     { t: 'REVEAL_OK', n: 1.5 },

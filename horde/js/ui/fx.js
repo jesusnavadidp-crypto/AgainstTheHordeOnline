@@ -3,6 +3,7 @@ import { $, wait } from './dom.js';
 import { store } from './store.js';
 import { db } from '../scryfall.js';
 import { combatStrikes } from '../rules.js';
+import { floatTone } from '../counts.js';
 import { fitStrikes, groupStrikes, HIT_AT, strikePlan } from '../strikes.js';
 
 export function toast(text) {
@@ -139,11 +140,12 @@ function impact(x, y, hitEl = $('#life-box')) {
   box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
 }
 
-// strike: a hit of the Horde's volley, drawn bigger (and nudged sideways, since hits can overlap).
+// good: see floatTone in counts.js. strike: a hit of the Horde's volley, drawn bigger (and nudged sideways, since hits can overlap).
 export function floatNum(anchor, d, good, note = '', strike = false) {
   const r = anchor.getBoundingClientRect();
   const el = document.createElement('div');
-  el.className = 'float-num' + (d > 0 || good ? ' good' : '') + (strike ? ' strike' : '');
+  const { heal, hurt } = floatTone(d, good);
+  el.className = 'float-num' + (heal ? ' good' : '') + (strike ? ' strike' : '');
   el.textContent = (d > 0 ? '+' : '') + d;
   if (note) { const n = document.createElement('small'); n.textContent = note; el.appendChild(n); }
   el.style.left = r.left + r.width / 2 - 20 + (strike ? (Math.random() - .5) * 50 : 0) + 'px';
@@ -151,7 +153,7 @@ export function floatNum(anchor, d, good, note = '', strike = false) {
   document.body.appendChild(el);
   el.animate([{ transform: 'translateY(0) scale(.6)', opacity: 0 }, { transform: 'translateY(-20px) scale(1.2)', opacity: 1, offset: .25 }, { transform: 'translateY(-60px)', opacity: 0 }],
     { duration: 1200, easing: 'ease-out' }).onfinish = () => el.remove();
-  if (d < 0 && !good) {
+  if (hurt) {
     $('#vignette').animate([{ opacity: 0 }, { opacity: Math.min(1, -d / 8 + .3) }, { opacity: 0 }], { duration: 700 });
     const box = $('#life-box');
     box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');

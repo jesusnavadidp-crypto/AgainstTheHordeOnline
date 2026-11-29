@@ -1,7 +1,7 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
 import { PILES, canAttack, survivorSick } from './game.js';
-import { canTurnOver, defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack, vigilant } from './rules.js';
+import { face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
 
 const els = new Map();          // entity key -> element
@@ -96,7 +96,7 @@ function cardShell() {
   const el = document.createElement('div');
   el.className = 'card';
   el.innerHTML = `<div class="tilt"><div class="inner"><div class="face front"><img alt="" draggable="false"><div class="fallback"></div></div><div class="face back"></div></div></div>
-    <div class="origin"></div><div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><div class="badge kws"></div><button class="act flipb" data-act="flip" title="Transform (F)">⟲</button><div class="acts"></div>`;
+    <div class="origin"></div><div class="badge count"></div><div class="badge ctr"></div><div class="badge pt"></div><div class="badge loy"></div><div class="badge mk"></div><div class="acts"></div>`;
   return el;
 }
 
@@ -120,11 +120,9 @@ function update(el, e, s, db) {
   if (el._down !== undefined && el._down !== down && DUR && !el._isNew) el.querySelector('.inner').animate([{ transform: 'rotateY(90deg)' }, { transform: 'none' }], { duration: 280, easing: EASE });
   el._down = down;
   el.classList.toggle('facedown', down);
-  // The flip button: a double-faced card in any zone; any other card on the battlefield or in a hand.
-  const flippable = canTurnOver(db, c, ['reveal-lane', 'stack-lane', 'seat-stolen'].includes(e.cont) ? null : 'battlefield');
-  el.classList.toggle('can-flip', flippable);
-  const fb0 = el.querySelector('.flipb'), ft = dfc ? 'Transform (F)' : c.flipped ? 'Turn face up (F)' : 'Turn face down (F)';
-  if (fb0.title !== ft) fb0.title = ft;
+  // A face-down hand card shows its real front while it's hovered (hand cards grow instead of a preview).
+  const peek = down && db[c.ref]?.img ? `url("${db[c.ref].img}")` : '';
+  if (el.style.getPropertyValue('--peek') !== peek) { if (peek) el.style.setProperty('--peek', peek); else el.style.removeProperty('--peek'); }
   const n = e.ids.length;
   el.classList.toggle('tapped', c.tapped);
   el.classList.toggle('attacking', c.attacking);
@@ -161,13 +159,6 @@ function update(el, e, s, db) {
   const base = parseInt(d?.loyalty);
   loy.textContent = isWalker(db, c) && onBattlefield(s, c) ? String((isNaN(base) ? 0 : base) + (c.loy || 0)) : '';
   el.querySelector('.mk').textContent = c.marks ? '◆ ' + c.marks : '';
-  // Keyword abilities the table applies (from the text, or set by hand from the card's menu: outlined).
-  let kws = '';
-  if (c.creature && !e.attached && onBattlefield(s, c))
-    for (const [kw, label, on] of [['vigilance', 'Vigilance', vigilant], ['defender', 'Defender', defender]])
-      if (on(s, db, c)) kws += `<span class="${typeof c.kw?.[kw] === 'boolean' ? 'set' : ''}">${label}</span>`;
-  const kwb = el.querySelector('.kws');
-  if (kwb.innerHTML !== kws) kwb.innerHTML = kws;
 
   // contextual action buttons on the card
   let acts = '';

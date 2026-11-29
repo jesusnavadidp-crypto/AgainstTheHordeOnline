@@ -39,3 +39,12 @@ export function revealCount(s) {
   const more = s.phase === 'horde' ? Math.max(0, Math.min(z.library.length, (s.opts.draws || 1) - got)) : 0;
   return { kind: 'card', n: cards.slice(0, seen + 1).filter(real).length, of: got + more };
 }
+
+// How a floating "+N" / "−N" over a number looks. `good`: true, always green (poison counters);
+// false, the Survivors' life (a loss is red and darkens the screen); 'signed', the Horde's life (its
+// library or Horde life): a loss is damage, red like the Survivors' (but no dark screen), a gain green.
+// Returns { heal: green, hurt: the dark screen and shake of the Survivors' life }.
+export function floatTone(d, good) {
+  if (good === 'signed') return { heal: d > 0, hurt: false };
+  return { heal: d > 0 || !!good, hurt: d < 0 && !good };
+}

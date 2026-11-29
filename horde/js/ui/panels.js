@@ -9,6 +9,7 @@ import { itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
 import { autoKw } from '../rules.js';
+import { KW_TOGGLES } from '../game.js';
 import { openPanel, panelOpen, togglePanel } from './sidepanel.js';
 
 let tokOwner = 'horde';       // who the Tokens tab creates tokens for
@@ -59,30 +60,35 @@ document.addEventListener('click', e => {
   } else if (e.target.classList.contains('modal') && e.target.id === 'viewer') e.target.classList.remove('on');
 });
 
-/* Abilities: each side's "apply automatically" switch. Anyone may switch the Horde's; a player only their own. */
+/* Abilities: for each side, one "apply automatically from card text" switch per ability.
+   Anyone may switch the Horde's; a player only their own. */
+const KW_LABEL = { vigilance: 'Vigilance', defender: 'Defender' };
 export function renderAbilities() {
   const s = store.state, me = mySeat();
   const seats = Object.values(s.seats || {});
   if (!store.online && !seats.some(x => x.id === me)) seats.unshift({ id: me, name: myDisplayName() });
-  const row = (seat, name, sub) => {
-    const on = autoKw(s, seat?.id), mine = !seat || seat.id === me;
-    return `<label class="kw-side${mine ? '' : ' locked'}"${mine ? '' : ` title="Only ${esc(name)} can change this"`}>
-      <span class="kw-who"><b>${esc(name)}</b><small>${sub}</small></span>
-      <span class="kw-state">${on ? 'Automatic' : 'By hand'}</span>
-      <input type="checkbox" class="switch" data-kw-seat="${seat ? esc(seat.id) : ''}"${on ? ' checked' : ''}${mine ? '' : ' disabled'}></label>`;
+  const card = (seat, name, sub) => {
+    const mine = !seat || seat.id === me, id = seat ? esc(seat.id) : '';
+    const rows = KW_TOGGLES.map(kw => {
+      const on = autoKw(s, seat?.id, kw);
+      return `<label class="kw-row"><span class="kw-name">${KW_LABEL[kw] || kw}</span><span class="kw-state">${on ? 'Automatic' : 'By hand'}</span>
+        <input type="checkbox" class="switch" data-kw-seat="${id}" data-kw="${kw}"${on ? ' checked' : ''}${mine ? '' : ' disabled'}></label>`;
+    }).join('');
+    return `<div class="kw-side${mine ? '' : ' locked'}"${mine ? '' : ` title="Only ${esc(name)} can change this"`}>
+      <div class="kw-who"><b>${esc(name)}</b><small>${sub}</small></div>${rows}</div>`;
   };
-  const html = row(null, 'The Horde', 'anyone can change it') +
-    seats.map(x => row(x, x.id === me ? `${x.name || 'You'} (you)` : x.name || 'Survivor', x.id === me ? 'your cards' : 'only they can change it')).join('');
+  const html = card(null, 'The Horde', 'anyone can change it') +
+    seats.map(x => card(x, x.id === me ? `${x.name || 'You'} (you)` : x.name || 'Survivor', x.id === me ? 'your cards' : 'only they can change it')).join('');
   if (html !== kwHtml) $('#kw-sides').innerHTML = kwHtml = html;   // unchanged: keep the switches (and their animation)
 }
 let kwHtml = '';
 $('#kw-sides').addEventListener('change', e => {
   const i = e.target.closest('[data-kw-seat]');
   if (!i || !store.state) return;
-  const seat = i.dataset.kwSeat, on = i.checked;
-  if (!seat) { dispatch({ t: 'AUTO_KW', on }); return; }
+  const seat = i.dataset.kwSeat, kw = i.dataset.kw, on = i.checked;
+  if (!seat) { dispatch({ t: 'AUTO_KW', kw, on }); return; }
   if (seat !== mySeat()) { i.checked = !on; return; }
-  const go = () => dispatch({ t: 'AUTO_KW', seat, on });
+  const go = () => dispatch({ t: 'AUTO_KW', seat, kw, on });
   if (!store.state.seats?.[seat]) dispatch({ t: 'SEAT', seat, name: myDisplayName() }, false).then(go); else go();
 });
 

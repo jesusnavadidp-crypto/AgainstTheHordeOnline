@@ -74,7 +74,7 @@ export function renderAll(prev) {
 
   renderHordeLife(s, !!prev);
   $('#hlife-num').textContent = s.hordeLife ?? '';
-  if (prev && prev.hordeLife != null && s.hordeLife != null && prev.hordeLife !== s.hordeLife) floatNum($('#hlife-num'), s.hordeLife - prev.hordeLife, true);
+  if (prev && prev.hordeLife != null && s.hordeLife != null && prev.hordeLife !== s.hordeLife) floatNum($('#hlife-num'), s.hordeLife - prev.hordeLife, 'signed');
   $('#anthem-num').textContent = (s.anthem >= 0 ? '+' : '') + s.anthem;
   $('#dmg-sub').textContent = s.hordeLife ? `Hits Horde life first (${s.hordeLife})` : `Mills 1 card per damage · ${s.zones.library.length} left`;
 
