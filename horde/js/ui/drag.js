@@ -52,7 +52,8 @@ function maxOf(d) {
 const topBarN = () => Math.max(1, Math.floor(+$('#dmg-num').value) || 1);
 
 /* =================== targets =================== */
-// A place to drop: the innermost [data-drop] (data-drop="s:<zone>" is the Survivor board the dock shows),
+// A place to drop: the innermost [data-drop] (data-drop="s:<zone>" is the Survivor board the dock shows;
+// "area:<n>" an area, "newarea" a board's "+ New area" strip),
 // the lane, the library's top or bottom (the lower part of the pile), and a card on the battlefield.
 function targetOf(el, x, y, onCard) {
   const raw = el.dataset.drop, seat = raw.startsWith('s:') ? store.viewSeat || mySeat() : null;
@@ -234,10 +235,11 @@ document.addEventListener('pointerup', e => {
   // The cards fly from where they were dropped. A pile drag uses up the top bar's number, as Deal and Mill do.
   landAt(moving, at);
   if (d.kind === 'pile' && d.n > 1) $('#dmg-num').value = 1;
-  run(plan);
+  runPlan(plan);
 });
-// A plan's steps, in order, as one undo step (the first is undoable, the rest join it).
-async function run(plan) {
+// A plan's steps, in order, as one undo step (the first is undoable, the rest join it). Menus run
+// drop plans too ("Move to area").
+export async function runPlan(plan) {
   if (plan.needSeat) await dispatch({ t: 'SEAT', seat: plan.needSeat, name: myDisplayName() }, false);
   let first = true;
   for (const st of plan.steps) {

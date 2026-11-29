@@ -1,6 +1,6 @@
 // The online room client: connecting, joining and leaving rooms, and applying what the server sends.
 import { db, ensure } from '../scryfall.js';
-import { reduce } from '../game.js';
+import { reduce, upgrade } from '../game.js';
 import { esc } from '../view.js';
 import { stampLog } from '../stamp.js';
 import { clientId, connectNet } from '../net.js';
@@ -73,7 +73,7 @@ async function handleNet(m) {
       if (m.seq !== store.online.seq + 1) { resync = true; dropPending(); store.net.send({ t: 'join', clientId: clientId(), name: store.online.me.name, room: store.online.room }); break; }
       store.online.seq = m.seq; store.online.canUndo = m.canUndo;
       if (m.reason === 'reset') { beginWith(await withCards(m.state)); toast(`${m.by?.name || 'Someone'} started a new game.`); }
-      else { const prev = store.state; store.state = m.state; renderAll(prev); if (m.reason === 'undo') toast(`${m.by?.name || 'Someone'} pressed undo.`); }
+      else { const prev = store.state; store.state = upgrade(m.state); renderAll(prev); if (m.reason === 'undo') toast(`${m.by?.name || 'Someone'} pressed undo.`); }
       break;
     }
     case 'players': if (store.online) { store.online.players = m.players; renderRoom(); } break;

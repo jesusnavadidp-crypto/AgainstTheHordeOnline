@@ -9,7 +9,7 @@ import { itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
 import { face, sideKw } from '../rules.js';
-import { KW_TOGGLES, kwName } from '../game.js';
+import { KW_TOGGLES, areaOf, isArea, kwName } from '../game.js';
 import { openPanel, panelOpen, togglePanel } from './sidepanel.js';
 
 let tokOwner = 'horde';       // who the Tokens tab creates tokens for
@@ -31,9 +31,12 @@ export function renderViewer() {
   if (typeof viewerZone === 'object' && !seat) { $('#viewer').classList.remove('on'); return; }
   const z = seat ? viewerZone.zone : viewerZone;
   const list = seat ? seat.zones[z] : store.state.zones[z];
+  if (!list) { $('#viewer').classList.remove('on'); return; }           // an area that's gone (emptied)
   const ids = z === 'library' ? list : [...list].reverse();
-  $('#viewer-title').textContent = (seat
-    ? `${seat.name}'s ${{ library: 'library (top first)', graveyard: 'graveyard', exile: 'exile', command: 'command zone' }[z]}`
+  const area = isArea(z) && areaOf(store.state, z);
+  const whose = !seat ? "the Horde's" : seat.id === mySeat() ? 'your' : `${seat.name}'s`;
+  $('#viewer-title').textContent = (area ? `${area.name} (${whose} area, newest first)`
+    : seat ? `${seat.name}'s ${{ library: 'library (top first)', graveyard: 'graveyard', exile: 'exile', command: 'command zone' }[z]}`
     : { library: 'Horde library (top first)', graveyard: 'Horde graveyard', exile: 'Exile' }[z]) + ` · ${ids.length}`;
   $('#viewer-grid').innerHTML = ids.length ? ids.map(id => {
     const c = store.state.cards[id], d = face(db, c);   // the face it shows: redrawn when it's turned over

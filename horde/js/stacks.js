@@ -21,7 +21,7 @@ export function flowNeed(rows, cw, W) {
 }
 
 // A Survivor board: lines of lanes (creatures; lands | other permanents). Lanes on one line share
-// its width; `side` is a fixed box at the end of the second line ({ w, h }: "Exiled by you").
+// its width; `side` is a box at the end of the second line ({ w, h }: that board's drop areas).
 // lanes = [[{ n, tapped, att }], [...]] with empty lanes left out. Returns the height they need.
 export function lanesNeed(lanes, cw, W0, side = { w: 0, h: 0 }) {
   let need = 0;

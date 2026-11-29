@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.resolve(here, '../horde');
 const { reduce } = await import(pathToFileURL(path.join(WEB, 'js/game.js')).href);
 const { stampLog } = await import(pathToFileURL(path.join(WEB, 'js/stamp.js')).href);
-const { validAction, SEAT_ACTIONS } = await import(pathToFileURL(path.join(WEB, 'js/actions.js')).href);
+const { validAction, SEAT_ACTIONS, refusal } = await import(pathToFileURL(path.join(WEB, 'js/actions.js')).href);
 
 // The build: a hash of the web files this server started with. It's written into index.html,
 // and clients send it back on create/join, so a tab loaded before a deploy is told to reload
@@ -174,6 +174,8 @@ function handle(ws, m) {
         if (!validAction(m.a)) return bad('Invalid action');
         // Players may only change their own seat (their deck, draws, name).
         if (SEAT_ACTIONS.has(m.a.t) && m.a.seat !== c.id) return bad('That is another player\'s seat');
+        const why = refusal(room.state, m.a, c.id);
+        if (why) return bad(why);
         let next;
         try { next = stampLog(reduce(room.state, structuredClone(m.a)), c.name); } catch (e) { return bad(String(e.message ?? e)); }
         // Only real changes become undo steps (a no-op, e.g. a duplicate button press, must not).

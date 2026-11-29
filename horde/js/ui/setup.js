@@ -1,7 +1,7 @@
 // The setup screen: game options, the Horde picker (carousel, saved custom lists) and starting a game.
 import { buildLibrary, DECKS, parseDeck, shuffle } from '../deck.js';
 import { db, ensure, resolveNames } from '../scryfall.js';
-import { initState, reseat, seatEntries } from '../game.js';
+import { initState, reseat, seatEntries, upgrade } from '../game.js';
 import { esc, resetView } from '../view.js';
 import { $ } from './dom.js';
 import { SAVE, store } from './store.js';
@@ -262,6 +262,7 @@ $('#btn-rematch').addEventListener('click', rematch);
 $('#btn-rematch-top').addEventListener('click', rematch);
 
 export function beginWith(s) {
+  s = upgrade(s);                                    // a game saved by an older version
   store.state = s; store.history = []; store.dismissed = {}; store.busy = false;
   resetView();
   $('#setup').classList.add('off');

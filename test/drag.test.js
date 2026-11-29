@@ -85,15 +85,16 @@ test('a Horde spell dropped on the battlefield is cast (to the stack), as P does
   assert.equal(where(apply(s, plan), shock), 'horde:stack');
 });
 
-test('a Horde card into your hand goes to Exiled by you (you may play it), with a note', () => {
+test('a Horde card into your hand goes to a new area of yours (you may play it), with a note', () => {
   const s = table(), top = s.zones.library[0];
   const plan = dropPlan(s, db, [top], S('hand'), ME);
-  assert.deepEqual(plan.steps, [{ a: { t: 'TAKE', ids: [top], seat: ME, to: 'stolen' } }]);
-  assert.match(plan.note, /Exiled by you/);
+  assert.deepEqual(plan.steps, [{ a: { t: 'AREA', ids: [top], seat: ME } }]);
+  assert.match(plan.note, /new area/);
   const t = apply(s, plan);
-  assert.equal(where(t, top), 's1:stolen');
-  // dropped on the "Exiled by you" lane itself: the same, without the note
-  assert.equal(where(apply(s, dropPlan(s, db, [top], S('stolen'), ME)), top), 's1:stolen');
+  assert.equal(where(t, top), 's1:area:1');
+  assert.equal(t.areas[1].name, 'Exile 1');
+  // dropped on "New area" itself: the same, without the note
+  assert.equal(where(apply(s, dropPlan(s, db, [top], S('newarea'), ME)), top), 's1:area:1');
 });
 
 test('onto your board: a Horde card comes under your control, in the lane it was dropped on', () => {
@@ -155,8 +156,8 @@ test('cards go to their owner\'s graveyard or exile; hidden zones refuse other o
   assert.match(dropPlan(s, db, [100], H('library'), ME).why, /your library/);
   assert.match(dropPlan(s, db, [top], S('library'), ME).why, /Horde card/);
   assert.match(dropPlan(s, db, [103], S('hand'), ME).why, /Bob's card/);
-  // your own card into Exiled by you: refused (that row is for other players' cards)
-  assert.equal(dropPlan(s, db, [100], S('stolen'), ME).ok, false);
+  // your own card into a new area of yours: fine (areas take anyone's cards)
+  assert.equal(dropPlan(s, db, [100], S('newarea'), ME).ok, true);
   // a card someone took goes home: your Bear that Bob controls, dropped on your hand
   const t = apply(s, dropPlan(s, db, [100], S('battlefield', 's2'), ME));
   assert.equal(where(apply(t, dropPlan(t, db, [100], S('hand'), ME)), 100), 's1:hand');

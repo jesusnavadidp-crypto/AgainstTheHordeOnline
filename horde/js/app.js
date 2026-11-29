@@ -11,6 +11,7 @@ import './ui/panels.js';
 import './ui/sidepanel.js';
 import './ui/layout.js';
 import './ui/dock.js';
+import './ui/areas.js';
 import './ui/mydeck.js';
 import './ui/zoom.js';
 import './ui/drag.js';

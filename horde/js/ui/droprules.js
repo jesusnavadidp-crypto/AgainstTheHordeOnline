@@ -1,7 +1,7 @@
 // Drag and drop: what dropping cards on a place does, as small pure helpers so tests can import them
 // (no DOM at load). drag.js turns the press into `ids` and the place under the pointer into a target.
-// Every drop reuses existing actions (MOVE, MILL, TAKE, LANE, ORDER, ATTACH, or playing it like P).
-import { zoneOf } from '../game.js';
+// Every drop reuses existing actions (MOVE, MILL, TAKE, LANE, ORDER, ATTACH, AREA, or playing it like P).
+import { areaOf, isArea, zoneOf } from '../game.js';
 import { autoLane } from '../rules.js';
 
 // A press that moves less than this is a click, not a drag.
@@ -18,12 +18,14 @@ export const attachable = (db, c) => /\b(Aura|Equipment|Fortification)\b/.test(d
 
 /**
  * The cards a press on a pile picks up: its top `n` (top card first), or null when it can't be dragged
- * (empty, someone else's hand or library). `pile`: 'library' | 'graveyard' | 'exile' (the Horde's) or
+ * (empty, someone else's hand or library). `pile`: 'library' | 'graveyard' | 'exile' | 'area:<n>' (the Horde's) or
  * 'S:<seat>:<zone>' (a Survivor's). `max` is how many it holds; library cards stay `hidden` (face down).
+ * An area's top card is its newest.
  */
 export function pileSource(s, pile, n, me) {
   let seat = null, zone = pile;
-  if (pile.startsWith('S:')) [, seat, zone] = pile.split(':');
+  const m = /^S:([^:]+):(.+)$/.exec(pile);
+  if (m) [, seat, zone] = m;
   const list = (seat ? s.seats?.[seat]?.zones : s.zones)?.[zone];
   if (!list?.length || zone === 'hand' || (seat && seat !== me && zone === 'library')) return null;
   const k = Math.max(1, Math.min(Math.floor(n) || 1, list.length));
@@ -39,6 +41,7 @@ export function nextCount(n, max, { d = 0, digit } = {}) {
 /**
  * What dropping `ids` (the first card leads) on target `t` does, for player `me`:
  *   t = { seat: null (the Horde) | seat id, zone, lane?: 'cre'|'oth'|'land', pos?: 'top'|'bottom', card?: id, after?: bool }
+ *   zone 'area:<n>' is that area (whichever board it is on); 'newarea' makes a new area on board t.seat.
  * Returns null when nothing would happen (dropped where it already is), { ok: false, why } when it isn't
  * allowed (`why` says so in plain English), or { ok: true, label, steps, needSeat?, note? }: `steps` run
  * in order as one undo step, each { a: action } or { cast: ids } (played as P does: the Horde's spells
@@ -62,7 +65,7 @@ export function dropPlan(s, db, ids, t, me) {
   // Onto a card on the battlefield: attach an Aura or Equipment to it, or put it beside it.
   const host = t.card != null && !ids.includes(t.card) ? s.cards[t.card] : null;
   if (host && zoneOf(s, host.id) === 'battlefield') {
-    if (ids.length === 1 && attachable(db, c0) && !host.attachedTo && ['battlefield', 'hand', 'command', 'stolen'].includes(from))
+    if (ids.length === 1 && attachable(db, c0) && !host.attachedTo && (['battlefield', 'hand', 'command'].includes(from) || isArea(from)))
       return ok(`Attach to ${host.name}`, [...(from === 'battlefield' ? [] : [{ cast: ids }]),
         { a: { t: 'ATTACH', id: c0.id, host: host.id, aura: /\bAura\b/.test(db[c0.ref]?.type || '') } }]);
     if (from === 'battlefield' && (host.owner || null) === side)
@@ -82,10 +85,15 @@ export function dropPlan(s, db, ids, t, me) {
     return ok(side ? 'Play it' : 'Cast it', [{ cast: ids }, ...laneTo(lane, auto)]);
   }
 
-  if (zone === 'stolen') {
-    if (!tSeat || (from === 'stolen' && side === tSeat)) return null;
-    if (realOwner(c0) === tSeat) return no(tSeat === me ? 'Exiled by you is for other players\' cards: drop it on your exile' : `That's ${seatName(tSeat)}'s own card`);
-    return ok(tSeat === me ? 'Exile it for you to play' : `Exile it for ${seatName(tSeat)} to play`, [{ a: { t: 'TAKE', ids, seat: tSeat, to: 'stolen' } }]);
+  // Onto an area: into it; onto "New area": a new area with these cards. Anyone manages the Horde's areas,
+  // only a Survivor their own.
+  if (zone === 'newarea' || isArea(zone)) {
+    const area = isArea(zone) ? areaOf(s, zone) : null;
+    if (isArea(zone) && !area) return null;
+    const board = area ? area.side || null : tSeat;
+    if (board && board !== me) return no(`Only ${seatName(board)} can put cards into their areas`);
+    if (area && ids.every(id => zoneOf(s, id) === zone)) return null;
+    return ok(area ? `To ${area.name}` : 'New area', [{ a: { t: 'AREA', ids, ...(area ? { area: +zone.slice(5) } : board ? { seat: board } : {}) } }]);
   }
 
   if (!PILE_ZONES.includes(zone) || (!tSeat && zone === 'command')) return null;
@@ -94,9 +102,9 @@ export function dropPlan(s, db, ids, t, me) {
   const owner = realOwner(c0);
   const move = (label, note) => ok(label, [{ a: { t: 'MOVE', ids, to: zone, ...(zone === 'library' ? { pos: t.pos === 'bottom' ? 'bottom' : 'top' } : {}) } }], note);
   if (owner !== tSeat) {
-    // A Horde card into your hand: it goes to "Exiled by you", where you may play it (the Horde owns it).
+    // A Horde card into your hand: it goes to a new area of yours, where you may play it (the Horde owns it).
     if (zone === 'hand' && tSeat === me && !owner)
-      return ok('Exile it for you to play', [{ a: { t: 'TAKE', ids, seat: me, to: 'stolen' } }], 'Horde cards you take go to Exiled by you, where you can play them.');
+      return ok('To a new area of yours', [{ a: { t: 'AREA', ids, seat: me } }], 'Horde cards you take go to a new area on your board, where you can play them.');
     // Cards always go to their owner's graveyard or exile.
     if (zone === 'graveyard' || zone === 'exile') {
       if (from === zone) return null;

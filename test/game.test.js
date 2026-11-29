@@ -526,11 +526,11 @@ test('gaining control of a Horde creature; it goes back to the Horde when it die
   assert.ok(s.zones.graveyard.includes(t));
 });
 
-test('exiling the top of the Horde library for a Survivor ("Exiled by you")', () => {
+test('exiling the top of the Horde library into a Survivor\'s area', () => {
   let s = withSeat(game([titan, zombie]));
   const t = s.zones.library[0];
-  s = run(s, { t: 'TAKE', ids: [t], seat: 's1', to: 'stolen' });
-  assert.ok(s.seats.s1.zones.stolen.includes(t));
+  s = run(s, { t: 'AREA', ids: [t], seat: 's1' });
+  assert.ok(s.seats.s1.zones['area:1'].includes(t));
   s = run(s, { t: 'MOVE', ids: [t], to: 'battlefield' });             // the Survivor plays it
   assert.ok(s.seats.s1.zones.battlefield.includes(t));
 });

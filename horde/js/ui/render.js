@@ -13,6 +13,7 @@ import { renderPanel } from './sidepanel.js';
 import { fitBoards, layoutTable, planStacks } from './layout.js';
 import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers } from './dock.js';
+import { pruneAreas, renderAreas } from './areas.js';
 import { renderReveal, revealPending } from './reveal.js';
 import { renderHordeLife } from './hordelife.js';
 import { refreshZoom } from './zoom.js';
@@ -46,8 +47,9 @@ export function renderAll(prev) {
   $('#poison-box').classList.toggle('on', s.deck.poison || s.poison > 0);
   $('#hlife-box').classList.toggle('on', s.hordeLife !== null);
   renderDock(s);
+  renderAreas(s);
   layoutTable();
-  render(s, db, { me: mySeat(), seat: store.viewSeat || mySeat(), plan: planStacks, beforeMeasure: fitBoards });
+  render(s, db, { me: mySeat(), seat: store.viewSeat || mySeat(), plan: planStacks, beforeMeasure: () => { pruneAreas(); fitBoards(); } });
   paintSel();
   refreshZoom();
   // Some sizes (the hand row, fonts) settle only after the first paint: fit once more then.

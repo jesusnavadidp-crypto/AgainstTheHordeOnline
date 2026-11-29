@@ -3,6 +3,7 @@ import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { esc } from '../view.js';
 import { attackTaps, hasKw, power } from '../rules.js';
+import { areasOf } from '../game.js';
 import { $ } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
@@ -53,7 +54,7 @@ export function renderDock(s) {
       el.querySelector('.pile-top').classList.toggle('has', !!top);
     }
   }
-  const empty = !seat || (!seat.deckName && !seat.zones.battlefield.length);
+  const empty = !seat || (!seat.deckName && !seat.zones.battlefield.length && !areasOf(s, seat.id).length);
   $('#dock-empty').hidden = !empty;
   const eh = mine
     ? `<button class="primary" data-seat-act="deck">Bring your deck</button><span>Optional: play your own cards here, from a Moxfield or Archidekt link or a pasted list.</span>`

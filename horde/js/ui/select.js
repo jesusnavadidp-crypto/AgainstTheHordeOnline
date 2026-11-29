@@ -43,12 +43,12 @@ export function paintSel(preview) {
 
 /* =================== the box =================== */
 // Where a press may start a box (an empty spot of a battlefield), and which battlefield that is.
-// Presses on cards, piles and controls are theirs (drag.js, buttons); the Horde's hand and "Exiled by you" aren't battlefields.
+// Presses on cards, piles and controls are theirs (drag.js, buttons); the Horde's hand and the drop areas aren't battlefields.
 const NOT_EMPTY = '.card, .pile, button, input, select, textarea, a, label, .num-edit, .act, #menu';
 function boxSide(t) {
   if (t.closest(NOT_EMPTY)) return null;
   if (t.closest('.board') && !t.closest('.hand-wrap')) return HORDE;
-  if (t.closest('.dock-board') && !t.closest('.lane-stolen') && store.state.seats?.[shownSeat()]) return shownSeat();
+  if (t.closest('.dock-board') && !t.closest('.areas') && store.state.seats?.[shownSeat()]) return shownSeat();
   return null;
 }
 // An empty spot of the table elsewhere (the rail, the dock's margins): a click there clears the selection too.
