@@ -303,12 +303,42 @@ body.phase-combat .combat-tools { display: flex; }
 .menu .mi.danger { color: #ffb3aa; }
 .menu .sep { height: 1px; background: var(--line); margin: 4px 6px; }
 
-/* ---------- drag ---------- */
+/* ---------- drag (drag.js): any card or pile onto any zone ---------- */
+.card, .pile { touch-action: none; }          /* a touch drag moves the card instead of scrolling */
 body.dragging, body.dragging * { cursor: grabbing !important; }
-.drag-ghost { position: fixed; z-index: 80; pointer-events: none; width: var(--cw); transform: rotate(-4deg) scale(1.08); filter: drop-shadow(0 18px 24px rgba(0,0,0,.6)); }
-body.dragging [data-drop] { transition: outline-color .15s, background .15s; }
-body.dragging .pile-top { outline: 2px dashed rgba(217,180,91,.35); outline-offset: 4px; }
-.drop-hot .pile-top, .hand-wrap.drop-hot, .board.drop-hot { outline: 2px solid var(--gold) !important; outline-offset: 4px; background-color: rgba(217,180,91,.06); }
+.drag-ghost { position: fixed; z-index: 130; pointer-events: none; animation: dg-lift .18s var(--ease) both; }
+.drag-ghost .dg-card { transform: rotate(-4deg) scale(1.08); filter: drop-shadow(0 18px 24px rgba(0,0,0,.6)); transition: transform .2s var(--ease); }
+.drag-ghost .dg-img { width: 100%; border-radius: 5px; display: block; }
+.drag-ghost .card { width: 100%; }
+.drag-ghost .pile .pile-top { width: 100%; }
+.drag-ghost .pile .pile-top.back { border: none; }
+/* several cards: a little pile under the top one */
+.drag-ghost.many .dg-card > * { box-shadow: 4px 4px 0 -1px var(--bg2), 8px 8px 0 -2px color-mix(in srgb, var(--bg2) 70%, transparent), 0 6px 18px rgba(0,0,0,.6); border-radius: 5px; }
+.drag-ghost .dg-n { display: block; top: -10px; right: -12px; z-index: 3; transition: transform .15s var(--ease); }
+.drag-ghost .dg-n[hidden] { display: none; }
+.drag-ghost .dg-tip { position: absolute; left: 50%; top: calc(100% + 12px); transform: translateX(-50%); white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); color: var(--ink); opacity: 0; transition: opacity .15s; }
+.drag-ghost .dg-tip.ok { opacity: 1; border-color: var(--gold); color: var(--gold2); }
+.drag-ghost .dg-tip.bad { opacity: 1; border-color: var(--blood); color: var(--blood2); white-space: normal; width: max-content; max-width: 260px; text-align: center; }
+@keyframes dg-lift { from { opacity: .4; transform: scale(.9); } }
+.pile.drag-src .pile-top { opacity: .6; }
+body.dragging-out #viewer { opacity: .1; pointer-events: none; transition: opacity .2s; }
+/* where it may land: a soft gold outline; under the pointer, a bright glow; refused, red */
+body.dragging [data-drop] { transition: outline-color .15s, background-color .15s, box-shadow .15s; }
+body.dragging .pile.drop-ok .pile-top, body.dragging .hand-wrap.drop-ok, body.dragging .seat-hand-wrap.drop-ok, body.dragging .dock-board .lane.drop-ok {
+  outline: 2px dashed color-mix(in srgb, var(--gold) 45%, transparent); outline-offset: 4px; }
+body.dragging .dock-board .lane.drop-ok { outline-offset: -2px; }
+.pile.drop-hot .pile-top, .hand-wrap.drop-hot, .seat-hand-wrap.drop-hot, .board.drop-hot, .dock-board .lane.drop-hot {
+  outline: 2px solid var(--gold) !important; outline-offset: 4px; background-color: color-mix(in srgb, var(--gold) 7%, transparent);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--gold) 40%, transparent); }
+.board.drop-hot, .dock-board .lane.drop-hot { outline-offset: -2px; box-shadow: inset 0 0 40px color-mix(in srgb, var(--gold) 18%, transparent); }
+.pile.drop-hot .pile-top { transform: translateY(-4px) scale(1.04); }
+.pile.drop-bad .pile-top, .hand-wrap.drop-bad, .seat-hand-wrap.drop-bad, .board.drop-bad, .dock-board .lane.drop-bad {
+  outline: 2px dashed var(--blood) !important; outline-offset: 4px; background-color: color-mix(in srgb, var(--blood) 6%, transparent); }
+.board.drop-bad, .dock-board .lane.drop-bad { outline-offset: -2px; }
+body.dragging .drop-bad, body.dragging .drop-bad * { cursor: not-allowed !important; }
+/* a card it would attach to or sit beside */
+.card.drop-card .face.front { box-shadow: 0 0 0 2px var(--gold), 0 0 22px color-mix(in srgb, var(--gold) 55%, transparent); }
 
 /* ---------- drawers / modals ---------- */
 .drawer { position: fixed; top: 52px; right: 0; bottom: 0; width: min(380px, 100vw); z-index: 60; background: rgba(12,15,22,.97); border-left: 1px solid var(--line);
@@ -485,6 +515,10 @@ body.dock-compact .dock-piles { display: none; }
 body.dock-compact .dock-board { min-height: 56px; padding: 0; }
 .seat-hand-wrap { display: none; --cw: clamp(60px, 5.2vw, 84px); }
 .dock.mine .seat-hand-wrap:has(.has-cards) { display: block; }
+/* while dragging, your empty hand still takes drops */
+body.dragging .dock.mine .seat-hand-wrap { display: block; min-height: 40px; border-radius: 10px; }
+body.dragging .dock.mine .seat-hand-wrap:not(:has(.has-cards))::before { content: 'Your hand'; position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink3); }
 #seat-hand { flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 10px 4px 2px; }
 .card.blocking .face.front { box-shadow: 0 0 0 2px var(--shield), 0 0 16px rgba(95,168,255,.5); }
 .act.tag { background: rgba(95,168,255,.18); border-color: var(--shield); cursor: default; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
@@ -738,7 +772,6 @@ body.dragging #seat-hand .card .tilt { transform: none; }
 .pile.empty .pile-top.back { background: none; box-shadow: none; }
 /* lanes: labels come from data-label */
 .dock-board .lane::before { content: attr(data-label); }
-.dock-board .lane.drop-hot { outline: 2px solid var(--gold); outline-offset: -2px; background: rgba(217,180,91,.06); }
 /* double-faced cards: no corner mark (F transforms) */
 .card.dfc .face.front::after { content: none; }
 /* the Horde's attackers centred */
