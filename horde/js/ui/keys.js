@@ -13,6 +13,7 @@ import { chooseBlocker } from './dock.js';
 import { hideZoom } from './zoom.js';
 import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, panelKeyTab, pileKeyAction, shortcutKey, worksWhileHordePlays } from './keyrules.js';
 import { hideCard, showingCard } from './showcard.js';
+import { clearSel, selIds } from './select.js';
 
 /* =================== keyboard =================== */
 // The card under the mouse, found from where the pointer last was rather than from :hover.
@@ -71,24 +72,33 @@ function letterKey(k) {
   }
   const el = hoveredCard();
   if (el?._ids && !store.busy) {
-    const id = el._ids[0], c = store.state.cards[id];
+    // Over a selected card, the key reaches the whole selection (all on one battlefield), led by this card.
+    const sel = selIds(el._ids), ids = sel === el._ids ? [el._ids[0]] : sel;
+    const id = ids[0], c = store.state.cards[id];
     if (!c) return false;
     const zone = zoneOf(store.state, id);
-    const mv = to => dispatch({ t: 'MOVE', ids: [id], to });
+    const mv = to => dispatch({ t: 'MOVE', ids, to });
     const ok = cardKeyWorks(k, zone, c.owner);
     switch (k) {
-      case 't': if (ok) { dispatch({ t: 'TAP', ids: [id], v: !c.tapped }); return true; } break;
+      case 't': if (ok) { dispatch({ t: 'TAP', ids, v: !c.tapped }); return true; } break;
       case 'd': if (ok) { mv('graveyard').then(afterResolve); return true; } break;
       case 'e': if (ok) { mv('exile').then(afterResolve); return true; } break;
       case 'h': if (ok) { mv('hand'); return true; } break;
       case 'p': if (ok) { castIds([id]); return true; } break;
-      case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors' && (c.attacking || survivorCanAttack(store.state, db, c))) { dispatch({ t: 'ATTACK', ids: [id], v: !c.attacking }, false); return true; } break;
+      case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors' && (c.attacking || survivorCanAttack(store.state, db, c))) {
+        // The selected creatures that can join (or leave) the attack as this one does.
+        const go = ids.filter(i => { const x = store.state.cards[i]; return x.creature && !x.attacking === !c.attacking && (c.attacking || survivorCanAttack(store.state, db, x)); });
+        dispatch({ t: 'ATTACK', ids: go, v: !c.attacking }, false); return true;
+      } break;
       case 'b': if (!c.owner && c.attacking && store.state.phase === 'combat') { const r = el.getBoundingClientRect(); chooseBlocker(id, r.left + r.width / 2, r.top + r.height / 2); return true; } break;
       case '+': case '=': case '-': {
         if (!ok) break;
         const d = k === '-' ? -1 : 1;
-        const kind = zone !== 'battlefield' ? 'generic' : isWalker(db, c) ? 'loyalty' : c.creature ? undefined : 'generic';
-        dispatch({ t: 'COUNTER', ids: [id], d, ...(kind ? { kind } : {}) });
+        // Each card its own kind of counter (a selection may mix creatures, planeswalkers and others): one undo step.
+        const kindOf = x => zone !== 'battlefield' ? 'generic' : isWalker(db, x) ? 'loyalty' : x.creature ? '' : 'generic';
+        const kinds = new Map();
+        for (const i of ids) { const kd = kindOf(store.state.cards[i]); kinds.set(kd, [...kinds.get(kd) || [], i]); }
+        [...kinds].forEach(([kind, of], i) => dispatch({ t: 'COUNTER', ids: of, d, ...(kind ? { kind } : {}) }, i === 0));
         return true;
       }
     }
@@ -113,7 +123,7 @@ document.addEventListener('keydown', e => {
   }
   if (showingCard()) { if (closesShownCard(e.key)) { e.preventDefault(); hideCard(); } return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-  if (e.key === 'Escape') { closeMenu(); hideZoom(); closePanel(); $$('.drawer.on, #viewer.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
+  if (e.key === 'Escape') { if (!store.menuState) clearSel(); closeMenu(); hideZoom(); closePanel(); $$('.drawer.on, #viewer.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
   const inGame = store.state && $('#setup').classList.contains('off');
   if ((e.key === '?' || (e.key === '/' && e.shiftKey)) && inGame) { toggleKeys(); return; }
   // While a dialog is open, or a key is held down, game keys do nothing (menus still take their letters).

@@ -14,6 +14,7 @@ import './ui/dock.js';
 import './ui/mydeck.js';
 import './ui/zoom.js';
 import './ui/drag.js';
+import './ui/select.js';
 import './ui/keys.js';
 import './ui/reveal.js';
 import './ui/showcard.js';

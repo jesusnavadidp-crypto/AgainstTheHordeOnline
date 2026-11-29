@@ -340,6 +340,14 @@ body.dragging .drop-bad, body.dragging .drop-bad * { cursor: not-allowed !import
 /* a card it would attach to or sit beside */
 .card.drop-card .face.front { box-shadow: 0 0 0 2px var(--gold), 0 0 22px color-mix(in srgb, var(--gold) 55%, transparent); }
 
+/* ---------- box selection ---------- */
+#selbox { position: fixed; z-index: 120; pointer-events: none; border: 1.5px solid var(--gold); border-radius: 6px;
+  background: color-mix(in srgb, var(--gold) 10%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--gold) 30%, transparent); }
+body.boxing, body.boxing * { cursor: crosshair !important; }
+.card.selected .face.front, .card.selected .face.back { box-shadow: 0 0 0 3px var(--gold2), 0 0 20px color-mix(in srgb, var(--gold) 70%, transparent); }
+.card.selected .tilt { transform: translateY(-4px); }
+.card.selected.tapped .tilt { transform: rotate(90deg) scale(.86) translateX(-4px); }
+
 /* ---------- drawers / modals ---------- */
 .drawer { position: fixed; top: 52px; right: 0; bottom: 0; width: min(380px, 100vw); z-index: 60; background: rgba(12,15,22,.97); border-left: 1px solid var(--line);
   transform: translateX(100%); transition: transform .3s var(--ease); display: flex; flex-direction: column; padding: 14px; gap: 10px; }

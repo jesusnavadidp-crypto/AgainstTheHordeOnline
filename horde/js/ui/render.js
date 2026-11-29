@@ -16,6 +16,7 @@ import { renderDock, survivorAttackDamage, survivorAttackers } from './dock.js';
 import { renderReveal, revealPending } from './reveal.js';
 import { renderHordeLife } from './hordelife.js';
 import { refreshZoom } from './zoom.js';
+import { paintSel } from './select.js';
 
 /* =================== rendering =================== */
 const PHASE_TEXT = {
@@ -47,6 +48,7 @@ export function renderAll(prev) {
   renderDock(s);
   layoutTable();
   render(s, db, { me: mySeat(), seat: store.viewSeat || mySeat(), plan: planStacks, beforeMeasure: fitBoards });
+  paintSel();
   refreshZoom();
   // Some sizes (the hand row, fonts) settle only after the first paint: fit once more then.
   // If the space changed enough to split stacks differently, draw again (once).
