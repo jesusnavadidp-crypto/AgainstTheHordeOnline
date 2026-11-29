@@ -1,7 +1,7 @@
 // Keyboard helpers: which focused elements swallow shortcuts, and how keys are read.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardKeyWorks, closesShownCard, DOUBLE_CLICK_MS, isDoubleClick, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, shortcutKey } from '../horde/js/ui/keyrules.js';
+import { cardKeyWorks, closesShownCard, DOUBLE_CLICK_MS, isDoubleClick, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, pileKeyAction, shortcutKey } from '../horde/js/ui/keyrules.js';
 
 test('text fields swallow shortcut letters; checkboxes, sliders and buttons do not', () => {
   for (const el of [{ tagName: 'INPUT', type: 'text' }, { tagName: 'INPUT' }, { tagName: 'input', type: 'number' },
@@ -26,6 +26,14 @@ test('shortcut keys: case-insensitive, and the menu minus sign reads as -', () =
 test('F transforms, and R too; no other key does', () => {
   for (const k of ['f', 'F', 'r', 'R']) assert.equal(isFlipKey(shortcutKey(k)), true, k);
   for (const k of ['t', 'd', 'e', 'Enter', ' ']) assert.equal(isFlipKey(shortcutKey(k)), false, k);
+});
+
+test('M over the Horde library mills one (no menu open); not over other piles, and no other key', () => {
+  assert.equal(pileKeyAction(shortcutKey('m'), 'library'), 'mill');
+  assert.equal(pileKeyAction(shortcutKey('M'), 'library'), 'mill');
+  assert.equal(pileKeyAction('m', 'graveyard'), null);
+  assert.equal(pileKeyAction('m', null), null);
+  assert.equal(pileKeyAction('t', 'library'), null);
 });
 
 test('in a menu, a letter picks the item showing it; R picks Transform (shown as F)', () => {

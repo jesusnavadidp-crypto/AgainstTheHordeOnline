@@ -1,5 +1,5 @@
-// The Horde's life, big on its library pile: one number, the cards in its library right now, with a bar
-// for how much of the starting library is left (Horde life, when that option is on, is the stepper under it).
+// The Horde's life, big on its library pile: one number, the cards in its library right now
+// (Horde life, when that option is on, is the stepper under it). It turns red below a quarter of the start.
 // Whatever changes the library (damage, mills, reveals, cards put back, shuffles, undo, another player's
 // action), the number counts there: down with a flash when the Horde loses cards, up when it gains them.
 import { $ } from './dom.js';
@@ -42,9 +42,6 @@ export function renderHordeLife(s, animate) {
   const n = s.zones.library.length;
   most = Math.max(most, n);
   const start = Math.max(s.startSize || 0, n) || most || 1;
-  const bar = $('#hp-bar');
-  bar.querySelector('i').style.width = (100 * n / start).toFixed(1) + '%';
-  bar.classList.toggle('low', n <= start * 0.25);
   $('#horde-hp').classList.toggle('low', n <= start * 0.25);
   $('#pile-library').title = `The Horde's library: ${n} card${n === 1 ? '' : 's'}, its life. Click for library actions.`;
   const out0 = out;

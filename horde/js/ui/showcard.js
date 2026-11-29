@@ -2,7 +2,7 @@
 // everything else blurred. Any click or Esc closes it. Only on this screen: nothing goes to the room.
 import { db } from '../scryfall.js';
 import { zoneOf } from '../game.js';
-import { isWalker, power } from '../rules.js';
+import { face, isWalker, power } from '../rules.js';
 import { esc } from '../view.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
@@ -28,6 +28,7 @@ export function showCard(id) {
   // Double-faced cards show both faces, the one face up first.
   let faces = d.back ? [{ ...d, name: d.name.split(' // ')[0] }, { ...d, ...d.back }] : [d];
   if (d.back && c.flipped) faces = faces.reverse();
+  if (!d.back && c.flipped) faces = [face(db, c)];             // face down: the card back
   const zone = zoneOf(s, id);
   const tags = [];
   if ((zone === 'reveal' || zone === 'stack') && c.castFromGy) tags.push('<span class="sc-tag fbt">Flashback</span>');

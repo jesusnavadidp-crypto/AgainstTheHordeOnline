@@ -90,6 +90,7 @@ function leave() {
   const copy = card.cloneNode(true);
   copy.classList.add('rs-leaving');
   Object.assign(copy.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' });
+  copy.style.setProperty('--cw', r.width + 'px');              // outside the stage, its size can't come from there
   document.body.appendChild(copy);
   copy.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(18vh) scale(.35)', opacity: 0 }],
     { duration: 380, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' }).onfinish = () => copy.remove();

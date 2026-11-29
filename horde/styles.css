@@ -121,6 +121,12 @@ body.show-attack .attack-zone { display: flex; }
 .badge.pt { bottom: -7px; right: -6px; background: #0d0f14; color: var(--ink); border: 1px solid rgba(255,255,255,.25); }
 .badge.pt.buffed { color: var(--gold2); border-color: var(--gold); }
 .card.tapped .badge.pt { bottom: 4%; right: -14%; }
+/* keyword abilities in play (vigilance, defender): small chips at the bottom left; outlined when set by hand */
+.badge.kws { bottom: 6%; left: -6px; padding: 0; background: none; display: none; flex-direction: column; align-items: flex-start; gap: 2px; }
+.badge.kws:not(:empty) { display: flex; }
+.badge.kws span { font-size: max(9px, calc(var(--cw) * .085)); font-weight: 700; padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--bg0) 88%, transparent); color: var(--gold2); border: 1px solid transparent; box-shadow: 0 2px 6px rgba(0,0,0,.6); }
+.badge.kws span.set { border-color: var(--gold); }
 .acts { position: absolute; left: 50%; bottom: -24px; transform: translateX(-50%); display: flex; gap: 4px; z-index: 3; }
 .act { border: 1px solid rgba(255,255,255,.2); background: #10141c; border-radius: 6px; padding: 3px 7px; font-size: 11px; font-weight: 600; white-space: nowrap; transition: .15s; }
 .act:hover { background: #1b2230; }
@@ -172,10 +178,13 @@ body.show-spotlight .spotlight { opacity: 1; pointer-events: auto; }
 .rs-count { font-family: Cinzel, serif; font-weight: 800; font-size: clamp(24px, 4.4vh, 48px); letter-spacing: .08em; color: var(--gold2); text-shadow: 0 2px 18px var(--bg0); }
 .rs-what { font-size: clamp(15px, 2.3vh, 24px); font-weight: 600; color: var(--ink2); letter-spacing: .03em; }
 #reveal-show.fb .rs-what { color: var(--shield); }
-.rs-stage { position: relative; display: grid; place-items: center; }
-.rs-card, .rs-leaving { --cw: min(calc((100vh - 300px) * .716), 86vw); position: relative; width: var(--cw); aspect-ratio: .716; transform-style: preserve-3d; }
+/* The card takes the height left between the caption and Continue (a size container), so all three fit any window. */
+#reveal-show { padding: 2vh 0; }
+.rs-head, .rs-foot { flex: none; }
+.rs-stage { position: relative; display: grid; place-items: center; flex: 1 1 0; min-height: 0; align-self: stretch; container-type: size; }
+.rs-card, .rs-leaving { --cw: min(calc(100cqh * .7), 86vw); position: relative; width: var(--cw); aspect-ratio: .716; transform-style: preserve-3d; }
 .rs-card { cursor: zoom-in; }
-.rs-card.fb { margin-top: calc(var(--cw) * .08); }   /* room for the Flashback ribbon above it */
+.rs-card.fb { --cw: min(calc(100cqh * .66), 86vw); margin-top: calc(var(--cw) * .08); }   /* room for the Flashback ribbon above it */
 .rs-card .face.front, .rs-leaving .face.front { box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 75%, transparent), 0 0 60px color-mix(in srgb, var(--gold) 30%, transparent), 0 30px 80px var(--bg0); }
 .rs-card .face.noimg .fallback b { font-size: calc(var(--cw) * .08); }
 .rs-card .face.noimg .fallback span { font-size: calc(var(--cw) * .05); }
@@ -282,7 +291,8 @@ body.phase-combat .combat-tools { display: flex; }
 
 /* ---------- menu ---------- */
 .menu { position: fixed; z-index: 100; min-width: 220px; background: rgba(14,18,26,.96); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.12);
-  border-radius: 12px; padding: 6px; box-shadow: 0 18px 50px rgba(0,0,0,.6); display: none; transform-origin: top left; }
+  border-radius: 12px; padding: 6px; box-shadow: 0 18px 50px rgba(0,0,0,.6); display: none; transform-origin: top left;
+  max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; }   /* a long card menu scrolls instead of running off a short screen */
 .menu.on { display: block; animation: pop .16s var(--ease); }
 @keyframes pop { from { opacity: 0; transform: scale(.94); } }
 .menu h5 { margin: 4px 8px 6px; font-size: 12px; color: var(--ink2); font-weight: 600; display: flex; justify-content: space-between; gap: 10px; }
@@ -738,10 +748,10 @@ body.dragging #seat-hand .card .tilt { transform: none; }
   background: radial-gradient(circle at 50% 35%, var(--bg2), var(--bg0)); box-shadow: 0 4px 14px rgba(0,0,0,.7), 0 0 14px rgba(217,180,91,.35);
   opacity: 0; transform: scale(.6) rotate(-90deg); pointer-events: none;
   transition: opacity .18s, transform .25s var(--ease), background .15s, color .15s, left .28s var(--ease), top .28s var(--ease); }
-/* only on the card under the mouse: a big round button, easy to hit */
-.card.dfc .flipb { display: grid; }
-.card.dfc:hover .flipb { opacity: 1; transform: none; pointer-events: auto; }
-.card.dfc .flipb:hover { background: var(--gold); color: var(--bg0); transform: scale(1.1); box-shadow: 0 4px 14px rgba(0,0,0,.7), 0 0 22px rgba(243,217,143,.6); }
+/* only on the card under the mouse: a big round button, easy to hit (any card can be turned face down) */
+.card.can-flip .flipb { display: grid; }
+.card.can-flip:hover .flipb { opacity: 1; transform: none; pointer-events: auto; }
+.card.can-flip .flipb:hover { background: var(--gold); color: var(--bg0); transform: scale(1.1); box-shadow: 0 4px 14px rgba(0,0,0,.7), 0 0 22px rgba(243,217,143,.6); }
 body.dragging .card .flipb { display: none; }
 .drag-ghost .flipb { display: none !important; }
 /* the Horde's attackers centred */
@@ -944,7 +954,7 @@ body.dragging .dock-board .lane-row { display: flex; }
 body.dragging .dock-board .lane-row > .lane { display: block; }
 body.dock-compact .dock-board .lane-row { display: none !important; }
 /* the flip button follows a hand card when it grows on hover: top-left corner of the big card */
-#seat-hand .card.dfc:hover .flipb { z-index: 30; width: 46px; height: 46px; font-size: 25px;
+#seat-hand .card.can-flip:hover .flipb { z-index: 30; width: 46px; height: 46px; font-size: 25px;
   left: calc(var(--cw) * (1 - var(--hz, 1)) / 2 - 16px);
   top: calc(var(--cw) * 1.397 * (1 - var(--hz, 1)) - 24px); }
 .dock-board .lane-row > .lane-stolen { margin-left: auto; }
@@ -1025,11 +1035,8 @@ body { grid-template-columns: minmax(0, 1fr); }
 @keyframes hp-num-hit { 0% { transform: translate(-50%, -50%); } 20% { transform: translate(-50%, -50%) scale(1.18); color: var(--blood2); } 100% { transform: translate(-50%, -50%); } }
 @keyframes hp-num-gain { 0% { transform: translate(-50%, -50%); } 20% { transform: translate(-50%, -50%) scale(1.12); color: var(--gold2); } 100% { transform: translate(-50%, -50%); } }
 #pile-library.shake { animation: shake .45s; }
-.hp-bar { width: var(--lw); height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
-.hp-bar i { display: block; height: 100%; width: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--gold), var(--gold2)); transition: width .6s var(--ease), background .3s; }
-.hp-bar.low i { background: linear-gradient(90deg, var(--blood), var(--blood2)); }
 .horde-hp.low .hp-num { color: var(--blood2); }
-/* Horde life (the option): a red pill under the bar */
+/* Horde life (the option): a red pill under the library */
 .horde-hp #hlife-box.on { display: flex; gap: 4px; padding: 3px 6px; border-radius: 999px; background: color-mix(in srgb, var(--blood) 14%, transparent); border: 1px solid color-mix(in srgb, var(--blood) 45%, transparent); }
 .horde-hp #hlife-num { font-family: Cinzel, serif; font-weight: 800; font-size: 18px; min-width: 26px; text-align: center; color: var(--blood2); }
 .hp-heart { color: var(--blood2); font-size: 14px; }
@@ -1042,7 +1049,7 @@ body { grid-template-columns: minmax(0, 1fr); }
   .rail > .pile .pile-label { width: var(--cw); flex-direction: column; align-items: center; gap: 0; margin-top: 4px; font-size: 10.5px; line-height: 1.25; }
   .rail > .pile .pile-label b { font-size: 14px; }
 }
-@media (max-width: 760px) { .hp-head { display: none; } .horde-hp { gap: 3px; } .horde-hp .hp-bar { height: 4px; } }
+@media (max-width: 760px) { .hp-head { display: none; } .horde-hp { gap: 3px; } }
 
 /* ---------- the side panel: a "<" handle on the right edge, tabs inside (sidepanel.js) ---------- */
 :root { --sp-w: min(380px, 100vw); --sp-top: 52px; }

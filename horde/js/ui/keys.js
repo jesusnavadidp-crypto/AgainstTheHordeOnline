@@ -1,17 +1,17 @@
 // Keyboard shortcuts.
 import { db } from '../scryfall.js';
 import { zoneOf } from '../game.js';
-import { isWalker, survivorCanAttack } from '../rules.js';
+import { canTurnOver, isWalker, survivorCanAttack } from '../rules.js';
 import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch, undo } from './dispatch.js';
 import { primary } from './turn.js';
-import { afterResolve, castIds } from './cards.js';
+import { afterResolve, castIds, flipCard } from './cards.js';
 import { closeMenu } from './menu.js';
 import { closePanel, togglePanel } from './sidepanel.js';
 import { chooseBlocker } from './dock.js';
 import { hideZoom } from './zoom.js';
-import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, shortcutKey } from './keyrules.js';
+import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, pileKeyAction, shortcutKey } from './keyrules.js';
 import { hideCard, showingCard } from './showcard.js';
 
 /* =================== keyboard =================== */
@@ -28,13 +28,19 @@ function hoveredCard() {
   }
   const l = document.querySelectorAll('.card:hover'); return l[l.length - 1] || null;
 }
-// F (or R): transform the double-faced card under the mouse, in any zone of the table (your hand,
-// the reveal and the stack too). It works while the Horde plays its turn (a card it reveals may need
-// its other face), without an undo step then, so Undo still takes back the whole turn.
+// The Horde pile under the mouse ('library', 'graveyard', 'exile'), if any.
+function hoveredPile() {
+  const el = pointer ? document.elementFromPoint(pointer[0], pointer[1]) : document.querySelector('.pile:hover');
+  const id = el?.closest('.pile')?.id || '';
+  return id.startsWith('pile-') ? id.slice(5) : null;
+}
+// F (or R): turn over the card under the mouse: a double-faced card transforms in any zone of the table
+// (your hand, the reveal and the stack too); any other card turns face down or up, on the battlefield or
+// in a hand. It works while the Horde plays its turn (a card it reveals may need its other face).
 function flipHovered() {
   const id = hoveredCard()?._ids[0], c = store.state?.cards[id];
-  if (!c || !db[c.ref]?.back) return false;
-  dispatch({ t: 'FLIP', ids: [id] }, !store.busy);
+  if (!c || !canTurnOver(db, c, zoneOf(store.state, id))) return false;
+  flipCard(id);
   return true;
 }
 // How the focus last moved: a click, or the keyboard (Tab). See keyStaysOnControl.
@@ -50,6 +56,10 @@ function letterKey(k) {
     const i = menuItemFor(store.menuState.items, k);
     if (i >= 0) { $(`#menu [data-i="${i}"]`)?.click(); return true; }
     return false;
+  }
+  if (!store.busy && pileKeyAction(k, hoveredPile()) === 'mill') {
+    if (store.state.zones.library.length) dispatch({ t: 'MILL', n: 1 });
+    return true;
   }
   const el = hoveredCard();
   if (el?._ids && !store.busy) {

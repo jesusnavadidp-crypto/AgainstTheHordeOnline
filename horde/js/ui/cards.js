@@ -2,7 +2,7 @@
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { seatOf, zoneOf } from '../game.js';
-import { attackTaps, autoKw, autoLane, defender, face, hasKw, isWalker, kwOn } from '../rules.js';
+import { attackTaps, autoKw, autoLane, canTurnOver, defender, face, hasKw, isFaceDown, isWalker, kwOn } from '../rules.js';
 import { $, wait } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -24,8 +24,16 @@ export function castIds(ids) {
   return Promise.all(done);
 }
 
-// An instant or sorcery, on the face it shows (the back of Agadeem's Awakening is a land).
-const isSpell = c => db[c.ref]?.back ? /\b(Instant|Sorcery)\b/.test(face(db, c).type || '') : c.spell;
+// An instant or sorcery, on the face it shows (the back of Agadeem's Awakening is a land). Face down, it's a permanent.
+const isSpell = c => isFaceDown(db, c) ? false : db[c.ref]?.back ? /\b(Instant|Sorcery)\b/.test(face(db, c).type || '') : c.spell;
+
+// Turn a card over (button, menu, F): a double-faced card transforms, any other turns face down or up.
+// It works while the Horde plays its turn, without an undo step then, so Undo still takes back the whole turn.
+export function flipCard(id) {
+  const c = store.state?.cards[id];
+  if (!c) return;
+  dispatch({ t: 'FLIP', ids: [id], dfc: !!db[c.ref]?.back }, !store.busy);
+}
 
 export function afterResolve() {
   if (store.state.phase === 'resolve' && !store.state.zones.stack.length) setTimeout(() => { if (store.state.phase === 'resolve' && !store.state.zones.stack.length) enterMain('resolve'); }, 450);
@@ -39,7 +47,7 @@ document.addEventListener('click', e => {
   const ids = card._ids;
   const c = store.state.cards[ids[0]];
   switch (b.dataset.act) {
-    case 'flip': dispatch({ t: 'FLIP', ids: [ids[0]] }, !store.busy); break;
+    case 'flip': flipCard(ids[0]); break;
     case 'block': chooseBlocker(ids[0], e.clientX, e.clientY); break;
     case 's-attack': {
       const id = c.attacking ? ids.find(i => store.state.cards[i].attacking) : ids.find(i => !store.state.cards[i].attacking);
@@ -59,8 +67,10 @@ export function itemsFor(ids, zone) {
   const mv = (to, pos) => k => dispatch({ t: 'MOVE', ids: ids.slice(0, k), to, pos });
   const out = [];
   // Double-faced cards: turn to the other face, in any zone (a hand card is then played on that face).
+  // Any other card can be turned face down on the battlefield or in a hand (and played face down).
   const d = db[c.ref];
-  if (d?.back) out.push(I(`Transform to ${c.flipped ? d.name.split(' // ')[0] : d.back.name}`, () => dispatch({ t: 'FLIP', ids: [c.id] }, !store.busy), { kbd: 'F' }));
+  if (d?.back) out.push(I(`Transform to ${c.flipped ? d.name.split(' // ')[0] : d.back.name}`, () => flipCard(c.id), { kbd: 'F' }));
+  else if (canTurnOver(db, c, zone)) out.push(I(c.flipped ? 'Turn face up' : 'Turn face down', () => flipCard(c.id), { kbd: 'F' }));
   if (!c.token && db[c.ref]?.parts?.length) out.push(I('Create its tokens…', () => openTokens(c.owner ? 'me' : 'horde')));
   if (c.commander && zone !== 'command') out.push(I('Return to command zone', mv('command')));
   if (zone === 'battlefield' && ids.length) {
@@ -181,6 +191,14 @@ export function openCardMenu(card, x, y) {
   const zone = zoneOf(store.state, ids[0]);
   openMenu(x, y, { title: c.name, max: ids.length, items: itemsFor(ids, zone) });
 }
+
+// Right click (long press on touch goes through the click above): the card's full menu, at once.
+document.addEventListener('contextmenu', e => {
+  const card = e.target instanceof Element ? e.target.closest('.card') : null;
+  if (!card || card.classList.contains('ghost') || !card._ids || !store.state) return;
+  e.preventDefault();
+  openCardMenu(card, e.clientX, e.clientY);
+});
 
 /* piles */
 $('#pile-library').addEventListener('click', e => {

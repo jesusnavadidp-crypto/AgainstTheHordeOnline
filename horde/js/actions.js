@@ -26,6 +26,7 @@ export function validAction(a) {
   if ('hand' in a && !int(a.hand, 0, 30)) return false;
   if ('aura' in a && typeof a.aura !== 'boolean') return false;
   if ('after' in a && typeof a.after !== 'boolean') return false;
+  if ('dfc' in a && typeof a.dfc !== 'boolean') return false;
   if (a.t === 'ORDER' && !int(a.target, 0, 1e7)) return false;
   if (['ATTACH', 'CMD_DEATH'].includes(a.t) && !int(a.id, 0, 1e7)) return false;
   if ('lane' in a && a.lane !== null && !['cre', 'oth', 'land'].includes(a.lane)) return false;
