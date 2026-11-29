@@ -1,8 +1,8 @@
 // Card rules and combat (horde/js/rules.js), with a fake Scryfall `db`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, kwState, peekFace } from '../horde/js/rules.js';
-import { card, game, run, skipSetup, castTop } from './helpers.js';
+import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, kwState, peekFace, entryCounters, settleBoard } from '../horde/js/rules.js';
+import { card, game, run, skipSetup, castTop, zoneOf } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });
 const db = {
@@ -312,4 +312,85 @@ test('Survivors can\'t mark a defender to attack, nor a tapped or summoning-sick
   assert.ok(!survivorCanAttack(tapped, db, tapped.cards[bear.id]));
   assert.ok(!survivorCanAttack(run(s, { t: 'SIDE_KW', seat: 's1', kw: 'defender', v: true }), db, s.cards[angel.id]));
   assert.ok(survivorCanAttack(run(s, { t: 'SIDE_KW', kw: 'defender', v: true }), db, s.cards[angel.id]));   // the Horde's switch
+});
+
+/* ---------- entering with +1/+1 counters, and 0 toughness (settleBoard, entryCounters) ---------- */
+const UNBREATHING = 'Unbreathing Horde enters with a +1/+1 counter on it for each other Zombie you control and each Zombie card in your graveyard.\nIf Unbreathing Horde would be dealt damage, prevent that damage and remove a +1/+1 counter from it.';
+const edb = {
+  ...db,
+  unbreathing: { name: 'Unbreathing Horde', type: 'Creature — Zombie', power: '0', toughness: '0', text: UNBREATHING },
+  hydra: { name: 'Fixed Hydra', type: 'Creature — Hydra', power: '0', toughness: '0', text: 'Trample\nFixed Hydra enters with three +1/+1 counters on it.' },
+  walker: { name: 'Hangarback Walker', type: 'Artifact Creature — Construct', power: '0', toughness: '0', text: 'Hangarback Walker enters with X +1/+1 counters on it.' },
+  kicked: { name: 'Kicked Beast', type: 'Creature — Beast', power: '2', toughness: '2', text: 'Kicker {2}\nIf this spell was kicked, it enters with two +1/+1 counters on it.' },
+  lord: { name: 'Lord', type: 'Creature — Elf', power: '2', toughness: '2', text: 'Each other creature you control enters with an additional +1/+1 counter on it.' },
+  army: { name: 'Zombie Army', type: 'Token Creature — Zombie Army', power: '0', toughness: '0', text: '' },
+  goyf: { name: 'Goyf', type: 'Creature — Lhurgoyf', power: '*', toughness: '1+*', text: '' },
+  imp: { name: 'Imp', type: 'Creature — Imp', power: '1', toughness: '1', text: '' },
+};
+// A Horde turn: `onField` refs cast first, `inGy` refs milled into the graveyard, then `entering` is cast.
+function enterAfter(entering, onField = [], inGy = []) {
+  const refs = [...onField, ...inGy, entering];
+  let s = game(refs.map(r => card(r, { ref: r, creature: true })));
+  s = run(skipSetup(s), { t: 'START_HORDE_TURN' });
+  s = castTop(s, onField.length);
+  s = run(s, { t: 'MILL', n: inGy.length });
+  const prev = s, next = castTop(s, 1);
+  return { prev, s: next, id: next.zones.battlefield.at(-1) };
+}
+
+test('Unbreathing Horde enters with a counter for each other Zombie in play and Zombie card in the graveyard', () => {
+  const { prev, s, id } = enterAfter('unbreathing', ['zombie', 'zombie', 'imp'], ['zombie', 'imp']);
+  assert.deepEqual(entryCounters(s, edb, s.cards[id]), { n: 3 });
+  assert.deepEqual(settleBoard(prev, s, edb), { counters: [[id, 3]], die: [], unknown: [] });
+});
+
+test('with no other Zombies, Unbreathing Horde enters as a 0/0 and dies; it never attacks', () => {
+  const { prev, s, id } = enterAfter('unbreathing', ['imp']);
+  assert.deepEqual(settleBoard(prev, s, edb), { counters: [], die: [id], unknown: [] });
+  assert.ok(!hordeAttackers(s, edb).includes(id), 'a 0/0 does not attack');
+  const after = run(s, { t: 'SBA', ids: [id] });
+  assert.equal(zoneOf(after, id), 'graveyard');
+});
+
+test('a fixed number of counters is added; X, kicker and other cards\' text are not counted', () => {
+  let e = enterAfter('hydra');
+  assert.deepEqual(settleBoard(e.prev, e.s, edb), { counters: [[e.id, 3]], die: [], unknown: [] });
+  e = enterAfter('walker');
+  assert.deepEqual(settleBoard(e.prev, e.s, edb), { counters: [], die: [], unknown: [e.id] }, 'X: the players add them, it does not die');
+  e = enterAfter('kicked');
+  assert.deepEqual(entryCounters(e.s, edb, e.s.cards[e.id]), { unknown: true });
+  e = enterAfter('lord');
+  assert.equal(entryCounters(e.s, edb, e.s.cards[e.id]), null, 'about other creatures');
+  assert.deepEqual(settleBoard(e.prev, e.s, edb).counters, []);
+});
+
+test('a printed 0/0 with no such text (an Army token) is not killed as it enters; at 0 toughness later, it dies', () => {
+  let s = run(skipSetup(game([])), { t: 'START_HORDE_TURN' });
+  const prev = s;
+  s = run(s, { t: 'CREATE', ref: 'army', name: 'Zombie Army', n: 1, creature: true });
+  const id = s.zones.battlefield[0];
+  assert.deepEqual(settleBoard(prev, s, edb), { counters: [], die: [], unknown: [] });
+  const two = run(s, { t: 'COUNTER', ids: [id], d: 2 });
+  assert.deepEqual(settleBoard(s, two, edb).die, []);
+  const zero = run(two, { t: 'COUNTER', ids: [id], d: -2 });
+  assert.deepEqual(settleBoard(two, zero, edb).die, [id]);
+});
+
+test('0 toughness from counters or a Horde -X/-X kills; a "*" toughness is left alone', () => {
+  const { s, id } = enterAfter('imp');
+  const minus = run(s, { t: 'COUNTER', ids: [id], d: -1 });
+  assert.deepEqual(settleBoard(s, minus, edb).die, [id]);
+  const shrink = run(s, { t: 'ANTHEM', d: -1 });
+  assert.equal(shrink.anthem, -1);
+  assert.deepEqual(settleBoard(s, shrink, edb).die, [id]);
+  const g = enterAfter('goyf');
+  assert.deepEqual(settleBoard(g.prev, g.s, edb), { counters: [], die: [], unknown: [] });
+});
+
+test('a Survivor creature that gets -1/-1 counters down to 0 toughness dies too', () => {
+  let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' }, { t: 'CREATE', owner: 's1', ref: 'imp', name: 'Imp', n: 1, creature: true });
+  const id = s.seats.s1.zones.battlefield[0];
+  const after = run(s, { t: 'COUNTER', ids: [id], d: -1 });
+  assert.deepEqual(settleBoard(s, after, edb).die, [id]);
+  assert.equal(zoneOf(run(after, { t: 'SBA', ids: [id] }), id), null, 'a token ceases to exist');
 });

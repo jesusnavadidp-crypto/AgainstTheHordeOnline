@@ -1,6 +1,9 @@
 // Applying actions: offline straight to the reducer (with an undo stack), online through the room server.
 import { reduce } from '../game.js';
 import { validAction } from '../actions.js';
+import { db } from '../scryfall.js';
+import { settleBoard } from '../rules.js';
+import { toast } from './fx.js';
 import { SAVE, store } from './store.js';
 import { pending } from './room.js';
 import { renderAll } from './render.js';
@@ -11,6 +14,9 @@ let nonceN = 0;
 // Apply an action. Offline it applies at once; in a room it goes to the server,
 // which sends it back to everyone. Resolves with { before } = the state it was applied to.
 export function dispatch(a, undoable = true) {
+  return apply(a, undoable).then(settle);
+}
+function apply(a, undoable) {
   if (!store.state) return Promise.resolve({ before: null });
   if (store.online) {
     const nonce = `${store.online.me.id}:${++nonceN}`;
@@ -26,6 +32,20 @@ export function dispatch(a, undoable = true) {
   return Promise.resolve({ before: prev });
 }
 export const step = a => dispatch(a, false);
+// After this player's action: cards that entered get the +1/+1 counters their text gives them, and creatures
+// left with 0 or less toughness die (rules.js settleBoard), in the same undo step. Only the player who sent the
+// action does this, so a room gets it once.
+function settle(r) {
+  if (!r.before || !store.state) return r;
+  const { counters, die, unknown } = settleBoard(r.before, store.state, db);
+  for (const [id, n] of counters) apply({ t: 'COUNTER', ids: [id], d: n }, false);
+  if (die.length) apply({ t: 'SBA', ids: die }, false);
+  for (const id of unknown) {
+    const c = store.state.cards[id];
+    if (c) toast(`${c.name} enters with +1/+1 counters the table can't count: add them with + or its menu.`);
+  }
+  return r;
+}
 export function undo() {
   // Offline, Undo may cancel the Horde's turn while it waits for Continue (online the server refuses it mid-turn).
   if (store.busy && !(revealPending() && !store.online)) return;

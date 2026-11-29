@@ -8,7 +8,7 @@ import { dispatch, undo } from './dispatch.js';
 import { itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
-import { sideKw } from '../rules.js';
+import { face, sideKw } from '../rules.js';
 import { KW_TOGGLES, kwName } from '../game.js';
 import { openPanel, panelOpen, togglePanel } from './sidepanel.js';
 
@@ -36,8 +36,8 @@ export function renderViewer() {
     ? `${seat.name}'s ${{ library: 'library (top first)', graveyard: 'graveyard', exile: 'exile', command: 'command zone' }[z]}`
     : { library: 'Horde library (top first)', graveyard: 'Horde graveyard', exile: 'Exile' }[z]) + ` · ${ids.length}`;
   $('#viewer-grid').innerHTML = ids.length ? ids.map(id => {
-    const c = store.state.cards[id], d = db[c.ref];
-    return `<div class="vcard" data-id="${id}">${d?.img ? `<img src="${d.img}" alt="${esc(c.name)}" loading="lazy">` : ''}<span>${esc(c.name)}</span></div>`;
+    const c = store.state.cards[id], d = face(db, c);   // the face it shows: redrawn when it's turned over
+    return `<div class="vcard" data-id="${id}">${d.img ? `<img src="${d.img}" alt="${esc(d.name || c.name)}" loading="lazy">` : ''}<span>${esc(d.name || c.name)}</span></div>`;
   }).join('') : '<p style="color:var(--ink3)">Empty.</p>';
 }
 $('#viewer-grid').addEventListener('click', e => {

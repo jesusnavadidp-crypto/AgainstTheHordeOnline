@@ -380,6 +380,13 @@ export function reduce(s0, a) {
       }
       break;
     }
+    case 'SBA': {
+      // Creatures with 0 or less toughness die. The client works out which (it knows the cards, see rules.js settleBoard).
+      const dead = [...new Set(a.ids || [])].filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
+      if (dead.length) log(s, `${names(s, dead)} ${dead.length > 1 ? 'die' : 'dies'} (0 toughness).`);
+      for (const id of dead) put(s, id, 'graveyard');
+      break;
+    }
     case 'ORDER': {
       // Rearrange a battlefield: put `ids` just before (or after) the card `target`.
       const t = s.cards[a.target];
