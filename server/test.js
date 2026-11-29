@@ -96,6 +96,16 @@ await check('bad action -> bad-action to sender only', async () => {
   const e = await A.next(is('error')); assert.equal(e.code, 'bad-action');
 });
 
+await check('a Survivor\'s areas are theirs: another player is refused, they and the Horde\'s are not', async () => {
+  A.send({ t: 'act', a: { t: 'SEAT', seat: 'ca', name: 'Alice' }, checkpoint: false, nonce: 'ar0' });
+  await A.next(is('act')); await B.next(is('act'));
+  B.send({ t: 'act', a: { t: 'AREA', ids: [1], seat: 'ca' }, checkpoint: true, nonce: 'ar1' });
+  const e = await B.next(is('error'));
+  assert.equal(e.code, 'bad-action'); assert.match(e.msg, /another player's area/);
+  A.send({ t: 'act', a: { t: 'AREA_NAME', area: 99, name: 'x' }, checkpoint: false, nonce: 'ar2' });   // no such area: harmless
+  await A.next(is('act')); await B.next(is('act'));
+});
+
 await check('bad JSON -> bad-message, still connected', async () => {
   A.send('{nope');
   const e = await A.next(is('error')); assert.equal(e.code, 'bad-message');

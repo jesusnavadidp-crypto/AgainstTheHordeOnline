@@ -6,13 +6,15 @@ import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch, undo } from './dispatch.js';
 import { primary } from './turn.js';
-import { afterResolve, castIds, flipCard } from './cards.js';
-import { closeMenu } from './menu.js';
+import { afterResolve, castIds, flipCard, playChooser } from './cards.js';
+import { closeMenu, menuBack } from './menu.js';
 import { closePanel, togglePanel } from './sidepanel.js';
 import { chooseBlocker } from './dock.js';
 import { hideZoom } from './zoom.js';
-import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, pileKeyAction, shortcutKey } from './keyrules.js';
+import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, panelKeyTab, pileKeyAction, shortcutKey, worksWhileHordePlays } from './keyrules.js';
 import { hideCard, showingCard } from './showcard.js';
+import { clearSel, selIds } from './select.js';
+import { clickAction } from './clickrules.js';
 
 /* =================== keyboard =================== */
 // The card under the mouse, found from where the pointer last was rather than from :hover.
@@ -34,11 +36,19 @@ function hoveredPile() {
   const id = el?.closest('.pile')?.id || '';
   return id.startsWith('pile-') ? id.slice(5) : null;
 }
+// The big reveal's card and a pile viewer's cards aren't table cards, so they're found by their data-id.
+function hoveredFlipId() {
+  const card = hoveredCard();
+  if (card) return card._ids[0];
+  const el = pointer ? document.elementFromPoint(pointer[0], pointer[1]) : document.querySelector('.rs-card:hover, .vcard:hover');
+  const shown = el?.closest('#reveal-show.on .rs-card[data-id], #viewer.on .vcard[data-id]');
+  return shown ? +shown.dataset.id : null;
+}
 // F (or R): turn over the card under the mouse: a double-faced card transforms in any zone of the table
-// (your hand, the reveal and the stack too); any other card turns face down or up, on the battlefield or
-// in a hand. It works while the Horde plays its turn (a card it reveals may need its other face).
+// (your hand, the reveal, the big reveal, a pile viewer and the stack too); any other card turns face down
+// or up, on the battlefield or in a hand. It works while the Horde plays its turn (a card it reveals may need its other face).
 function flipHovered() {
-  const id = hoveredCard()?._ids[0], c = store.state?.cards[id];
+  const id = hoveredFlipId(), c = store.state?.cards[id];
   if (!c || !canTurnOver(db, c, zoneOf(store.state, id))) return false;
   flipCard(id);
   return true;
@@ -47,8 +57,8 @@ function flipHovered() {
 let focusByPointer = true;
 document.addEventListener('pointerdown', () => { focusByPointer = true; }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Tab') focusByPointer = false; }, true);
+// ? opens the side panel's Shortcuts tab (the top bar has no Keys button: the panel has the tab).
 const toggleKeys = () => togglePanel('keys');
-$('#btn-keys').addEventListener('click', toggleKeys);
 
 // Letter keys: the open menu's item with that letter, else an action on the card under the mouse.
 function letterKey(k) {
@@ -63,35 +73,47 @@ function letterKey(k) {
   }
   const el = hoveredCard();
   if (el?._ids && !store.busy) {
-    const id = el._ids[0], c = store.state.cards[id];
+    // Over a selected card, the key reaches the whole selection (all on one battlefield), led by this card.
+    const sel = selIds(el._ids), ids = sel === el._ids ? [el._ids[0]] : sel;
+    const id = ids[0], c = store.state.cards[id];
     if (!c) return false;
     const zone = zoneOf(store.state, id);
-    const mv = to => dispatch({ t: 'MOVE', ids: [id], to });
+    const mv = to => dispatch({ t: 'MOVE', ids, to });
     const ok = cardKeyWorks(k, zone, c.owner);
     switch (k) {
-      case 't': if (ok) { dispatch({ t: 'TAP', ids: [id], v: !c.tapped }); return true; } break;
+      case 't': if (ok) { dispatch({ t: 'TAP', ids, v: !c.tapped }); return true; } break;
       case 'd': if (ok) { mv('graveyard').then(afterResolve); return true; } break;
       case 'e': if (ok) { mv('exile').then(afterResolve); return true; } break;
       case 'h': if (ok) { mv('hand'); return true; } break;
-      case 'p': if (ok) { castIds([id]); return true; } break;
-      case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors' && (c.attacking || survivorCanAttack(store.state, db, c))) { dispatch({ t: 'ATTACK', ids: [id], v: !c.attacking }, false); return true; } break;
+      case 'p': if (!ok) break;
+        // From an area, P asks how (face up, transformed, face down), as a click does; P again plays it face up.
+        if (clickAction(zone, c, store.state.phase) === 'choose') { const r = el.getBoundingClientRect(); playChooser(id, r.left + r.width / 2, r.top + r.height / 2); }
+        else castIds([id]);
+        return true;
+      case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors' && (c.attacking || survivorCanAttack(store.state, db, c))) {
+        // The selected creatures that can join (or leave) the attack as this one does.
+        const go = ids.filter(i => { const x = store.state.cards[i]; return x.creature && !x.attacking === !c.attacking && (c.attacking || survivorCanAttack(store.state, db, x)); });
+        dispatch({ t: 'ATTACK', ids: go, v: !c.attacking }, false); return true;
+      } break;
       case 'b': if (!c.owner && c.attacking && store.state.phase === 'combat') { const r = el.getBoundingClientRect(); chooseBlocker(id, r.left + r.width / 2, r.top + r.height / 2); return true; } break;
       case '+': case '=': case '-': {
         if (!ok) break;
         const d = k === '-' ? -1 : 1;
-        const kind = zone !== 'battlefield' ? 'generic' : isWalker(db, c) ? 'loyalty' : c.creature ? undefined : 'generic';
-        dispatch({ t: 'COUNTER', ids: [id], d, ...(kind ? { kind } : {}) });
+        // Each card its own kind of counter (a selection may mix creatures, planeswalkers and others): one undo step.
+        const kindOf = x => zone !== 'battlefield' ? 'generic' : isWalker(db, x) ? 'loyalty' : x.creature ? '' : 'generic';
+        const kinds = new Map();
+        for (const i of ids) { const kd = kindOf(store.state.cards[i]); kinds.set(kd, [...kinds.get(kd) || [], i]); }
+        [...kinds].forEach(([kind, of], i) => dispatch({ t: 'COUNTER', ids: of, d, ...(kind ? { kind } : {}) }, i === 0));
         return true;
       }
     }
   }
+  if (panelKeyTab(k)) { togglePanel(panelKeyTab(k)); return true; }
   const me = mySeat();
-  if (store.busy) return false;
+  if (store.busy && !worksWhileHordePlays(k)) return false;
   switch (k) {
     case 'n': if (store.state.seats?.[me]?.deckName) { dispatch({ t: 'SEAT_DRAW', seat: me, n: 1 }); return true; } break;
     case 'u': if (store.state.seats?.[me]?.deckName) { dispatch({ t: 'UNTAP_ALL', seat: me }); return true; } break;
-    case 'k': togglePanel('tokens'); return true;
-    case 'l': togglePanel('log'); return true;
   }
   return false;
 }
@@ -106,7 +128,9 @@ document.addEventListener('keydown', e => {
   }
   if (showingCard()) { if (closesShownCard(e.key)) { e.preventDefault(); hideCard(); } return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-  if (e.key === 'Escape') { closeMenu(); hideZoom(); closePanel(); $$('.drawer.on, #viewer.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
+  if (e.key === 'Escape') { if (!store.menuState) clearSel(); closeMenu(); hideZoom(); closePanel(); $$('.drawer.on, #viewer.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
+  // Backspace or ← in a submenu goes back to the menu it came from.
+  if ((e.key === 'Backspace' || e.key === 'ArrowLeft') && store.menuState && menuBack()) { e.preventDefault(); return; }
   const inGame = store.state && $('#setup').classList.contains('off');
   if ((e.key === '?' || (e.key === '/' && e.shiftKey)) && inGame) { toggleKeys(); return; }
   // While a dialog is open, or a key is held down, game keys do nothing (menus still take their letters).

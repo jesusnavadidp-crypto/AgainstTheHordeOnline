@@ -6,13 +6,60 @@ export const PILES = ['library', 'graveyard', 'exile'];
 export const KW_TOGGLES = ['vigilance', 'defender'];
 export const kwName = kw => kw[0].toUpperCase() + kw.slice(1);
 // Each Survivor ("seat") has their own zones. Their cards carry `owner: seatId`.
-export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stolen'];
-// 'stolen': cards a Survivor exiled from someone else (usually the Horde's library) and may play.
+export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command'];
 const seatZones = () => Object.fromEntries(SEAT_ZONES.map(z => [z, []]));
 /** The zones object a card lives in: its owner's, or the Horde's. */
 const own = (o, k) => !!o && Object.hasOwn(o, k);
 export const seatOf = (s, id) => (own(s.seats, id) ? s.seats[id] : null);
 export const homeOf = (s, c) => (c.owner ? seatOf(s, c.owner)?.zones : s.zones);
+
+/* Drop areas: named piles of cards on a board (the Horde's, or a Survivor's), any number per board.
+   Area n is the zone 'area:<n>' in that board's zones; s.areas[n] = { name, side: seat id | null (the Horde) }.
+   Ids come from s.nextArea. Cards in an area are controlled by its board (c.owner) and keep their owner
+   (c.orig), as cards taken from another side do; any card in an area can be played from it. */
+export const AREA_NAME_MAX = 24;
+export const isArea = z => typeof z === 'string' && /^area:\d+$/.test(z);
+export const areaKey = n => 'area:' + n;
+export const areaOf = (s, z) => (isArea(z) && own(s.areas, z.slice(5)) ? s.areas[z.slice(5)] : null);
+/** The zones of a board: a seat's, or the Horde's (side null). */
+export const boardZones = (s, side) => (side ? seatOf(s, side)?.zones : s.zones);
+/** The areas on a board, oldest first: [{ id, name, side, key }]. */
+export function areasOf(s, side) {
+  return Object.entries(s.areas || {}).filter(([, a]) => (a.side || null) === (side || null))
+    .map(([id, a]) => ({ ...a, id: +id, key: areaKey(id) })).sort((a, b) => a.id - b.id);
+}
+/** A new area's name: "Exile 1", "Exile 2"… for cards exiled or off a library's top, else "Area 1"…
+ * (the lowest number not taken on that board). */
+export function defaultAreaName(s, side, from) {
+  const base = ['exile', 'library'].includes(from) ? 'Exile' : 'Area';
+  const taken = new Set(areasOf(s, side).map(a => a.name));
+  let n = 1;
+  while (taken.has(`${base} ${n}`)) n++;
+  return `${base} ${n}`;
+}
+/** A typed area name, tidied: one line, trimmed, at most AREA_NAME_MAX characters ('' if nothing's left). */
+export const cleanAreaName = v => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, AREA_NAME_MAX).trim();
+
+/* Saved games and rooms outlive code changes: bring an old state up to date (mutates it). */
+function migrate(s) {
+  s.areas ||= {};
+  s.nextArea ||= 1;
+  // The old "Exiled by you" row of each Survivor becomes an area of that name.
+  for (const k in s.seats || {}) {
+    const zs = s.seats[k].zones;
+    if (!zs || !('stolen' in zs)) continue;
+    const ids = zs.stolen;
+    delete zs.stolen;
+    if (ids?.length) { const n = s.nextArea++; s.areas[n] = { name: 'Exiled by you', side: k }; zs[areaKey(n)] = ids; }
+  }
+  return s;
+}
+/** A state ready to draw: an old saved game or room brought up to date (a copy), or the same state. */
+export function upgrade(s) {
+  if (!s || (s.areas && !Object.values(s.seats || {}).some(x => x.zones && 'stolen' in x.zones))) return s;
+  return migrate(structuredClone(s));
+}
+
 const ZONE_LABEL = {
   library: 'the library', graveyard: 'the graveyard', exile: 'exile', hand: "the Horde's hand",
   battlefield: 'the battlefield', reveal: 'reveal', stack: 'the stack',
@@ -35,6 +82,7 @@ export function initState({ deck, entries, opts }) {
     turn: 0, phase: 'setup', setupLeft: 3, anthem: 0, lastCast: [],
     revealSeen: 0,              // how many revealed cards the players have pressed Continue on
     seats: {}, sTurn: 1,        // sTurn counts Survivor turns (setup ones included), for summoning sickness
+    areas: {}, nextArea: 1,     // drop areas (see areasOf)
     log: [], nextId: 1, startSize: entries.length,
   };
   for (const e of entries) { const id = s.nextId++; s.cards[id] = mkCard(id, e); s.zones.library.push(id); }
@@ -99,7 +147,11 @@ function names(s, ids) {
 }
 
 // Zones a card is played or cast from.
-const PLAY_FROM = ['hand', 'command', 'stolen', 'reveal', 'stack'];
+const PLAY_FROM = ['hand', 'command', 'reveal', 'stack'];
+const playFrom = z => PLAY_FROM.includes(z) || isArea(z);
+// Zones a token stays in (anywhere else it ceases to exist), and where a borrowed card stays borrowed.
+const keepsToken = z => ['battlefield', 'reveal', 'stack'].includes(z) || isArea(z);
+const staysBorrowed = z => z === 'battlefield' || isArea(z);
 
 /** Move one card. Returns 'vanish' if a token ceased to exist. */
 function put(s, id, to, pos) {
@@ -109,7 +161,7 @@ function put(s, id, to, pos) {
     c.loy = 0; c.marks = 0; c.lane = null; delete c.kw;
     // A double-faced card is played or cast on the face its player turned up (a Pathway on its
     // back face is that land); anywhere else it goes back to its front face.
-    if (!(PLAY_FROM.includes(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
+    if (!(playFrom(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
   }
   if (to !== 'battlefield') {
     // Leaving the battlefield: it falls off what it was attached to, and what was attached to it
@@ -128,23 +180,47 @@ function put(s, id, to, pos) {
     c.tapped = false; c.counters = 0; c.attacking = false; c.blocked = false; c.blockedBy = null; c.blocking = null;
     delete c.atkTapped;
   }
-  if (c.token && !['battlefield', 'reveal', 'stack', 'stolen'].includes(to) && !s.opts.tokensPersist) {
+  if (c.token && !keepsToken(to) && !s.opts.tokensPersist) {
     delete s.cards[id];
     return 'vanish';
   }
   // A card under someone else's control goes back to its owner once it leaves the battlefield
-  // (or the "exiled by you" row): to the owner's graveyard, hand, library or exile.
-  if (c.orig !== undefined && !['battlefield', 'stolen'].includes(to)) {
+  // (or an area): to the owner's graveyard, hand, library or exile.
+  if (c.orig !== undefined && !staysBorrowed(to)) {
     c.owner = c.orig && seatOf(s, c.orig) ? c.orig : undefined;
     c.orig = undefined;
   }
   const zs = homeOf(s, c);
-  if (to === 'stolen' && zs && !zs.stolen && c.owner) zs.stolen = [];          // seats from before this zone existed
   if (!zs[to]) to = 'graveyard';                    // e.g. a Survivor card sent to the Horde's stack
   if (to === 'battlefield' && from !== 'battlefield') { c.enteredTurn = s.turn; c.enteredS = s.sTurn; }
   if (to === 'library') pos === 'bottom' ? zs.library.push(id) : zs.library.unshift(id);
   else zs[to].push(id);
   return from;
+}
+
+// Cards into an area (`n`), or a new area on board `side` (n null; `name` or a default one). The area's
+// board takes control of them; they keep their owner. Returns the area's id, or null if nothing moved.
+function toArea(s, ids0, n, side, name) {
+  if (n != null) { if (!own(s.areas, n)) return null; side = s.areas[n].side || null; }
+  const zs = boardZones(s, side);
+  if (!zs) return null;
+  const ids = [...new Set(ids0 || [])].filter(id => s.cards[id] && (n == null || zoneOf(s, id) !== areaKey(n)));
+  if (!ids.length) return null;
+  const from = zoneOf(s, ids[0]), label = names(s, ids);
+  if (n == null) {
+    n = s.nextArea++;
+    s.areas[n] = { name: cleanAreaName(name) || defaultAreaName(s, side, from), side };
+    zs[areaKey(n)] = [];
+  }
+  for (const id of ids) {
+    const c = s.cards[id];
+    if (c.orig === undefined) c.orig = c.owner || null;                      // null: the Horde owns it
+    c.owner = side || undefined;
+    if ((c.orig || null) === (c.owner || null)) c.orig = undefined;           // with its owner
+    put(s, id, areaKey(n));
+  }
+  log(s, `${label} → ${s.areas[n].name} (${side ? `${seatName(s, side)}'s` : "the Horde's"} area).`);
+  return n;
 }
 
 // Horde attackers tap, except those the client left out of `tap` (vigilance: the reducer has no
@@ -175,7 +251,7 @@ export function status(s) {
 }
 
 export function reduce(s0, a) {
-  const s = structuredClone(s0);
+  const s = migrate(structuredClone(s0));
   s.seats ||= {};                      // games saved before Survivor decks existed
   s.sTurn ||= 1;
   for (const o of [s, ...Object.values(s.seats)]) {
@@ -191,7 +267,7 @@ export function reduce(s0, a) {
   switch (a.t) {
     case 'MOVE': {
       const ids = [...new Set(a.ids || [])].filter(id => s.cards[id]);
-      if (!ids.length) break;
+      if (!ids.length || isArea(a.to) || a.to === 'stolen') break;      // into an area: AREA
       // A Survivor's hand and library are hidden: don't name cards moving only between them.
       const c0 = s.cards[ids[0]];
       const hiddenMove = c0.owner && ['hand', 'library'].includes(zoneOf(s, ids[0])) && ['hand', 'library'].includes(a.to);
@@ -380,6 +456,13 @@ export function reduce(s0, a) {
       }
       break;
     }
+    case 'SBA': {
+      // Creatures with 0 or less toughness die. The client works out which (it knows the cards, see rules.js settleBoard).
+      const dead = [...new Set(a.ids || [])].filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
+      if (dead.length) log(s, `${names(s, dead)} ${dead.length > 1 ? 'die' : 'dies'} (0 toughness).`);
+      for (const id of dead) put(s, id, 'graveyard');
+      break;
+    }
     case 'ORDER': {
       // Rearrange a battlefield: put `ids` just before (or after) the card `target`.
       const t = s.cards[a.target];
@@ -397,8 +480,14 @@ export function reduce(s0, a) {
       // Cards change sides: gain (or give back) control of permanents, or exile cards "for" a
       // Survivor, who may play them. seat: the new controller (none = the Horde).
       const side = a.seat == null ? null : seatOf(s, a.seat) ? a.seat : undefined;
-      if (side === undefined || !['battlefield', 'stolen'].includes(a.to) || (a.to === 'stolen' && !side)) break;
-      const ids = [...new Set(a.ids || [])].filter(id => s.cards[id] && ((s.cards[id].owner || null) !== side || (a.to === 'stolen' && zoneOf(s, id) !== 'stolen')));
+      // An old client's "exile it for me to play": into that Survivor's "Exiled by you" area.
+      if (a.to === 'stolen' && side) {
+        const old = areasOf(s, side).find(x => x.name === 'Exiled by you');
+        toArea(s, a.ids, old ? old.id : null, side, 'Exiled by you');
+        break;
+      }
+      if (side === undefined || a.to !== 'battlefield') break;
+      const ids = [...new Set(a.ids || [])].filter(id => s.cards[id] && (s.cards[id].owner || null) !== side);
       if (!ids.length) break;
       const label = names(s, ids);
       for (const id of ids) {
@@ -407,7 +496,7 @@ export function reduce(s0, a) {
         if (c.orig === undefined) c.orig = c.owner || null;                      // null: the Horde owns it
         c.owner = side || undefined;
         if ((c.orig || null) === (c.owner || null)) c.orig = undefined;           // back with its owner
-        if (was === 'battlefield' && a.to === 'battlefield') {                    // a change of control
+        if (was === 'battlefield') {                                              // a change of control
           detach(s, id);
           if (c.blocking && s.cards[c.blocking]) s.cards[c.blocking].blockedBy = null;
           if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
@@ -417,8 +506,21 @@ export function reduce(s0, a) {
         } else put(s, id, a.to);
       }
       const who = side ? seatName(s, side) : 'The Horde';
-      log(s, a.to === 'stolen' ? `${who} exiles ${label} (and may play ${ids.length > 1 ? 'them' : 'it'}).`
-        : `${who} gains control of ${label}.`);
+      log(s, `${who} gains control of ${label}.`);
+      break;
+    }
+    case 'AREA': {
+      // Cards into area `area`, or into a new area on a board (seat: that Survivor's; none: the Horde's).
+      const side = a.seat == null ? null : seatOf(s, a.seat) ? a.seat : undefined;
+      if (a.area == null && side === undefined) break;
+      toArea(s, a.ids, a.area ?? null, side, a.name);
+      break;
+    }
+    case 'AREA_NAME': {
+      const ar = own(s.areas, a.area) ? s.areas[a.area] : null, name = cleanAreaName(a.name);
+      if (!ar || !name || name === ar.name) break;                              // nothing typed: it keeps its name
+      log(s, `Area ${ar.name} renamed ${name}.`);
+      ar.name = name;
       break;
     }
     case 'LANE': {
@@ -479,8 +581,8 @@ export function reduce(s0, a) {
       if (!own(s.seats, a.seat)) s.seats[a.seat] = { id: a.seat, name: a.name || 'Survivor', deckName: null, zones: seatZones() };
       const seat = s.seats[a.seat];
       if (a.name) seat.name = a.name;
-      for (const zn of SEAT_ZONES) {
-        for (const id of seat.zones[zn] || []) {
+      for (const zn of [...SEAT_ZONES, ...Object.keys(seat.zones).filter(isArea)]) {
+        for (const id of [...seat.zones[zn] || []]) {                       // a copy: put() takes cards out of it
           const c = s.cards[id];
           if (c?.orig !== undefined) put(s, id, 'graveyard');                    // borrowed cards go home
           else delete s.cards[id];
@@ -625,6 +727,13 @@ export function reduce(s0, a) {
   }
   // Cards seen on the reveal can't outnumber the cards there (it empties when they're cast).
   if (s.revealSeen > z.reveal.length) s.revealSeen = z.reveal.length;
+  // An area that lost its last card is gone.
+  for (const n in s.areas) {
+    const zs = boardZones(s, s.areas[n].side);
+    if (zs?.[areaKey(n)]?.length) continue;
+    delete s.areas[n];
+    if (zs) delete zs[areaKey(n)];
+  }
   return s;
 }
 

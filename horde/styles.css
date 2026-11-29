@@ -71,8 +71,7 @@ input, textarea { font: inherit; color: var(--ink); }
 .row { display: flex; flex-wrap: wrap; gap: 14px 12px; align-items: flex-start; min-height: 0; }
 .row.creatures { flex: 1; align-content: flex-start; padding-top: 8px; }
 .row.other { --cw: clamp(64px, 5.6vw, 86px); }
-.hand-wrap { display: none; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 10px; background: rgba(0,0,0,.22); border: 1px solid var(--line); --cw: clamp(56px, 4.6vw, 70px); }
-.hand-wrap:has(.has-cards), body.dragging .hand-wrap { display: flex; }
+.hand-wrap { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 10px; background: rgba(0,0,0,.22); border: 1px solid var(--line); --cw: clamp(56px, 4.6vw, 70px); }
 .lane-label { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--ink3); white-space: nowrap; }
 .empty-hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink3); font-family: Cinzel, serif; font-size: 18px; pointer-events: none; }
 body.has-board .empty-hint { display: none; }
@@ -295,7 +294,7 @@ body.phase-combat .combat-tools { display: flex; }
 .menu.on { display: block; animation: pop .16s var(--ease); }
 @keyframes pop { from { opacity: 0; transform: scale(.94); } }
 .menu h5 { margin: 4px 8px 6px; font-size: 12px; color: var(--ink2); font-weight: 600; display: flex; justify-content: space-between; gap: 10px; }
-.menu .amt { display: flex; align-items: center; gap: 6px; padding: 4px 8px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 12px; color: var(--ink2); }
+.menu .amt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 8px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 12px; color: var(--ink2); }
 .menu .amt b { min-width: 26px; text-align: center; color: var(--gold2); font-size: 15px; }
 .menu .mi { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; text-align: left; background: none; border: none; border-radius: 8px; padding: 7px 10px; font-size: 13px; }
 .menu .mi:hover { background: rgba(255,255,255,.08); }
@@ -303,12 +302,50 @@ body.phase-combat .combat-tools { display: flex; }
 .menu .mi.danger { color: #ffb3aa; }
 .menu .sep { height: 1px; background: var(--line); margin: 4px 6px; }
 
-/* ---------- drag ---------- */
+/* ---------- drag (drag.js): any card or pile onto any zone ---------- */
+.card, .pile { touch-action: none; }          /* a touch drag moves the card instead of scrolling */
 body.dragging, body.dragging * { cursor: grabbing !important; }
-.drag-ghost { position: fixed; z-index: 80; pointer-events: none; width: var(--cw); transform: rotate(-4deg) scale(1.08); filter: drop-shadow(0 18px 24px rgba(0,0,0,.6)); }
-body.dragging [data-drop] { transition: outline-color .15s, background .15s; }
-body.dragging .pile-top { outline: 2px dashed rgba(217,180,91,.35); outline-offset: 4px; }
-.drop-hot .pile-top, .hand-wrap.drop-hot, .board.drop-hot { outline: 2px solid var(--gold) !important; outline-offset: 4px; background-color: rgba(217,180,91,.06); }
+.drag-ghost { position: fixed; z-index: 130; pointer-events: none; animation: dg-lift .18s var(--ease) both; }
+.drag-ghost .dg-card { transform: rotate(-4deg) scale(1.08); filter: drop-shadow(0 18px 24px rgba(0,0,0,.6)); transition: transform .2s var(--ease); }
+.drag-ghost .dg-img { width: 100%; border-radius: 5px; display: block; }
+.drag-ghost .card { width: 100%; }
+.drag-ghost .pile .pile-top { width: 100%; }
+.drag-ghost .pile .pile-top.back { border: none; }
+/* several cards: a little pile under the top one */
+.drag-ghost.many .dg-card > * { box-shadow: 4px 4px 0 -1px var(--bg2), 8px 8px 0 -2px color-mix(in srgb, var(--bg2) 70%, transparent), 0 6px 18px rgba(0,0,0,.6); border-radius: 5px; }
+.drag-ghost .dg-n { display: block; top: -10px; right: -12px; z-index: 3; transition: transform .15s var(--ease); }
+.drag-ghost .dg-n[hidden] { display: none; }
+.drag-ghost .dg-tip { position: absolute; left: 50%; top: calc(100% + 12px); transform: translateX(-50%); white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); color: var(--ink); opacity: 0; transition: opacity .15s; }
+.drag-ghost .dg-tip.ok { opacity: 1; border-color: var(--gold); color: var(--gold2); }
+.drag-ghost .dg-tip.bad { opacity: 1; border-color: var(--blood); color: var(--blood2); white-space: normal; width: max-content; max-width: 260px; text-align: center; }
+@keyframes dg-lift { from { opacity: .4; transform: scale(.9); } }
+.pile.drag-src .pile-top { opacity: .6; }
+body.dragging-out #viewer { opacity: .1; pointer-events: none; transition: opacity .2s; }
+/* where it may land: a soft gold outline; under the pointer, a bright glow; refused, red */
+body.dragging [data-drop] { transition: outline-color .15s, background-color .15s, box-shadow .15s; }
+body.dragging .pile.drop-ok .pile-top, body.dragging .hand-wrap.drop-ok, body.dragging .seat-hand-wrap.drop-ok, body.dragging .dock-board .lane.drop-ok {
+  outline: 2px dashed color-mix(in srgb, var(--gold) 45%, transparent); outline-offset: 4px; }
+body.dragging .dock-board .lane.drop-ok { outline-offset: -2px; }
+.pile.drop-hot .pile-top, .hand-wrap.drop-hot, .seat-hand-wrap.drop-hot, .board.drop-hot, .dock-board .lane.drop-hot {
+  outline: 2px solid var(--gold) !important; outline-offset: 4px; background-color: color-mix(in srgb, var(--gold) 7%, transparent);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--gold) 40%, transparent); }
+.board.drop-hot, .dock-board .lane.drop-hot { outline-offset: -2px; box-shadow: inset 0 0 40px color-mix(in srgb, var(--gold) 18%, transparent); }
+.pile.drop-hot .pile-top { transform: translateY(-4px) scale(1.04); }
+.pile.drop-bad .pile-top, .hand-wrap.drop-bad, .seat-hand-wrap.drop-bad, .board.drop-bad, .dock-board .lane.drop-bad {
+  outline: 2px dashed var(--blood) !important; outline-offset: 4px; background-color: color-mix(in srgb, var(--blood) 6%, transparent); }
+.board.drop-bad, .dock-board .lane.drop-bad { outline-offset: -2px; }
+body.dragging .drop-bad, body.dragging .drop-bad * { cursor: not-allowed !important; }
+/* a card it would attach to or sit beside */
+.card.drop-card .face.front { box-shadow: 0 0 0 2px var(--gold), 0 0 22px color-mix(in srgb, var(--gold) 55%, transparent); }
+
+/* ---------- box selection ---------- */
+#selbox { position: fixed; z-index: 120; pointer-events: none; border: 1.5px solid var(--gold); border-radius: 6px;
+  background: color-mix(in srgb, var(--gold) 10%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--gold) 30%, transparent); }
+body.boxing, body.boxing * { cursor: crosshair !important; }
+.card.selected .face.front, .card.selected .face.back { box-shadow: 0 0 0 3px var(--gold2), 0 0 20px color-mix(in srgb, var(--gold) 70%, transparent); }
+.card.selected .tilt { transform: translateY(-4px); }
+.card.selected.tapped .tilt { transform: rotate(90deg) scale(.86) translateX(-4px); }
 
 /* ---------- drawers / modals ---------- */
 .drawer { position: fixed; top: 52px; right: 0; bottom: 0; width: min(380px, 100vw); z-index: 60; background: rgba(12,15,22,.97); border-left: 1px solid var(--line);
@@ -485,6 +522,10 @@ body.dock-compact .dock-piles { display: none; }
 body.dock-compact .dock-board { min-height: 56px; padding: 0; }
 .seat-hand-wrap { display: none; --cw: clamp(60px, 5.2vw, 84px); }
 .dock.mine .seat-hand-wrap:has(.has-cards) { display: block; }
+/* while dragging, your empty hand still takes drops */
+body.dragging .dock.mine .seat-hand-wrap { display: block; min-height: 40px; border-radius: 10px; }
+body.dragging .dock.mine .seat-hand-wrap:not(:has(.has-cards))::before { content: 'Your hand'; position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink3); }
 #seat-hand { flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 10px 4px 2px; }
 .card.blocking .face.front { box-shadow: 0 0 0 2px var(--shield), 0 0 16px rgba(95,168,255,.5); }
 .act.tag { background: rgba(95,168,255,.18); border-color: var(--shield); cursor: default; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
@@ -738,7 +779,6 @@ body.dragging #seat-hand .card .tilt { transform: none; }
 .pile.empty .pile-top.back { background: none; box-shadow: none; }
 /* lanes: labels come from data-label */
 .dock-board .lane::before { content: attr(data-label); }
-.dock-board .lane.drop-hot { outline: 2px solid var(--gold); outline-offset: -2px; background: rgba(217,180,91,.06); }
 /* double-faced cards: no corner mark (F transforms) */
 .card.dfc .face.front::after { content: none; }
 /* the Horde's attackers centred */
@@ -912,35 +952,77 @@ body.dragging #seat-hand .card .tilt { transform: none; }
 .s-thumbs { margin: 0 0 22px; } .s-name { top: clamp(84px, 11vh, 110px); }
 @media (max-width: 760px) { .s-name { top: 160px; } }
 
-/* "Exiled by you": Horde cards you may play, kept face up across the bottom of your board */
-.dock-board .lane-stolen { grid-column: 1 / -1; background: rgba(95,168,255,.05); border: 1px dashed rgba(95,168,255,.35); }
-.dock-board .lane-stolen::before { writing-mode: horizontal-tb; transform: none; top: 3px; left: 10px; color: #9fc8ff; }
-.dock-board .lane-stolen .row { padding-top: 14px; }
-#seat-stolen .card .face.front { box-shadow: 0 0 0 1px rgba(95,168,255,.6), 0 4px 12px rgba(0,0,0,.55); }
-body.dragging .dock-board .lane-stolen { display: block; min-height: 46px; }
 /* a card someone else owns, under your control */
 .card.borrowed .face.front { box-shadow: 0 0 0 2px #9fc8ff, 0 4px 12px rgba(0,0,0,.55); }
 
-/* second row of your board: lands | other permanents | exiled by you, side by side */
+/* second row of your board: lands | other permanents | your drop areas, side by side */
 .dock-board { display: flex !important; flex-direction: column !important; }
-.dock-board .lane-row { display: flex; gap: 14px; min-width: 0; }
+.dock-board .lane-row { display: flex !important; gap: 14px; min-width: 0; }
 .dock-board .lane-row > .lane { flex: 1 1 0; min-width: 0; }
-.dock-board .lane-row:not(:has(.card)) { display: none; }
-body.dragging .dock-board .lane-row { display: flex; }
-.dock-board .lane-stolen { flex-grow: 1; }
-
-/* "Exiled by you": a small fixed box, always on your board, like a pile */
-.dock-board .lane-row { display: flex !important; }
-.dock-board .lane-row > .lane-stolen { display: block; flex: 0 0 clamp(150px, 13vw, 230px); height: 104px; align-self: flex-start; overflow: hidden; padding: 4px 8px; }
-.dock-board .lane-stolen .row { padding-top: 16px; --cw: 46px !important; flex-wrap: nowrap; justify-content: flex-start; gap: 0; }
-#seat-stolen .card + .card { margin-left: -24px; }
-#seat-stolen .card:hover { z-index: 3; }
-.dock-board .lane-stolen:not(:has(.card))::after { content: 'Cards you exile from the Horde'; position: absolute; inset: 24px 10px 8px; display: grid; place-items: center;
-  text-align: center; font-size: 11px; color: var(--ink3); border: 1px dashed rgba(255,255,255,.12); border-radius: 8px; }
-.dock-board .lane-row > .lane:not(.lane-stolen):not(:has(.card)) { display: none; }
+.dock-board .lane-row > .lane:not(:has(.card)) { display: none; }
 body.dragging .dock-board .lane-row > .lane { display: block; }
-body.dock-compact .dock-board .lane-row { display: none !important; }
-.dock-board .lane-row > .lane-stolen { margin-left: auto; }
+body.dock-compact:not(.dragging) .dock-board .lane-row { display: none !important; }
+
+/* ---------- drop areas (areas.js): named piles of cards on a board ---------- */
+.areas { --cw: 40px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: stretch; gap: 8px; margin-left: auto; min-width: 0; }
+#hand-row { flex: 1 1 auto; min-width: 0; }
+/* The Horde's hand row is always there, so its "+ New area" strip shows where the Horde's areas go. With no
+   hand cards and no areas it's slim: just its label and the strip, laid flat, at the right. */
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) { padding-block: 2px; background: transparent; border-color: transparent; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .lane-label { opacity: .6; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) #hand-row { min-height: 0; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .area-new { width: auto; min-height: 22px; padding: 0 10px; opacity: .75; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .area-new:hover { opacity: 1; }
+body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .area-new span { writing-mode: horizontal-tb; transform: none; }
+.dock-board .lane-row > .areas { flex: 0 1 auto; max-width: 62%; align-self: flex-start; padding: 2px 0; }
+.area { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 3px 7px 6px; border-radius: 10px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 9%, transparent), color-mix(in srgb, var(--bg0) 45%, transparent));
+  border: 1px solid color-mix(in srgb, var(--gold) 32%, transparent); box-shadow: 0 4px 14px color-mix(in srgb, var(--bg0) 50%, transparent);
+  transition: box-shadow .2s, border-color .2s, background-color .2s; }
+.area.entering { animation: area-in .42s var(--ease) both; }
+@keyframes area-in { from { opacity: 0; transform: scale(.7) translateY(6px); } 60% { opacity: 1; transform: scale(1.04); } }
+.area-head { display: flex; align-items: baseline; gap: 4px; min-width: 0; max-width: calc(var(--cw) * 3 + 12px); font-size: 10.5px; line-height: 1.2; letter-spacing: .04em; }
+.area.collapsed .area-head { max-width: max(var(--cw), 74px); }
+.area-name { color: var(--gold2); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px; padding: 0 2px; margin: 0 -2px; }
+.area-name.editable { cursor: text; }
+.area-name.editable:hover { background: color-mix(in srgb, var(--gold) 16%, transparent); }
+.area-n { color: var(--ink); font-weight: 700; }
+.area-n:not(:empty)::before { content: '· '; color: var(--ink3); font-weight: 400; }
+.area-row { flex-wrap: nowrap; gap: 5px; min-height: calc(var(--cw) * 88 / 63); }
+.area.collapsed .area-row { display: none; }
+.card.in-area .face.front, .card.borrowed.in-area .face.front { box-shadow: 0 0 0 1px var(--gold), 0 4px 12px color-mix(in srgb, var(--bg0) 60%, transparent); }
+.area-tile { display: none; }
+.area.collapsed .area-tile { display: block; }
+.area-tile .pile-top.has { box-shadow: 0 0 0 1px var(--gold), 2px 2px 0 -1px var(--bg2), 4px 4px 0 -1px color-mix(in srgb, var(--gold) 45%, var(--bg2)), 0 6px 16px color-mix(in srgb, var(--bg0) 60%, transparent); }
+/* "+ New area": a slim dashed strip; while dragging it widens and glows like the other places to drop */
+.area-new { flex: 0 0 auto; width: 22px; min-height: calc(var(--cw) * 88 / 63 + 20px); display: grid; place-items: center; border-radius: 10px; cursor: pointer;
+  border: 1px dashed color-mix(in srgb, var(--gold) 35%, transparent); color: color-mix(in srgb, var(--gold2) 70%, var(--ink3));
+  font-size: 10px; font-weight: 600; letter-spacing: .08em; white-space: nowrap; overflow: hidden;
+  transition: width .25s var(--ease), background-color .2s, box-shadow .2s, color .2s, border-color .2s; }
+.area-new span { writing-mode: vertical-rl; transform: rotate(180deg); }
+.area-new:hover { color: var(--gold2); border-color: var(--gold); background: color-mix(in srgb, var(--gold) 6%, transparent); }
+.area-new .an-drag { display: none; }
+body.dragging .area-new { width: 86px; }
+body.dragging .area-new span { writing-mode: horizontal-tb; transform: none; }
+body.dragging .area-new .an-idle { display: none; }
+body.dragging .area-new .an-drag { display: inline; }
+body.dragging .area-new.drop-ok, body.dragging .area.drop-ok { outline: 2px dashed color-mix(in srgb, var(--gold) 45%, transparent); outline-offset: 2px; }
+.area-new.drop-hot, .area.drop-hot { outline: 2px solid var(--gold) !important; outline-offset: 2px; color: var(--gold2); border-color: var(--gold);
+  background-color: color-mix(in srgb, var(--gold) 12%, transparent); box-shadow: 0 0 26px color-mix(in srgb, var(--gold) 45%, transparent); }
+.area-new.drop-hot { animation: area-glow 1s ease-in-out infinite alternate; }
+@keyframes area-glow { to { box-shadow: 0 0 36px color-mix(in srgb, var(--gold) 65%, transparent); } }
+.area-new.drop-bad, .area.drop-bad { outline: 2px dashed var(--blood) !important; outline-offset: 2px; background-color: color-mix(in srgb, var(--blood) 6%, transparent); }
+.area .pile.drop-hot .pile-top, .area .pile.drop-bad .pile-top { outline: none !important; box-shadow: none; }
+.text-input { text-align: left !important; }
+@media (max-width: 760px) {
+  /* phones: areas wrap to a line of their own rather than squeezing the board */
+  .hand-wrap { flex-wrap: wrap; }
+  .areas, .dock-board .lane-row > .areas { flex: 1 0 100%; max-width: none; justify-content: flex-start; margin-left: 0; }
+  .dock-board .lane-row { flex-wrap: wrap; }
+  /* the slim Horde hand row keeps its strip on the same line */
+  body:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) .areas { flex: 0 0 auto; margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .area.entering, .area-new.drop-hot { animation: none; } }
 
 /* the mini pictures plus a dice that jumps to a random Horde */
 .s-thumbs-row { display: flex; align-items: flex-start; gap: 8px; max-width: min(1100px, calc(100vw - 32px)); }
@@ -977,6 +1059,18 @@ body.dock-compact .dock-board .lane-row { display: none !important; }
 .menu .mi.checked .tg { background: color-mix(in srgb, var(--gold) 70%, transparent); border-color: var(--gold); }
 .menu .mi.checked .tg::after { transform: translateX(12px); background: var(--ink); }
 .menu .mi.tgl.checked > span:first-child { color: var(--gold2); }
+/* submenus: › on the item that opens one, ‹ in the submenu's title to go back */
+.menu .mi .msub { margin-left: -6px; font-style: normal; font-size: 15px; line-height: 1; color: var(--ink3); transition: transform .15s var(--ease), color .15s; }
+.menu .mi:hover .msub { color: var(--gold2); transform: translateX(2px); }
+.menu .mi:has(.msub) { justify-content: flex-start; }
+.menu .mi:has(.msub) > span:first-child { margin-right: auto; }
+.menu h5:has(.mback) { justify-content: flex-start; align-items: center; }
+.menu h5:has(.mback) > span:last-child:not(:nth-child(2)) { margin-left: auto; }
+.menu .mback { flex: 0 0 auto; width: 22px; height: 22px; margin: -3px 0 -3px -4px; padding: 0; border: none; border-radius: 6px; background: rgba(255,255,255,.06);
+  color: var(--ink2); font-size: 15px; line-height: 1; cursor: pointer; transition: background .15s, color .15s; }
+.menu .mback:hover { background: color-mix(in srgb, var(--gold) 18%, transparent); color: var(--gold2); }
+.menu.sub-in { animation: menu-sub .18s var(--ease); }
+@keyframes menu-sub { from { opacity: .4; transform: translateX(10px); } }
 .tag.kw { background: rgba(217,180,91,.16); color: var(--gold2); }
 .tag.kw.off { background: rgba(255,255,255,.05); color: var(--ink3); }
 body:not(.phase-combat) #btn-all-attack { display: none; }
@@ -1001,9 +1095,20 @@ body { grid-template-columns: minmax(0, 1fr); }
   .top-dmg .life-label { display: none; }
   #deck-title { max-width: 150px; }
 }
+/* Narrow laptops: tighter buttons rather than hidden ones (Keys moved to the side panel's Shortcuts tab, and "?"). */
 @media (max-width: 1100px) {
-  #btn-keys, #btn-rematch-top { display: none; }        /* also on "?" and in the New game / result screens */
+  .topbar { gap: 8px; padding: 0 12px; }
+  .tb { padding: 5px 7px; }
+  .top-dmg { gap: 4px; }
+  .top-dmg .go { padding: 5px 9px; }
+  #deck-title { max-width: 110px; }
 }
+@media (max-width: 960px) {
+  .topbar { overflow-x: auto; scrollbar-width: none; }   /* below ~880px it scrolls sideways, as on phones, instead of cutting off Mill */
+  .room-chip .players { display: none; }
+  #deck-title { max-width: 70px; }
+}
+
 /* the attack lane: card size set by layout.js */
 .attack-zone .row { min-width: 0; }
 
@@ -1044,7 +1149,8 @@ body { grid-template-columns: minmax(0, 1fr); }
 
 /* ---------- the side panel: a "<" handle on the right edge, tabs inside (sidepanel.js) ---------- */
 :root { --sp-w: min(380px, 100vw); --sp-top: 52px; --sp-hw: 28px; }   /* --sp-hw: handle width, thick enough to tap */
-.sp-handle { position: fixed; right: 0; top: calc(50% + var(--sp-top) / 2); z-index: 61; width: var(--sp-hw); height: 116px; padding: 0; transform: translateY(-50%);
+/* The handle and panel sit above the big reveal (#reveal-show), so the log and tokens open during the Horde's turn. */
+.sp-handle { position: fixed; right: 0; top: calc(50% + var(--sp-top) / 2); z-index: 68; width: var(--sp-hw); height: 116px; padding: 0; transform: translateY(-50%);
   display: grid; place-items: center; border: 1px solid var(--gold2); border-right: none; border-radius: 10px 0 0 10px;
   background: linear-gradient(90deg, var(--gold2), var(--gold)); color: var(--bg0);
   box-shadow: -4px 0 14px rgba(0,0,0,.45), 0 0 12px rgba(217,180,91,.3), inset 0 1px 0 rgba(255,255,255,.5);
@@ -1058,7 +1164,7 @@ body.sp-open .sp-handle { right: var(--sp-w); }
 body.sp-open .sp-chev { transform: rotate(180deg); }
 body:has(#setup:not(.off)) .sp-handle { display: none; }
 @media (min-width: 761px) { body.sp-open #zoom:not(.left) { right: calc(var(--sp-w) + 18px); } }
-.side-panel { position: fixed; top: var(--sp-top); right: 0; bottom: 0; width: var(--sp-w); z-index: 60; display: flex; flex-direction: column;
+.side-panel { position: fixed; top: var(--sp-top); right: 0; bottom: 0; width: var(--sp-w); z-index: 67; display: flex; flex-direction: column;
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg1) 97%, transparent), color-mix(in srgb, var(--bg0) 97%, transparent));
   border-left: 1px solid var(--line); backdrop-filter: blur(10px);
   transform: translateX(100%); visibility: hidden; transition: transform .32s var(--ease), visibility 0s .32s, box-shadow .32s; }

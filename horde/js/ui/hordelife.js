@@ -43,7 +43,7 @@ export function renderHordeLife(s, animate) {
   most = Math.max(most, n);
   const start = Math.max(s.startSize || 0, n) || most || 1;
   $('#horde-hp').classList.toggle('low', n <= start * 0.25);
-  $('#pile-library').title = `The Horde's library: ${n} card${n === 1 ? '' : 's'}, its life. Click for library actions.`;
+  $('#pile-library').title = `The Horde's library: ${n} card${n === 1 ? '' : 's'}, its life. Click for library actions, M to mill one.`;
   const out0 = out;
   out = s.zones.graveyard.length + s.zones.exile.length;
   const was = target;

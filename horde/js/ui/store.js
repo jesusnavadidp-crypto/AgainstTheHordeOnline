@@ -20,6 +20,7 @@ export const store = {
   menuState: null,
   mullPick: null,             // cards chosen to go to the bottom, while keeping
   drag: null,
+  sel: { side: null, ids: [] }, // the box selection, on this screen only (see select.js)
 };
 
 export function mySeat() { return store.online ? store.online.me.id : 'local'; }

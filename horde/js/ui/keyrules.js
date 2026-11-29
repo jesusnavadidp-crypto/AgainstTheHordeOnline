@@ -1,4 +1,5 @@
 // Small pure helpers for the keyboard handler (no DOM at load, so tests can import them).
+import { isArea } from '../game.js';
 
 // Fields that take typed text: while one has focus, letters are typing, not shortcuts.
 // Checkboxes, radios, sliders and buttons don't take letters, so shortcuts still work after clicking one.
@@ -46,8 +47,8 @@ const KEY_ZONES = {
   '+': ['battlefield', 'exile'], '=': ['battlefield', 'exile'], '-': ['battlefield', 'exile'],
 };
 export function cardKeyWorks(k, zone, owned) {
-  // Play: from a hand, your command zone, or the Horde cards you exiled and may play.
-  if (k === 'p') return zone === 'hand' || (!!owned && ['command', 'stolen'].includes(zone));
+  // Play: from a hand, your command zone, or any area.
+  if (k === 'p') return zone === 'hand' || isArea(zone) || (!!owned && zone === 'command');
   return !!KEY_ZONES[k]?.includes(zone);
 }
 
@@ -59,6 +60,13 @@ export function pileKeyAction(k, pile) {
 
 // Turn a card over: F, and R as a second key (a double-faced card transforms, any other turns face down or up).
 export const isFlipKey = k => k === 'f' || k === 'r';
+
+// Keys that still work while the Horde plays its turn (the board's other keys wait): F/R turn a revealed card
+// over, K and L open the side panel's Tokens and Game log, also over the big reveal (Space/Enter still continue).
+const WHILE_BUSY = new Set(['f', 'r', 'k', 'l']);
+export const worksWhileHordePlays = k => WHILE_BUSY.has(k);
+// The side panel tab a key opens: K tokens, L the game log.
+export const panelKeyTab = k => ({ k: 'tokens', l: 'log' })[k] || null;
 
 // While a card is shown full screen (double click), these keys close it; any other key does nothing.
 export function closesShownCard(key) {

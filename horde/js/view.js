@@ -1,8 +1,9 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
-import { PILES, canAttack, survivorSick } from './game.js';
+import { PILES, areasOf, boardZones, canAttack, survivorSick } from './game.js';
 import { defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
+import { stackKey } from './copies.js';
 
 const els = new Map();          // entity key -> element
 let prevZone = {};              // card id -> zone at last render
@@ -15,12 +16,13 @@ let view = { me: null, seat: null };   // whose board is shown in the Survivor d
 
 const LANE_CONT = { cre: 'seat-creatures', oth: 'seat-other', land: 'seat-lands' };
 const onBattlefield = (s, c) => (c.owner ? s.seats?.[c.owner]?.zones.battlefield : s.zones.battlefield)?.includes(c.id);
-const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '');      // abilities set by hand keep a card out of a stack
 const isLib = z => z === 'library' || /:library$/.test(z || '');
+// An area with up to this many cards shows them side by side; more collapse into a pile tile (ui/areas.js).
+export const AREA_SPREAD = 3;
 
 function entities(s, db) {
   const out = { 'bf-creatures': [], 'bf-other': [], 'attack-lane': [], 'reveal-lane': [], 'stack-lane': [], 'hand-row': [],
-    'seat-creatures': [], 'seat-lands': [], 'seat-other': [], 'seat-hand': [], 'seat-stolen': [] };
+    'seat-creatures': [], 'seat-lands': [], 'seat-other': [], 'seat-hand': [] };
   const groups = new Map();
   // Attached cards (Auras, Equipment) are drawn tucked behind their host, so they and their
   // hosts never merge into a token or land stack.
@@ -39,24 +41,24 @@ function entities(s, db) {
       if (attached.has(id)) continue;
       const c = s.cards[id];
       const ln = c.lane || autoLane(db, c);
-      const land = ln === 'land';
       const cont = LANE_CONT[ln];
-      if ((c.token || land) && !attachedTo.has(id)) {           // identical tokens and lands stack (Forest ×5)
-        const key = `g:${seat.id}:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${c.blocking || 0}|${ln}|${+!!c.flipped}|${c.marks || 0}|${kwKey(c)}`;
+      const sk = stackKey(db, c, seat.id);                       // identical tokens and lands stack (Forest ×5)
+      if (sk && !attachedTo.has(id)) {
+        const key = 'g:' + sk;
         let g = groups.get(key);
         if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
         g.ids.push(id);
       } else out[cont].push({ key: 'c:' + id, ids: [id], cont });
     }
-    for (const id of seat.zones.stolen || []) out['seat-stolen'].push({ key: 'c:' + id, ids: [id], cont: 'seat-stolen' });
     if (view.seat === view.me) for (const id of seat.zones.hand) out['seat-hand'].push({ key: 'c:' + id, ids: [id], cont: 'seat-hand' });
   }
   for (const id of s.zones.battlefield) {
     if (attached.has(id)) continue;
     const c = s.cards[id];
     const cont = c.attacking ? 'attack-lane' : c.creature ? 'bf-creatures' : 'bf-other';
-    if (c.token && !attachedTo.has(id)) {
-      const key = `g:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${+!!c.flipped}|${kwKey(c)}`;
+    const sk = stackKey(db, c, null);
+    if (sk && !attachedTo.has(id)) {
+      const key = 'g:' + sk;
       let g = groups.get(key);
       if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
       g.ids.push(id);
@@ -64,6 +66,12 @@ function entities(s, db) {
   }
   for (const [zn, cont] of [['reveal', 'reveal-lane'], ['stack', 'stack-lane'], ['hand', 'hand-row']])
     for (const id of s.zones[zn]) out[cont].push({ key: 'c:' + id, ids: [id], cont });
+  // Small areas of the Horde and of the board shown: their cards, in the area's row (#area-<id>, made by ui/areas.js).
+  for (const side of [null, ...(seat ? [seat.id] : [])]) for (const a of areasOf(s, side)) {
+    const ids = boardZones(s, side)?.[a.key] || [], cont = 'area-' + a.id;
+    if (!document.getElementById(cont)) continue;
+    out[cont] = ids.length <= AREA_SPREAD ? ids.map(id => ({ key: 'c:' + id, ids: [id], cont })) : [];
+  }
   // Put each host's attached cards just before it, in the host's lane.
   if (attachedTo.size) for (const cont in out) {
     const list = [];
@@ -133,6 +141,7 @@ function update(el, e, s, db) {
   el.classList.toggle('attached', !!e.attached);
   el.classList.toggle('borrowed', c.orig !== undefined);          // someone else owns it
   const seatBoard = ['seat-creatures', 'seat-other', 'seat-lands'].includes(e.cont);
+  el.classList.toggle('in-area', e.cont.startsWith('area-'));
   el.classList.toggle('sick', c.owner
     ? seatBoard && c.creature && !e.attached && survivorSick(s, c) && !hasKw(db, c, 'haste')
     : c.creature && e.cont === 'bf-creatures' && s.phase !== 'setup' && !canAttack(s, { ...c, tapped: false }) && !defender(s, db, c));
@@ -287,6 +296,15 @@ function updatePiles(s, db) {
   }
 }
 
+// Where a drag dropped cards (drag.js): when they change zone in the next renders, they fly from there
+// instead of from where they were. Kept for a moment, since a room sends the move back a little later.
+let landing = null;
+export function landAt(ids, rect) { landing = { ids: new Set(ids), rect, t: performance.now() }; }
+function landRect(ids, moved) {
+  if (!landing || performance.now() - landing.t > 3000) { landing = null; return null; }
+  return ids.some(id => landing.ids.has(id) && moved(id)) ? landing.rect : null;
+}
+
 export function resetView() {
   for (const el of els.values()) el.remove();
   els.clear();
@@ -361,12 +379,15 @@ export function render(s, db, opts = {}) {
   opts.beforeMeasure?.();          // e.g. resize cards to fit the space, before measuring where they land
   // LAST + INVERT + PLAY
   const pilesAfter = pileRects();
+  const moved = id => prevZone[id] !== newZone[id];
+  let landed = false;
+  const dropped = ids => { const r = landRect(ids, moved); if (r) landed = true; return r; };
   for (const [key, el] of els) {
     const to = rect(el);
-    if (!el._isNew) { flip(el, prevKeyRect.get(key), to, false); continue; }
+    if (!el._isNew) { flip(el, dropped(el._ids) || prevKeyRect.get(key), to, false); continue; }
     const id = el._ids[0];
     const pz = prevZone[id];
-    const from = prevIdRect.get(id) || pilesBefore[pz] || null;
+    const from = dropped(el._ids) || prevIdRect.get(id) || pilesBefore[pz] || null;
     const spot = el._ent.cont === 'reveal-lane' || el._ent.cont === 'stack-lane';
     let copy = null;
     if (from && spot && !spotWasOn) copy = flyIn(el, from, to, isLib(pz));
@@ -377,7 +398,7 @@ export function render(s, db, opts = {}) {
   const takenIds = new Set();
   for (const el of removed) {
     const id = el._ids[0];
-    const from = prevKeyRect.get(el._key);
+    const from = dropped(el._ids) || prevKeyRect.get(el._key);
     const zn = newZone[id];
     for (const i of el._ids) takenIds.add(i);
     if (!s.cards[id]) { ghost({ from, mode: 'poof', el }); continue; }
@@ -394,13 +415,14 @@ export function render(s, db, opts = {}) {
     if (b && !pilesAfter[b]) continue;
     if (k >= 14) break;
     const ref = s.cards[id]?.ref || prevRef[id];
-    const from = pilesBefore[a];
+    const from = dropped([+id]) || pilesBefore[a];
     // Cards going into someone else's hidden hand stay face down.
     const hidden = /:hand$/.test(b || '') || /:hand$/.test(a || '');
     if (!b) { ghost({ from, to: pilesAfter.graveyard, img: db[ref]?.img, faceDown: isLib(a), flipToFront: isLib(a), mode: 'vanishAtEnd', delay: k * 70 }); }
     else ghost({ from, to: pilesAfter[b], img: db[ref]?.img, faceDown: isLib(a) || hidden, flipToFront: isLib(a) && !isLib(b) && !hidden, delay: k * 70 });
     k++;
   }
+  if (landed) landing = null;
   prevZone = newZone;
   prevRef = {};
   for (const id in s.cards) prevRef[id] = s.cards[id].ref;

@@ -1,6 +1,6 @@
 // Card rules that need Scryfall data (`db`, keyed by card ref) but no DOM: faces, keywords,
 // power/toughness and combat. Pure functions, so the tests in test/ can run them in Node.
-import { canAttack, seatOf, survivorSick, zoneOf } from './game.js';
+import { canAttack, homeOf, seatOf, survivorSick, zoneOf } from './game.js';
 
 // The usual Magic card back (the same picture as the Horde's library), shown on a face-down card.
 export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
@@ -47,7 +47,7 @@ export const peekFace = (db, c) => (isFaceDown(db, c) ? { ...db[c.ref] } : face(
 export const vigilant = (s, db, c) => kwOn(s, db, c, 'vigilance');
 export const defender = (s, db, c) => kwOn(s, db, c, 'defender');
 /** The Horde creatures that attack on their own when combat begins. */
-export const hordeAttackers = (s, db) => s.zones.battlefield.filter(id => canAttack(s, s.cards[id]) && !defender(s, db, s.cards[id]));
+export const hordeAttackers = (s, db) => s.zones.battlefield.filter(id => canAttack(s, s.cards[id]) && !defender(s, db, s.cards[id]) && !noToughness(s, db, s.cards[id]));
 /** Of these attackers, the ones that tap (all but vigilance): the `tap` list of BEGIN_COMBAT, ATTACK and SURVIVOR_ATTACK. */
 export const attackTaps = (s, db, ids) => ids.filter(id => s.cards[id] && !vigilant(s, db, s.cards[id]));
 /** "All attack": every untapped Horde creature not attacking yet, sick or not (a card let them), but no defenders. */
@@ -78,6 +78,67 @@ export function power(s, db, c) {
     t: (isNaN(t) ? 0 : t) + c.counters + (c.owner ? 0 : s.anthem),
     raw: d.power != null,
   };
+}
+
+/* ---------- entering with counters, and creatures with 0 toughness ---------- */
+const isCreatureNow = (db, c) => { const t = face(db, c).type; return t ? /\bCreature\b/.test(t) : !!c.creature; };
+const WORD_NUM = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+// "Unbreathing Horde enters with a +1/+1 counter on it for each other Zombie you control and each Zombie card in
+// your graveyard." Returns { n } (how many +1/+1 counters it enters with, counted from `s`), { unknown: true }
+// when the card has such text the table can't count (X, a kicker or other condition), or null when it has none.
+export function entryCounters(s, db, c) {
+  const d = face(db, c), text = d.text || '';
+  const m = text.match(/(^|[.\n]\s*)([^.\n]*?)\benters(?: the battlefield)? with (\w+) (?:additional )?\+1\/\+1 counters?(?: on it)?([^.\n]*)/i);
+  if (!m) return null;
+  const who = m[2].trim().toLowerCase(), name = (d.name || c.name || '').toLowerCase();
+  // "If it was kicked, it enters with…": a condition the table can't check.
+  if (/^(if|as long as|unless)\b/.test(who)) return { unknown: true };
+  // Only text about itself ("Each other creature you control enters with…" is about other cards).
+  if (!(who === name || who === name.split(',')[0] || /^(it|this [a-z]+)$/.test(who))) return null;
+  const base = /^\d+$/.test(m[3]) ? +m[3] : WORD_NUM[m[3].toLowerCase()], rest = m[4].trim();
+  if (!base || (rest && !/^for each /i.test(rest))) return { unknown: true };
+  if (!rest) return { n: base };
+  const zs = homeOf(s, c);
+  if (!zs) return { unknown: true };
+  const has = (type, word) => new RegExp(`\\b${word}s?\\b`, 'i').test(type || '');
+  let n = 0;
+  for (const part of rest.replace(/^for each /i, '').split(/,? and (?:each )?/i)) {
+    let p;
+    if ((p = part.match(/^(other )?([a-z]+) you control$/i)))
+      n += zs.battlefield.filter(id => (!p[1] || id !== c.id) && s.cards[id] && has(face(db, s.cards[id]).type, p[2])).length;
+    else if ((p = part.match(/^(?:([a-z]+) )?card in your graveyard$/i)))
+      n += zs.graveyard.filter(id => s.cards[id] && (!p[1] || has(db[s.cards[id].ref]?.type, p[1]))).length;
+    else return { unknown: true };
+  }
+  return { n: base * n };
+}
+// Toughness 0 or less, counting `extra` +1/+1 counters it's about to get. Only printed numbers count:
+// a "*" toughness depends on things the table doesn't track.
+function noToughness(s, db, c, extra = 0) {
+  if (!isCreatureNow(db, c) || !/^-?\d+$/.test(String(face(db, c).toughness ?? ''))) return false;
+  return power(s, db, c).t + extra <= 0;
+}
+/** After an action (`prev` → `s`): the +1/+1 counters cards that just entered a battlefield get from their text
+ * (counters: [[id, n]]), the creatures that then have 0 or less toughness and die (die: [ids], the SBA action),
+ * and cards whose entry counters the table can't count (unknown: [ids]). A creature printed 0/0 without such
+ * text (an Army token, a Germ) isn't killed as it enters: its counters come from another card. */
+export function settleBoard(prev, s, db) {
+  const counters = [], die = [], unknown = [];
+  const sides = [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)];
+  for (const zs of sides) for (const id of zs.battlefield) {
+    const c = s.cards[id], was = prev.cards[id];
+    if (!c) continue;
+    if (!was || zoneOf(prev, id) !== 'battlefield') {
+      const e = entryCounters(s, db, c);
+      if (e?.unknown) { unknown.push(id); continue; }
+      if (e?.n) counters.push([id, e.n]);
+      const printed = parseInt(face(db, c).toughness);
+      if ((e || printed > 0) && noToughness(s, db, c, e?.n || 0)) die.push(id);
+    } else if (was.counters !== c.counters || !!was.flipped !== !!c.flipped || (!c.owner && prev.anthem !== s.anthem)) {
+      if (noToughness(s, db, c)) die.push(id);
+    }
+  }
+  return { counters, die, unknown };
 }
 
 // Combat keywords read from the card's own keyword line in its rules text.
