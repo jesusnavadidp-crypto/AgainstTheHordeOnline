@@ -1,10 +1,10 @@
 // What can be done with a card: its buttons, its menu, attaching, and the Horde's library and graveyard menus.
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
-import { KW_TOGGLES, areasOf, boardZones, isArea, kwName, seatOf, zoneOf } from '../game.js';
+import { KW_TOGGLES, isArea, kwName, seatOf, zoneOf } from '../game.js';
 import { attackTaps, autoLane, canTurnOver, defender, face, isFaceDown, isWalker, kwOn, kwState } from '../rules.js';
 import { $, wait } from './dom.js';
-import { myDisplayName, mySeat, store } from './store.js';
+import { mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
 import { renderAll } from './render.js';
 import { toast } from './fx.js';
@@ -13,9 +13,9 @@ import { openMenu } from './menu.js';
 import { openViewer } from './panels.js';
 import { chooseBlocker } from './dock.js';
 import { afterContinue, revealAck } from './reveal.js';
-import { clickAction, pileClickAction } from './clickrules.js';
+import { clickAction, pileClickAction, playChoices, toTurn } from './clickrules.js';
 import { allCopies } from '../copies.js';
-import { attachable, dropPlan } from './droprules.js';
+import { areaTargets, attachable } from './droprules.js';
 import { runPlan } from './drag.js';
 import { selIds } from './select.js';
 
@@ -39,6 +39,28 @@ export function flipCard(id) {
   const c = store.state?.cards[id];
   if (!c) return;
   dispatch({ t: 'FLIP', ids: [id], dfc: !!db[c.ref]?.back }, !store.busy);
+}
+
+// Play cards from an area `flipped` side up (playChoices): turn over the ones that aren't (FLIP), then play
+// them as P does, in one undo step. The FLIP goes first and the play waits for it, so in a room the play
+// sees the face it enters on (a transformed card may be a land, a face-down card is a 2/2 permanent).
+export function playAs(ids, flipped) {
+  const s = store.state, turn = toTurn(ids.map(id => s.cards[id]), flipped);
+  if (!turn.length) return castIds(ids);
+  return dispatch({ t: 'FLIP', ids: turn, dfc: !!db[s.cards[turn[0]].ref]?.back }).then(r => {
+    const left = ids.filter(id => store.state?.cards[id] && isArea(zoneOf(store.state, id)));
+    if (r.before && left.length) return castIds(left, false);
+  });
+}
+// A click or P on a card in an area: a small menu at the card asks how to play it (Esc or a click away cancels).
+export function playChooser(id, x, y) {
+  const c = store.state?.cards[id];
+  if (!c) return;
+  openMenu(x, y, { title: c.name, items: playItems(c, () => [id]) });
+}
+// The ways to play `c` from an area, as menu items; `ids(k)` the cards each one plays.
+function playItems(c, ids) {
+  return playChoices(db[c.ref], c).map(ch => ({ label: ch.label, hint: ch.hint, kbd: ch.kbd, fn: k => playAs(ids(k), ch.flipped) }));
 }
 
 export function afterResolve() {
@@ -133,11 +155,11 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
   } else if (zone === 'reveal') {
     return out.filter(it => it.kbd === 'F');
   } else {
-    // hand, graveyard, exile, library
-    // hand, graveyard, exile, library, an area (any card in an area can be played from it)
-    out.push(I(isArea(zone) ? (isSpell(c) ? 'Cast it' : 'Play it')
-      : c.owner ? (isSpell(c) ? 'Cast it' : zone === 'hand' || zone === 'command' ? 'Play it' : 'Put onto the battlefield')
-      : isSpell(c) ? 'Cast it now' : 'Put onto the battlefield', k => castIds(ids.slice(0, k)), isArea(zone) ? { kbd: 'P' } : {}));
+    // hand, graveyard, exile, library, an area (any card in an area can be played from it, face up,
+    // transformed or face down: playChoices)
+    if (isArea(zone)) out.push(...playItems(c, k => ids.slice(0, k)));
+    else out.push(I(c.owner ? (isSpell(c) ? 'Cast it' : zone === 'hand' || zone === 'command' ? 'Play it' : 'Put onto the battlefield')
+      : isSpell(c) ? 'Cast it now' : 'Put onto the battlefield', k => castIds(ids.slice(0, k))));
     if (zone !== 'hand') out.push(I(c.owner ? 'Put into hand' : "Put into Horde's hand", mv('hand')));
     if (zone !== 'graveyard') out.push(I(zone === 'hand' ? 'Discard' : 'Put into graveyard', mv('graveyard'), { danger: zone === 'hand' }));
     if (zone !== 'exile') out.push(I('Exile', mv('exile')));
@@ -152,26 +174,26 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
   return out;
 }
 
-// "Move to area ›": a second menu with the areas of your board and the Horde's, and a new one on each.
-// Each line is the drop that "+ New area" or that area would take (droprules.js), so the rules match.
+// "Move to area ›": a submenu of the areas on each board you may change (yours, the Horde's; offline every
+// seat's), each board's areas then "New area" (droprules.js areaTargets: the drops they'd be).
 function areaItem(ids) {
-  return { label: 'Move to area', hint: '›', fn: k => areaMenu(ids.slice(0, k)) };
+  return { label: 'Move to area', sub: k => {
+    const c = store.state?.cards[ids[0]];
+    return c && { title: k > 1 ? `Move ${k} cards to…` : `Move ${c.name} to…`, items: areaItems(() => ids.slice(0, k)) };
+  } };
 }
-function areaMenu(ids) {
-  const s = store.state, me = mySeat(), c = s?.cards[ids[0]];
-  if (!c) return;
-  const items = [];
-  for (const [side, head] of [[me, 'Your board'], [null, "The Horde's board"]]) {
-    const lines = [];
-    for (const a of areasOf(s, side)) {
-      const plan = dropPlan(s, db, ids, { seat: side, zone: a.key }, me), n = boardZones(s, side)?.[a.key]?.length || 0;
-      if (plan?.ok) lines.push({ label: a.name, hint: `${n} card${n === 1 ? '' : 's'}`, fn: () => runPlan(plan) });
-    }
-    const plan = dropPlan(s, db, ids, { seat: side, zone: 'newarea' }, me);
-    if (plan?.ok) lines.push({ label: 'New area', hint: '+', fn: () => runPlan(plan) });
-    if (lines.length) items.push({ head }, ...lines);
+// The grouped area lines as menu items. `ids()` is read when one is picked (a library's top may have changed),
+// and the drop is planned again then.
+export function areaItems(ids) {
+  const s = store.state, me = mySeat(), items = [];
+  for (const g of areaTargets(s, db, ids(), me, !!store.online)) {
+    items.push({ head: g.head });
+    for (const ln of g.lines) items.push({ label: ln.label, hint: ln.n == null ? '+' : `${ln.n} card${ln.n === 1 ? '' : 's'}`, fn: () => {
+      const now = areaTargets(store.state, db, ids(), me, !!store.online).find(x => x.side === g.side)?.lines.find(x => x.zone === ln.zone);
+      if (now) runPlan(now.plan);
+    } });
   }
-  openMenu(store.lastMenuAt[0], store.lastMenuAt[1], { title: ids.length > 1 ? `Move ${ids.length} cards to…` : `Move ${c.name} to…`, items });
+  return items;
 }
 
 // Keyword abilities on a card, as switches in its menu: checked when the card has it now, with where that
@@ -240,6 +262,7 @@ export function cardMainAction(card, x, y) {
   switch (clickAction(zoneOf(store.state, id), c, store.state.phase)) {
     case 'tap': dispatch({ t: 'TAP', ids: sel === card._ids ? [id] : sel, v: !c.tapped }); break;
     case 'play': castIds([id]); break;
+    case 'choose': playChooser(id, x, y); break;
     case 'block': chooseBlocker(id, x, y); break;
     case 'menu': openCardMenu(card, x, y); break;
   }
@@ -274,10 +297,9 @@ function libraryMenu(x, y) {
     title: 'Horde library', max: n, amt, items: [
       { label: 'Mill', fn: k => dispatch({ t: 'MILL', n: k }), kbd: 'M' },
       { label: 'Exile from the top', fn: k => dispatch({ t: 'MOVE', ids: store.state.zones.library.slice(0, k), to: 'exile' }) },
-      { label: k => `Exile the top ${k > 1 ? k : 'card'} to a new area of mine`, hint: 'I may play it', fn: k => {
-        const me = mySeat(), go = () => dispatch({ t: 'AREA', ids: store.state.zones.library.slice(0, k), seat: me });
-        if (!store.state.seats?.[me]) dispatch({ t: 'SEAT', seat: me, name: myDisplayName() }, false).then(go); else go();
-      } },
+      // Into an area on a board you may change (yours, the Horde's; offline any seat's): a submenu by board.
+      { label: k => `Exile the top ${k > 1 ? k : 'card'} to`, sub: k => ({ title: `Exile the top ${k > 1 ? `${k} cards` : 'card'} to…`,
+        items: areaItems(() => store.state.zones.library.slice(0, k)) }) },
       { label: 'Draw into Horde hand', fn: k => dispatch({ t: 'DRAW', n: k }), hint: 'cast next turn' },
       { label: 'Reveal and cast now', fn: async k => {
         store.busy = true;
