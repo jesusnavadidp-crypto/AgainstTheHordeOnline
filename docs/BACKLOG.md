@@ -89,6 +89,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 ## Wave 3 fixes, round 7 (2026-11-29)
 
 - [x] Defender set to Inactive didn't send walls into the attack: Horde deck files mark them with their own "can't attack" flag, which ignored the switches. That flag now counts as printed Defender.
+- [x] Side panel handle thicker (28px, 32px on phones) so it's easy to tap; the board and dock keep room for it on the right.
 
 ## Wave 4: interaction model
 

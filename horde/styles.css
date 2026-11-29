@@ -1043,16 +1043,17 @@ body { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 760px) { .hp-head { display: none; } .horde-hp { gap: 3px; } }
 
 /* ---------- the side panel: a "<" handle on the right edge, tabs inside (sidepanel.js) ---------- */
-:root { --sp-w: min(380px, 100vw); --sp-top: 52px; }
-.sp-handle { position: fixed; right: 0; top: calc(50% + var(--sp-top) / 2); z-index: 61; width: 18px; height: 116px; padding: 0; transform: translateY(-50%);
+:root { --sp-w: min(380px, 100vw); --sp-top: 52px; --sp-hw: 28px; }   /* --sp-hw: handle width, thick enough to tap */
+.sp-handle { position: fixed; right: 0; top: calc(50% + var(--sp-top) / 2); z-index: 61; width: var(--sp-hw); height: 116px; padding: 0; transform: translateY(-50%);
   display: grid; place-items: center; border: 1px solid var(--gold2); border-right: none; border-radius: 10px 0 0 10px;
   background: linear-gradient(90deg, var(--gold2), var(--gold)); color: var(--bg0);
   box-shadow: -4px 0 14px rgba(0,0,0,.45), 0 0 12px rgba(217,180,91,.3), inset 0 1px 0 rgba(255,255,255,.5);
   transition: right .32s var(--ease), width .2s var(--ease), box-shadow .2s, filter .2s; }
-/* it stays inside the board's 20px side padding, even on hover, so it never covers a card or button */
-.sp-handle:hover, .sp-handle:focus-visible { width: 20px; filter: brightness(1.08);
+/* the board and dock keep a right padding wider than the handle, so it never covers a card or button */
+.board, .dock { padding-right: calc(var(--sp-hw) + 8px); }
+.sp-handle:hover, .sp-handle:focus-visible { filter: brightness(1.08);
   box-shadow: -4px 0 16px rgba(0,0,0,.5), 0 0 22px rgba(217,180,91,.55), inset 0 1px 0 rgba(255,255,255,.6); }
-.sp-chev { font-size: 18px; font-weight: 700; line-height: 1; transition: transform .32s var(--ease); }
+.sp-chev { font-size: 20px; font-weight: 700; line-height: 1; transition: transform .32s var(--ease); }
 body.sp-open .sp-handle { right: var(--sp-w); }
 body.sp-open .sp-chev { transform: rotate(180deg); }
 body:has(#setup:not(.off)) .sp-handle { display: none; }
@@ -1121,10 +1122,10 @@ body:has(#setup:not(.off)) .sp-handle { display: none; }
 }
 /* phones: a bottom sheet */
 @media (max-width: 760px) {
-  :root { --sp-top: 48px; }
+  :root { --sp-top: 48px; --sp-hw: 32px; }
   .side-panel { top: auto; left: 0; width: auto; height: min(72vh, 560px); border-left: none; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
     transform: translateY(100%); }
-  .sp-handle { height: 84px; width: 18px; }
+  .sp-handle { height: 96px; }
   body.sp-open .sp-handle { right: 0; opacity: 0; pointer-events: none; }
 }
 @media (prefers-reduced-motion: reduce) { .side-panel, .sp-handle, .sp-chev, .sp-tab.on { transition: none; animation: none; } }

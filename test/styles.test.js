@@ -31,4 +31,7 @@ test('the side panel handle is a gold tab, taller than before, with no constant 
   assert.match(rule, /var\(--gold/);
   assert.ok(parseInt(rule.match(/height:\s*(\d+)px/)[1]) > 76);
   assert.doesNotMatch(rule, /animation/);
+  assert.match(rule, /width: var\(--sp-hw\)/);                         // thick enough to tap on touch screens
+  assert.ok(parseInt(css.match(/--sp-hw: (\d+)px/)[1]) >= 28);
+  assert.match(css, /\.board, \.dock \{ padding-right: calc\(var\(--sp-hw\)/); // and it never covers the board
 });
