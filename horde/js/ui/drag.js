@@ -3,8 +3,8 @@
 // into a target. A press that moves less than DRAG_PX is a click: on a card, its main action.
 // On touch, holding still for LONG_PRESS_MS opens the menu instead; moving first starts a drag.
 //
-// A drag carries a source that names its cards (`ids()`), so another source (a box selection, later)
-// only has to hand in its own set. Piles lift their top N cards: N starts at the top bar's number (the
+// A drag carries a source that names its cards (`ids()`): a selected card carries the whole box
+// selection (select.js), led by the card pressed, and starts with all of it. Piles lift their top N cards: N starts at the top bar's number (the
 // Deal/Mill stepper), a stack of identical cards starts at 1 (shift: the whole stack), and while
 // dragging the mouse wheel, + / − or a digit change N. The ghost shows ×N.
 import { db } from '../scryfall.js';
@@ -21,6 +21,7 @@ import { toast } from './fx.js';
 import { landAt } from '../view.js';
 import { LONG_PRESS_MS } from './clickrules.js';
 import { DRAG_PX, dropPlan, nextCount, pileSource } from './droprules.js';
+import { selIds, toggleCard } from './select.js';
 
 /* =================== sources =================== */
 // The Horde's piles are #pile-<zone>; a Survivor's carry data-pile="S:<seat>:<zone>".
@@ -37,11 +38,13 @@ function sourceAt(target) {
 }
 // The cards it carries now, and how many it could carry.
 function ids(d) {
+  if (d.sel) return d.sel.slice(0, d.n);
   if (d.kind === 'card') return d.el._ids.slice(0, d.n);
   if (d.kind === 'vcard') return [d.id];
   return pileSource(store.state, d.key, d.n, mySeat())?.ids || [];
 }
 function maxOf(d) {
+  if (d.sel) return d.sel.length;
   if (d.kind === 'card') return d.el._ids.length;
   if (d.kind === 'vcard') return 1;
   return pileSource(store.state, d.key, 1, mySeat())?.max || 0;
@@ -112,9 +115,11 @@ document.addEventListener('pointermove', e => {
 });
 
 function startDrag(d) {
+  // A selected card: every selected card goes, the pressed one leading (it picks what the drop does).
+  if (d.kind === 'card') { const sel = selIds(d.el._ids); if (sel !== d.el._ids) d.sel = sel; }
   d.max = maxOf(d);
   if (!d.max) return false;
-  d.n = d.kind === 'pile' ? Math.min(topBarN(), d.max) : d.shift ? d.max : 1;
+  d.n = d.kind === 'pile' ? Math.min(topBarN(), d.max) : d.shift || d.sel ? d.max : 1;
   if (!ids(d).length) return false;
   hideZoom(); closeMenu();
   const face = d.kind === 'pile' ? d.el.querySelector('.pile-top') : d.el;
@@ -130,7 +135,8 @@ function startDrag(d) {
   const k = w / r.width;
   Object.assign(d, { ghost: g, ox: (d.x - r.left) * k, oy: (d.y - r.top) * k, started: true, hot: null });
   if (d.kind === 'vcard') document.body.classList.add('dragging-out');
-  d.el.classList.add('drag-src');
+  d.els = d.sel ? [...document.querySelectorAll('.card.selected')] : [d.el];
+  for (const el of d.els) el.classList.add('drag-src');
   document.body.classList.add('dragging');
   // Every place it may be dropped glows softly; the one under the pointer brightly.
   for (const el of document.querySelectorAll('[data-drop]')) el.classList.toggle('drop-ok', !!planFor(d, targetOf(el))?.ok);
@@ -166,7 +172,7 @@ function setCount(d, n) {
   const chip = d.ghost.querySelector('.dg-n');
   chip.hidden = !many;
   chip.textContent = '×' + d.n;
-  if (d.kind === 'card') d.el.style.opacity = d.n === d.max ? '.3' : '';
+  if (d.kind === 'card') for (const el of d.els) el.style.opacity = d.n === d.max ? '.3' : '';
   if (d.px != null) feedback(d);
 }
 function feedback(d) {
@@ -189,8 +195,7 @@ function feedback(d) {
 function endDrag(d) {
   document.body.classList.remove('dragging', 'dragging-out');
   for (const el of document.querySelectorAll('.drop-ok, .drop-hot, .drop-bad, .drop-card')) el.classList.remove('drop-ok', 'drop-hot', 'drop-bad', 'drop-card');
-  d.el.classList.remove('drag-src');
-  d.el.style.opacity = '';
+  for (const el of d.els) { el.classList.remove('drag-src'); el.style.opacity = ''; }
   const r = d.ghost.getBoundingClientRect();
   d.ghost.remove();
   swallowClick();
@@ -205,7 +210,9 @@ document.addEventListener('pointerup', e => {
   if (!d.started) {
     if (d.menued || d.kind !== 'card') return;                               // piles and viewer cards: their click handlers
     const card = d.el;
-    if (d.menu) { openCardMenu(card, e.clientX, e.clientY); return; }      // Ctrl/⌘ click: the menu, as right click
+    // Shift or Ctrl/⌘ click on a battlefield card: in or out of the box selection (select.js).
+    if ((d.shift || d.menu) && toggleCard(card)) return;
+    if (d.menu) { openCardMenu(card, e.clientX, e.clientY); return; }      // Ctrl/⌘ click elsewhere: the menu, as right click
     if (store.mullPick && card.parentElement?.id === 'seat-hand') {          // choosing cards for the bottom
       const id = card._ids[0], n = mullBottom(store.state.seats[mySeat()]);
       if (store.mullPick.has(id)) store.mullPick.delete(id); else if (store.mullPick.size < n) store.mullPick.add(id);
@@ -214,7 +221,7 @@ document.addEventListener('pointerup', e => {
     }
     // Left click: the card's main action, after the double-click window (a double click shows the card full screen instead).
     const x = e.clientX, y = e.clientY;
-    cardClick(card._ids[0], x, y, () => cardMainAction(card, x, y, d.shift));
+    cardClick(card._ids[0], x, y, () => cardMainAction(card, x, y));
     return;
   }
   // What's under the pointer, measured while the board still has its "dragging" layout

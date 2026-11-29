@@ -16,6 +16,7 @@ import { afterContinue, revealAck } from './reveal.js';
 import { clickAction, pileClickAction } from './clickrules.js';
 import { allCopies } from '../copies.js';
 import { attachable } from './droprules.js';
+import { selIds } from './select.js';
 
 /* =================== card actions =================== */
 // `undoable` false: part of an undo step already begun (a drag's later steps).
@@ -65,7 +66,8 @@ document.addEventListener('click', e => {
 });
 
 // `pile`: how many of `ids` are the clicked pile; the rest are its other copies ("Apply to all").
-export function itemsFor(ids, zone, pile = ids.length) {
+// `many`: `ids` are a box selection (several different cards), so items for one card only are left out.
+export function itemsFor(ids, zone, pile = ids.length, many = false) {
   const c = store.state.cards[ids[0]];
   const I = (label, fn, extra = {}) => ({ label, fn, ...extra });
   const mv = (to, pos) => k => dispatch({ t: 'MOVE', ids: ids.slice(0, k), to, pos });
@@ -73,9 +75,10 @@ export function itemsFor(ids, zone, pile = ids.length) {
   // Double-faced cards: turn to the other face, in any zone (a hand card is then played on that face).
   // Any other card can be turned face down on the battlefield or in a hand (and played face down).
   const d = db[c.ref];
-  if (d?.back) out.push(I(`Transform to ${c.flipped ? d.name.split(' // ')[0] : d.back.name}`, () => flipCard(c.id), { kbd: 'F' }));
+  if (many) { /* one card's face: F on it, or its own menu */ }
+  else if (d?.back) out.push(I(`Transform to ${c.flipped ? d.name.split(' // ')[0] : d.back.name}`, () => flipCard(c.id), { kbd: 'F' }));
   else if (canTurnOver(db, c, zone)) out.push(I(c.flipped ? 'Turn face up' : 'Turn face down', () => flipCard(c.id), { kbd: 'F' }));
-  if (c.commander && zone !== 'command') out.push(I('Return to command zone', mv('command')));
+  if (c.commander && zone !== 'command' && !many) out.push(I('Return to command zone', mv('command')));
   if (zone === 'battlefield' && ids.length) {
     if (!c.owner && store.state.seats?.[mySeat()]) out.push(I(c.orig === mySeat() ? 'Take it back' : 'Gain control of it', k => dispatch({ t: 'TAKE', ids: ids.slice(0, k), seat: mySeat(), to: 'battlefield' })));
     else if (c.owner && c.orig !== undefined) out.push(I('Give it back', k => dispatch({ t: 'TAKE', ids: ids.slice(0, k), seat: c.orig || undefined, to: 'battlefield' })));
@@ -120,7 +123,7 @@ export function itemsFor(ids, zone, pile = ids.length) {
     out.push(c.owner ? I('Return to hand', mv('hand')) : I('Return to Horde hand', mv('hand'), { hint: 'recast next turn' }));
     out.push(I('Put on top of library', mv('library', 'top')));
     out.push(I('Put on bottom of library', mv('library', 'bottom')));
-    if (c.token) { out.push('sep'); out.push(I('Create more of this token', k => dispatch({ t: 'CREATE', ref: c.ref, name: c.name, creature: c.creature, n: k, owner: c.owner }))); }
+    if (c.token && !many) { out.push('sep'); out.push(I('Create more of this token', k => dispatch({ t: 'CREATE', ref: c.ref, name: c.name, creature: c.creature, n: k, owner: c.owner }))); }
   } else if (zone === 'stack') {
     out.push(I('Resolved', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id }).then(afterResolve); }));
     out.push(I('Countered', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id, countered: true }).then(afterResolve); }));
@@ -189,6 +192,12 @@ export function openCardMenu(card, x, y) {
   const c = store.state.cards[pile[0]];
   if (!c) return;
   const zone = zoneOf(store.state, pile[0]);
+  // A selected card: the menu acts on the whole selection, all of it to start with.
+  const sel = selIds(pile);
+  if (sel !== pile && sel.length > 1) {
+    openMenu(x, y, { title: 'Selected cards', max: sel.length, amt: sel.length, items: itemsFor(sel, zone, sel.length, true) });
+    return;
+  }
   // A stack drawn as several piles: the clicked pile first, then every other copy, so "Apply to" can
   // go past this pile up to all of them.
   const ids = [...pile, ...allCopies(store.state, db, pile[0]).filter(id => !pile.includes(id))];
@@ -196,13 +205,13 @@ export function openCardMenu(card, x, y) {
 }
 
 // A left click on a card (after the double-click window): its main action (see clickAction).
-// Shift-click taps or untaps the whole pile, as shift-drag moves it.
-export function cardMainAction(card, x, y, shift) {
+// On a selected card, tapping reaches the whole selection (the clicked card says tap or untap).
+export function cardMainAction(card, x, y) {
   if (!card.isConnected || store.busy || !store.state) return;
-  const id = card._ids[0], c = store.state.cards[id];
+  const sel = selIds(card._ids), id = sel[0], c = store.state.cards[id];
   if (!c) return;
   switch (clickAction(zoneOf(store.state, id), c, store.state.phase)) {
-    case 'tap': dispatch({ t: 'TAP', ids: shift ? card._ids : [id], v: !c.tapped }); break;
+    case 'tap': dispatch({ t: 'TAP', ids: sel === card._ids ? [id] : sel, v: !c.tapped }); break;
     case 'play': castIds([id]); break;
     case 'block': chooseBlocker(id, x, y); break;
     case 'menu': openCardMenu(card, x, y); break;
@@ -214,6 +223,8 @@ document.addEventListener('contextmenu', e => {
   const card = e.target instanceof Element ? e.target.closest('.card') : null;
   if (!card || card.classList.contains('ghost') || !card._ids || !store.state) return;
   e.preventDefault();
+  // A Mac's Ctrl click also fires this as the button goes down: drag.js handles it when the button comes up.
+  if (store.drag?.menu && !store.drag.started && store.drag.el === card) return;
   openCardMenu(card, e.clientX, e.clientY);
 });
 

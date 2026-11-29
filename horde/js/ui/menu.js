@@ -6,12 +6,12 @@ import { editNumber } from './numedit.js';
 
 /* =================== menus =================== */
 // `max`: how many cards the items can reach. `pile`: how many of them are the clicked pile, when a stack
-// is drawn as several piles; then "This pile" picks the pile and "All N" every copy.
-export function openMenu(x, y, { title, max = 1, pile = max, items }) {
+// is drawn as several piles; then "This pile" picks the pile and "All N" every copy. `amt`: the starting amount.
+export function openMenu(x, y, { title, max = 1, pile = max, amt = 1, items }) {
   if (!items.length) return;
   store.lastMenuAt = [x, y];
   const m = $('#menu');
-  store.menuState = { amt: 1, max, pile, items };
+  store.menuState = { amt, max, pile, items };
   const draw = () => {
     const on = n => store.menuState.amt === n ? ' gold' : '';
     const chips = pile < max
