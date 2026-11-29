@@ -5,14 +5,21 @@ import { store } from './store.js';
 import { editNumber } from './numedit.js';
 
 /* =================== menus =================== */
-export function openMenu(x, y, { title, max = 1, items }) {
+// `max`: how many cards the items can reach. `pile`: how many of them are the clicked pile, when a stack
+// is drawn as several piles; then "This pile" picks the pile and "All N" every copy.
+export function openMenu(x, y, { title, max = 1, pile = max, items }) {
   if (!items.length) return;
   store.lastMenuAt = [x, y];
   const m = $('#menu');
-  store.menuState = { amt: 1, max, items };
+  store.menuState = { amt: 1, max, pile, items };
   const draw = () => {
-    m.innerHTML = `<h5><span>${esc(title)}</span>${max > 1 ? `<span>×${max}</span>` : ''}</h5>` +
-      (max > 1 ? `<div class="amt">Apply to <button class="step sm" data-amt="-1">−</button><b class="num-edit" data-amt-edit title="Click to type a number">${store.menuState.amt}</b><button class="step sm" data-amt="1">+</button><button class="chip" data-amt="all">All</button></div>` : '') +
+    const on = n => store.menuState.amt === n ? ' gold' : '';
+    const chips = pile < max
+      ? (pile > 1 ? `<button class="chip${on(pile)}" data-amt="pile" title="Only the cards in the pile you clicked">This pile</button>` : '') +
+        `<button class="chip${on(max)}" data-amt="all" title="Every copy on this battlefield">All ${max}</button>`
+      : '<button class="chip" data-amt="all">All</button>';
+    m.innerHTML = `<h5><span>${esc(title)}</span>${max > 1 ? `<span>×${pile < max ? `${pile} of ${max}` : max}</span>` : ''}</h5>` +
+      (max > 1 ? `<div class="amt">Apply to <button class="step sm" data-amt="-1">−</button><b class="num-edit" data-amt-edit title="Click to type a number">${store.menuState.amt}</b><button class="step sm" data-amt="1">+</button>${chips}</div>` : '') +
       items.map((it, i) => it === 'sep' ? '<div class="sep"></div>'
         : it.head ? `<div class="mh">${esc(it.head)}</div>`          // a section title
         : it.note ? `<div class="mnote">${esc(it.note)}</div>`
@@ -39,7 +46,7 @@ $('#menu').addEventListener('click', e => {
   const a = e.target.closest('[data-amt]');
   if (a) {
     const v = a.dataset.amt;
-    store.menuState.amt = v === 'all' ? store.menuState.max : Math.max(1, Math.min(store.menuState.max, store.menuState.amt + +v * (e.shiftKey ? 5 : 1)));
+    store.menuState.amt = v === 'all' ? store.menuState.max : v === 'pile' ? store.menuState.pile : Math.max(1, Math.min(store.menuState.max, store.menuState.amt + +v * (e.shiftKey ? 5 : 1)));
     $('#menu')._draw();
     return;
   }

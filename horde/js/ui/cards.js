@@ -13,6 +13,9 @@ import { openMenu } from './menu.js';
 import { openViewer } from './panels.js';
 import { chooseBlocker } from './dock.js';
 import { afterContinue, revealAck } from './reveal.js';
+import { cardClick } from './showcard.js';
+import { LONG_PRESS_MS, clickAction, pileClickAction } from './clickrules.js';
+import { allCopies } from '../copies.js';
 
 /* =================== card actions =================== */
 export function castIds(ids) {
@@ -60,7 +63,8 @@ document.addEventListener('click', e => {
   }
 });
 
-export function itemsFor(ids, zone) {
+// `pile`: how many of `ids` are the clicked pile; the rest are its other copies ("Apply to all").
+export function itemsFor(ids, zone, pile = ids.length) {
   const c = store.state.cards[ids[0]];
   const I = (label, fn, extra = {}) => ({ label, fn, ...extra });
   const mv = (to, pos) => k => dispatch({ t: 'MOVE', ids: ids.slice(0, k), to, pos });
@@ -80,7 +84,7 @@ export function itemsFor(ids, zone) {
     for (const [ln, label] of [['cre', 'Creatures'], ['land', 'Lands'], ['oth', 'Other permanents']])
       if (ln !== cur) out.push(I(`Move to the ${label} lane`, k => dispatch({ t: 'LANE', ids: ids.slice(0, k), lane: ln === autoLane(db, c) ? null : ln })));
   }
-  if (zone === 'battlefield' && ids.length === 1) {
+  if (zone === 'battlefield' && pile === 1) {
     if (c.attachedTo) out.push(I(`Unattach from ${store.state.cards[c.attachedTo]?.name || 'it'}`, () => dispatch({ t: 'ATTACH', id: c.id, host: null })));
     else if (!c.creature || isAttachable(c)) out.push(I('Attach to…', () => chooseHost(c.id), { hint: 'Aura, Equipment' }));
   }
@@ -180,13 +184,31 @@ function chooseHost(id) {
 
 export function openCardMenu(card, x, y) {
   if (store.busy) return;
-  const ids = card._ids;
-  const c = store.state.cards[ids[0]];
-  const zone = zoneOf(store.state, ids[0]);
-  openMenu(x, y, { title: c.name, max: ids.length, items: itemsFor(ids, zone) });
+  const pile = card._ids;
+  const c = store.state.cards[pile[0]];
+  if (!c) return;
+  const zone = zoneOf(store.state, pile[0]);
+  // A stack drawn as several piles: the clicked pile first, then every other copy, so "Apply to" can
+  // go past this pile up to all of them.
+  const ids = [...pile, ...allCopies(store.state, db, pile[0]).filter(id => !pile.includes(id))];
+  openMenu(x, y, { title: c.name, max: ids.length, pile: pile.length, items: itemsFor(ids, zone, pile.length) });
 }
 
-// Right click (long press on touch goes through the click above): the card's full menu, at once.
+// A left click on a card (after the double-click window): its main action (see clickAction).
+// Shift-click taps or untaps the whole pile, as shift-drag moves it.
+export function cardMainAction(card, x, y, shift) {
+  if (!card.isConnected || store.busy || !store.state) return;
+  const id = card._ids[0], c = store.state.cards[id];
+  if (!c) return;
+  switch (clickAction(zoneOf(store.state, id), c, store.state.phase)) {
+    case 'tap': dispatch({ t: 'TAP', ids: shift ? card._ids : [id], v: !c.tapped }); break;
+    case 'play': castIds([id]); break;
+    case 'block': chooseBlocker(id, x, y); break;
+    case 'menu': openCardMenu(card, x, y); break;
+  }
+}
+
+// Right click (a long press on touch: drag.js): the card's full menu, at once.
 document.addEventListener('contextmenu', e => {
   const card = e.target instanceof Element ? e.target.closest('.card') : null;
   if (!card || card.classList.contains('ghost') || !card._ids || !store.state) return;
@@ -195,11 +217,29 @@ document.addEventListener('contextmenu', e => {
 });
 
 /* piles */
-$('#pile-library').addEventListener('click', e => {
+// The Horde's library: a left click mills one card (after the double-click window, so a double click
+// never mills two); right click or a long press opens its menu.
+const libPile = $('#pile-library');
+libPile.addEventListener('click', e => {
+  if (!store.state || store.busy || libPress.menued) return;
+  if (pileClickAction('library') === 'mill')
+    cardClick('pile:library', e.clientX, e.clientY, () => { if (!store.busy && store.state.zones.library.length) dispatch({ t: 'MILL', n: 1 }); });
+});
+libPile.addEventListener('contextmenu', e => { e.preventDefault(); libraryMenu(e.clientX, e.clientY); });
+const libPress = { t: 0, menued: false };
+libPile.addEventListener('pointerdown', e => {
+  libPress.menued = false;
+  clearTimeout(libPress.t);
+  if (e.pointerType !== 'touch') return;
+  const x = e.clientX, y = e.clientY;
+  libPress.t = setTimeout(() => { libPress.menued = true; libraryMenu(x, y); }, LONG_PRESS_MS);
+});
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) libPile.addEventListener(ev, () => clearTimeout(libPress.t));
+function libraryMenu(x, y) {
   if (!store.state || store.busy) return;
   const n = store.state.zones.library.length;
   if (!n) return;
-  openMenu(e.clientX, e.clientY, {
+  openMenu(x, y, {
     title: 'Horde library', max: n, items: [
       { label: 'Mill', fn: k => dispatch({ t: 'MILL', n: k }), kbd: 'M' },
       { label: 'Exile from the top', fn: k => dispatch({ t: 'MOVE', ids: store.state.zones.library.slice(0, k), to: 'exile' }) },
@@ -224,7 +264,7 @@ $('#pile-library').addEventListener('click', e => {
       { label: 'Shuffle', fn: () => dispatch({ t: 'SHUFFLE', order: shuffle(store.state.zones.library) }) },
     ],
   });
-});
+}
 // Graveyard menu: look, or shuffle X random cards back into the library.
 function pickRandom(list, k) { return shuffle(list).slice(0, k); }
 export function graveyardMenu(e, seatId) {

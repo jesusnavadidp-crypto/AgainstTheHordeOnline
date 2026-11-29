@@ -42,7 +42,7 @@
     <!-- The Horde's life: the cards left in its library (plus Horde life when that option is on) -->
     <div class="horde-hp" id="horde-hp">
       <div class="hp-head">Horde life</div>
-      <div class="pile" id="pile-library" data-drop="library" title="The Horde's library: its life. Click for library actions.">
+      <div class="pile" id="pile-library" data-drop="library" title="The Horde's library: its life. Click to mill one, right click for library actions.">
         <div class="pile-top back"><div class="hp-flash"></div><div class="hp-num" id="hp-num">0</div></div>
       </div>
       <div class="mini" id="hlife-box" title="Horde life: damage takes this first, then mills the library"><span class="hp-heart">♥</span><button class="step sm" data-hlife="-1">−</button><b id="hlife-num">20</b><button class="step sm" data-hlife="1">+</button></div>
@@ -176,10 +176,15 @@
       <p><kbd>B</kbd><span>Block it (a Horde attacker)</span></p>
       <p><kbd>+</kbd> / <kbd>−</kbd><span>Counters: +1/+1 on creatures, loyalty on planeswalkers, any counter on other cards</span></p>
       <p><kbd>F</kbd> / <kbd>R</kbd><span>Turn it over: a double-faced card transforms (in your hand too: it's played on that face), any other card turns face down or up</span></p>
+      <h4>Mouse and touch</h4>
+      <p><kbd>Click</kbd><span>Main action: tap / untap on the battlefield, play from a hand, choose a blocker for a Horde attacker; other cards open their menu</span></p>
+      <p><kbd>Shift click</kbd><span>Tap / untap the whole pile</span></p>
+      <p><kbd>Right click</kbd><span>Its full menu (also Ctrl/⌘ click, or a long press on touch)</span></p>
       <p><kbd>Double click</kbd><span>Show it full screen; any click or Esc closes it</span></p>
-      <p><kbd>Right click</kbd><span>Its menu (abilities, counters, lanes…)</span></p>
-      <h4>Hovering the Horde's library</h4>
-      <p><kbd>M</kbd><span>Mill one card</span></p>
+      <p><kbd>Undo</kbd><span>Took the wrong action? Ctrl/⌘ Z</span></p>
+      <h4>The Horde's library</h4>
+      <p><kbd>Click</kbd> / <kbd>M</kbd><span>Mill one card</span></p>
+      <p><kbd>Right click</kbd><span>Library menu (exile, draw, reveal, search, shuffle)</span></p>
       <h4>In a menu</h4>
       <p><kbd>letter</kbd><span>The item showing that letter</span></p>
     </div>

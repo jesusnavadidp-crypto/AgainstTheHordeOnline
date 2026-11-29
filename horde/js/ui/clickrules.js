@@ -1,0 +1,28 @@
+// What a left click does (Arena-style), as small pure helpers so tests can import them (no DOM at load).
+// Right click, or a long press on touch, always opens the card's full menu; Undo fixes a misclick.
+
+// A left click on a card: its main action. `zone` as zoneOf names it, `c` the card (the top of its pile),
+// `phase` the game's phase. Returns 'tap', 'play', 'block' or 'menu' (open the full menu, as right click).
+export function clickAction(zone, c, phase) {
+  if (!c) return null;
+  if (zone === 'battlefield') {
+    // A Horde attacker: pick which of your creatures blocks it. Once blocked, the menu (Unblock, Kill…).
+    if (!c.owner && c.attacking && phase === 'combat') return c.blocked ? 'menu' : 'block';
+    return 'tap';
+  }
+  if (zone === 'hand') return 'play';
+  // A Survivor's commander and the Horde cards they exiled to play: play, as P does.
+  if (zone === 'command' || zone === 'stolen') return c.owner ? 'play' : 'menu';
+  // The reveal and the stack (Resolved / Countered are buttons on the card), graveyards, exile,
+  // libraries seen in a viewer: no one obvious action, so the menu.
+  return 'menu';
+}
+
+// A left click on a pile: the Horde's library mills one card (as M); any other pile opens as before
+// (its menu or the pile viewer).
+export function pileClickAction(pile) {
+  return pile === 'library' ? 'mill' : 'open';
+}
+
+// A press on touch held this long without moving opens the card's menu (as right click).
+export const LONG_PRESS_MS = 500;

@@ -5,6 +5,8 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 ## Decisions
 
 - **Click model (Arena-style).** Left click does a card's main action: the Horde library mills 1, a battlefield card taps or untaps, a hand card is played, an attacker during combat opens Block. Right click (long press on touch) opens the full menu. Undo fixes misclicks.
+  - Choices made (`ui/clickrules.js`, tested): "Block" is the card's Block button (choose which of your creatures blocks); a Horde attacker already blocked opens the menu (Unblock, Kill…) instead. Your commander and the cards in "Exiled by you" play on a left click, like P. The reveal, the stack (its Resolved / Countered buttons stay on the card), pile viewers and the other piles have no single obvious action, so a left click opens the menu or pile as before (graveyard: its menu; exile and Survivor piles: the viewer; your library: its menu). The Horde library's menu moved to right click (or long press).
+  - Shift-click taps or untaps the whole pile (as shift-drag moves it); Ctrl/⌘ click opens the menu like right click. A long press (500 ms, held still) now opens the menu instead of the hover preview; double tap shows the card full screen.
 - **Show a card to the table.** Double click a card to show it full screen with everything else blurred. Any click or Esc closes it. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice. (Playtest 2026-11-28: F goes back to Transform, since double click is enough for full screen.)
 - **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen.
 - **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (per side, one Auto / Active / Inactive control per ability), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
@@ -93,10 +95,10 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 ## Wave 4: interaction model
 
-- [ ] The new click model (see Decisions). Right click already opens a card's menu (round 2 fixes).
+- [x] The new click model (see Decisions). Right click already opens a card's menu (round 2 fixes).
 - [ ] Drag anything anywhere, e.g. the top card of the Horde library into your hand or exile, using the number selector to drag several.
 - [ ] Box selection: drag on empty table to select several cards, then drag them together.
-- [ ] Since wave 3, identical cards spread into sub-stacks, so a menu's "Apply to N" only reaches the clicked sub-stack. Box selection (or an "all copies" option) should let one action hit every copy again.
+- [x] Since wave 3, identical cards spread into sub-stacks, so a menu's "Apply to N" only reaches the clicked sub-stack. Box selection (or an "all copies" option) should let one action hit every copy again. Done as "all copies": a stacked card's menu counts up past its pile, with "This pile" and "All N" chips (every copy on that battlefield, `horde/js/copies.js`, tested).
 
 ## Noticed, not yet planned
 
