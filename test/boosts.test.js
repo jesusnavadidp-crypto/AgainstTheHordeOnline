@@ -300,3 +300,68 @@ test('the reducer ignores BOOST on nothing and keeps old cards intact', () => {
   assert.equal(JSON.stringify(reduce(s, { t: 'BOOST', ids: [9999], mode: 'all' }).cards), JSON.stringify(s.cards));
   assert.equal(reduce(s, { t: 'BOOST', ids: [a[0]], mode: 'weird' }).cards[a[0]].boost, undefined);
 });
+
+/* ----- bonuses per counter: Joraga Warcaller and friends ----- */
+const WARCALLER = 'Multikicker {1}{G}\nJoraga Warcaller enters with a +1/+1 counter on it for each time it was kicked.\nOther Elf creatures you control get +1/+1 for each +1/+1 counter on this creature.';
+Object.assign(db, {
+  warcaller: { name: 'Joraga Warcaller', type: 'Creature — Elf Warrior', power: '1', toughness: '1', text: WARCALLER },
+  blight: { name: 'Blight', type: 'Enchantment', text: 'Creatures your opponents control get -1/-1 for each plague counter on this enchantment.' },
+  clamavus: { name: 'Clamavus', type: 'Creature — Tyranid', power: '1', toughness: '1', text: 'Proclamator Hailer — Each creature you control gets +1/+1 for each +1/+1 counter on it.' },
+  adaptive: { name: 'Evolving Adaptive', type: 'Creature — Phyrexian', power: '0', toughness: '1', text: 'This creature gets +1/+1 for each oil counter on it.' },
+  door: { name: 'Door of Destinies', type: 'Artifact', text: 'Creatures you control of the chosen type get +1/+1 for each charge counter on this artifact.' },
+});
+const count = (s, id, d, kind) => run(s, { t: 'COUNTER', ids: [id], d, ...(kind ? { kind } : {}) });
+
+test('Joraga Warcaller: the other Elves grow with its +1/+1 counters, and shrink back', () => {
+  let { s, a } = table({ s1: ['warcaller', 'elf', 'zombie'] });
+  const [joraga, elf, zombie] = a;
+  assert.equal(pt(s, elf), '1/1', 'no counters yet');
+  assert.deepEqual(bonusParts(s, db, s.cards[elf]), []);
+  s = count(s, joraga, 3);
+  assert.equal(pt(s, joraga), '4/4', 'itself: only its counters');
+  assert.equal(pt(s, elf), '4/4');
+  assert.equal(pt(s, zombie), '2/2');
+  assert.equal(describeBoost(givenBy(db, s.cards[joraga])[0]), '+3/+3 to other Elf you control (3 counters)');
+  assert.equal(pt(count(s, joraga, -2), elf), '2/2');
+  assert.equal(pt(count(s, joraga, 2, 'generic'), elf), '4/4', 'other kinds of counter don\'t count');
+  assert.equal(pt(count(s, joraga, -5), elf), '1/1', '-1/-1 counters don\'t count as negative +1/+1');
+});
+
+test('-1/-1 per counter kills what it takes to 0 toughness, as the counter goes on', () => {
+  const { s, a, h } = table({ s1: ['blight'], horde: ['zombie', 'skeleton'] });
+  const one = count(s, a[0], 1, 'generic');
+  assert.equal(pt(one, h[0]), '1/1');
+  assert.deepEqual(settleBoard(s, one, db).die, [h[1]]);
+  assert.deepEqual(settleBoard(one, count(one, a[0], 1, 'generic'), db).die.includes(h[0]), true);
+});
+
+test('counters on each creature, and on the card itself', () => {
+  let { s, a } = table({ s1: ['clamavus', 'elf', 'zombie', 'adaptive'] });
+  s = count(s, a[1], 2);
+  assert.equal(pt(s, a[1]), '5/5');
+  assert.equal(pt(s, a[2]), '2/2');
+  s = count(s, a[3], 2, 'generic');
+  assert.equal(pt(s, a[3]), '2/3');
+});
+
+test('"of the chosen type" isn\'t read, but its own setting keeps the numbers per counter', () => {
+  let { s, a } = table({ s1: ['door', 'elf'] });
+  s = count(s, a[0], 2, 'generic');
+  assert.equal(pt(s, a[1]), '1/1');
+  s = run(s, { t: 'BOOST', ids: [a[0]], mode: 'all' });
+  assert.equal(pt(s, a[1]), '3/3');
+  assert.equal(pt(count(s, a[0], 1, 'generic'), a[1]), '4/4');
+});
+
+test('per-counter wordings: the card by name, any counter, X; and what stays unread', () => {
+  const one = (t, n) => { const [b, ...more] = boosts(t, n); assert.ok(b && !more.length, t); return [b.p, b.t, b.per, b.on, !!b.other]; };
+  assert.deepEqual(one('Other Bird creatures get +1/+1 for each feather counter on Kangee.', 'Kangee, Aerie Keeper'), [1, 1, 'mark', 'src', true]);
+  assert.deepEqual(one('Other Humans you control get +1/+1 for each counter on Kyler.', 'Kyler, Sigardian Emissary'), [1, 1, 'any', 'src', true]);
+  assert.deepEqual(one('All creatures get +1/+0 for each time counter on this artifact.'), [1, 0, 'mark', 'src', false]);
+  assert.deepEqual(one('Other creatures you control get +X/+X, where X is the number of +1/+1 counters on this creature.'), [1, 1, 'plus', 'src', true]);
+  for (const t of ['This creature gets +1/+1 for each other creature you control with a +1/+1 counter on it.',
+    'Other Elves you control get +1/+1 for each +1/+1 counter on target creature.',
+    '{5}{G}: Until end of turn, other Elves you control gain vigilance and get +1/+1 for each +1/+1 counter on this creature.',
+    'Enchanted creature gets +1/+1 for each +1/+1 counter on this Aura.', 'Other creatures you control get +X/+X, where X is the number of Elves you control.'])
+    assert.equal(boosts(t).length, 0, t);
+});

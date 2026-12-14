@@ -136,26 +136,53 @@ function parseSubject(h) {
   const f = parseFilter(h);
   return f === null ? null : { other, who: who || 'all', filter: f || null };
 }
-function parseBoosts(text) {
-  const out = [];
+// "… for each +1/+1 counter on this creature" (Joraga Warcaller): `per` is what is counted ('plus', 'minus', 'mark' for any
+// named counter, 'any') and `on` where: 'src' (the card giving it) or 'each' (each creature that gets it: "on it").
+// `self`: the card itself ("This creature gets…"). Returns the line without that part, or null if there is none.
+const PER = /(?:,? where x is (?:equal to )?the number of| for each) (?:([+-]1\/[+-]1|[a-z]+) )?counters? on (~|it|them)(?= and\b|$)/;
+function splitPer(l, names) {
+  for (const n of names) l = l.split(n).join('~');
+  l = l.replace(/^[^—:]{1,40} — /, '').replace(/\bthis (?:creature|permanent|artifact|enchantment|land|token|vehicle)\b/g, '~');
+  const m = l.match(PER);
+  if (!m || m[1] === 'loyalty') return null;
+  const per = !m[1] ? 'any' : m[1] === '+1/+1' ? 'plus' : m[1] === '-1/-1' ? 'minus' : /^[a-z]+$/.test(m[1]) ? 'mark' : null;
+  if (!per) return null;
+  l = l.replace(PER, '').replace(' of the chosen type', ' of that type').replace(/([+-])x\b/g, '$11');
+  return { l, per, on: m[2] === '~' || /^~ /.test(l) ? 'src' : 'each' };
+}
+const countOn = (c, per) => {
+  const n = c.counters || 0, k = c.marks || 0;
+  return per === 'plus' ? Math.max(0, n) : per === 'minus' ? Math.max(0, -n) : per === 'mark' ? k : Math.abs(n) + k;
+};
+function parseBoosts(text, name) {
+  const out = [], names = name ? [...new Set([name, name.split(',')[0]])].map(x => x.toLowerCase()) : [];
   const t = text.replace(/\([^)]*\)/g, '').replace(/"[^"]*"/g, '').replace(/[−–]/g, '-').replace(/[’]/g, "'");
   for (const line of t.split(/\n|(?<=[.!?])\s+/)) {
-    const l = line.trim().replace(/\.$/, '').toLowerCase();
+    let l = line.trim().replace(/\.$/, '').toLowerCase();
+    const per = splitPer(l, names);
+    if (per) l = per.l;
     if (!l || /^(when|whenever|at|if|as|during|until|you may)\b|:|\b(until|as long as|for each|during|unless|where|equal to|number of|instead|chosen|target|if)\b|\bx\b/.test(l)) continue;
     const m = l.match(/^(.+?)\s+gets?\s+([+-]\d+)\/([+-]\d+)\b(.*)$/);
     if (!m || !/^(?:and\b.*|,.*)?$/.test(m[4].trim())) continue;
+    const cnt = per ? { per: per.per, on: per.on } : {};
+    if (per && m[1] === '~') { out.push({ p: +m[2], t: +m[3], self: true, other: false, who: 'you', filter: null, ...cnt }); continue; }
     const subs = m[1].split(/(?<=\bcontrols?) and /).map(parseSubject);
-    if (subs.includes(null)) continue;
-    for (const x of subs) out.push({ p: +m[2], t: +m[3], ...x });
+    // Who gets it isn't understood ("of the chosen type"): its numbers are still right for the card's own setting (BOOST).
+    if (subs.includes(null)) { if (per?.on === 'src') out.nums ||= { p: +m[2], t: +m[3], ...cnt }; continue; }
+    for (const x of subs) out.push({ p: +m[2], t: +m[3], ...x, ...cnt });
   }
-  return out.length ? out : NO_BOOSTS;
+  return out.length || out.nums ? out : NO_BOOSTS;
 }
-export function boosts(text) {
+/** `name`: the card's, so "counter on Kangee" is read as "on this creature". */
+export function boosts(text, name = '') {
   if (!text) return NO_BOOSTS;
-  let r = boostCache.get(text);
-  if (!r) boostCache.set(text, r = parseBoosts(text));
+  const key = name + '\0' + text;
+  let r = boostCache.get(key);
+  if (!r) boostCache.set(key, r = parseBoosts(text, name));
   return r;
 }
+/** The bonuses read from the face a card shows. */
+export const readBoosts = (db, c) => { const f = face(db, c); return boosts(f.text, f.name); };
 /* ---------- haste from other cards ("Creatures you control have haste") ---------- */
 // hasteGrants(text) lists who a card gives haste while it's on the battlefield: boosts() subjects ({ other, who, filter }),
 // { attached: true } (Equipment, Auras), or with `entering` ("Whenever a creature you control enters, it gains haste").
@@ -212,20 +239,27 @@ const cap = w => w[0].toUpperCase() + w.slice(1);
 /** A bonus in words: "+1/+1 to other Zombies you control". */
 export function describeBoost(b) {
   const atom = a => a[0] === 'sub' ? cap(a[1]) : a[0] === 'token' ? 'tokens' : a[0] === 'nontoken' ? 'nontoken creatures' : a[0] === 'color' ? Object.keys(COLOR_LETTER).find(k => COLOR_LETTER[k] === a[1]) : a[1];
+  const per = b.n !== undefined ? ` (${b.n} counter${b.n === 1 ? '' : 's'})`
+    : b.per ? ` for each ${{ plus: '+1/+1 counter', minus: '−1/−1 counter' }[b.per] || 'counter'} on it` : '';
+  if (b.self) return `${fmtPT(b.p, b.t)} to itself${per}`;
   const what = b.filter ? b.filter.map(alt => alt.map(atom).join(' ')).join(' and ') : 'creatures';
-  return `${fmtPT(b.p, b.t)} to ${b.other ? 'other ' : ''}${what}${b.who === 'you' ? ' you control' : b.who === 'opp' ? ' your opponents control' : ''}`;
+  return `${fmtPT(b.p, b.t)} to ${b.other ? 'other ' : ''}${what}${b.who === 'you' ? ' you control' : b.who === 'opp' ? ' your opponents control' : ''}${per}`;
 }
 /** What a battlefield card gives: its text's boosts, unless its own setting (BOOST: c.boost) says otherwise. */
 export function givenBy(db, c) {
   if (c.boost === 'none') return NO_BOOSTS;
   const d = db[c.ref];
   if (!d) return NO_BOOSTS;
-  const own = boosts(d.back || c.flipped ? face(db, c).text : d.text);
-  if (c.boost === 'all' || c.boost === 'other') return [{ p: own[0]?.p ?? 1, t: own[0]?.t ?? 1, other: c.boost === 'other', who: 'you', filter: null }];
-  return own;
+  // Counted on this card: worked out now, with the count in `n`. Counted on each creature: textBonus does it.
+  const now = b => { if (b.on !== 'src') return b; const n = countOn(c, b.per), r = { ...b, p: b.p * n, t: b.t * n, n }; delete r.per; delete r.on; return r; };
+  const own = readBoosts(db, c);
+  if (c.boost === 'all' || c.boost === 'other') return [now({ ...setBy(own), other: c.boost === 'other', who: 'you', filter: null })];
+  return own.map(now);
 }
+// The numbers a card's own setting gives: its text's (per counter too), else +1/+1.
+const setBy = own => { const b = own.find(x => !x.self) || own.nums; return b ? { p: b.p, t: b.t, ...(b.per && { per: b.per, on: b.on }) } : { p: 1, t: 1 }; };
 /** The +N/+N a card's own setting would give ("all"/"other"): its text's numbers if any, else +1/+1. */
-export const boostValues = (db, c) => { const b = boosts(db[c.ref] && face(db, c).text)[0]; return { p: b?.p ?? 1, t: b?.t ?? 1 }; };
+export const boostValues = (db, c) => setBy(readBoosts(db, c));
 const sidesOf = s => [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)];
 // Whether creature `c` (on the table, face `f`) is one of the things a boost names.
 function fits(db, c, f, filter) {
@@ -243,7 +277,7 @@ function fits(db, c, f, filter) {
   }));
 }
 // Whether the subject `b` of card `src` covers creature `c` (face `f`).
-const reaches = (db, src, c, f, b) => !(b.other && src.id === c.id)
+const reaches = (db, src, c, f, b) => !(b.self && src.id !== c.id) && !(b.other && src.id === c.id)
   && !(b.who === 'you' ? (src.owner || '') !== (c.owner || '') : b.who === 'opp' && !src.owner === !c.owner)
   && fits(db, c, f, b.filter);
 /** What the battlefield's permanents give creature `c` by their text (or their BOOST setting):
@@ -259,7 +293,9 @@ export function textBonus(s, db, c) {
     if (!src) continue;
     for (const b of givenBy(db, src)) {
       if (!reaches(db, src, c, f, b)) continue;
-      r.p += b.p; r.t += b.t; r.parts.push({ p: b.p, t: b.t, name: src.name });
+      const k = b.per ? countOn(c, b.per) : 1, p = b.p * k, t = b.t * k;
+      if (!p && !t) continue;                                // no counters yet
+      r.p += p; r.t += t; r.parts.push({ p, t, name: src.name });
       if (!r.from.includes(src.name)) r.from.push(src.name);
     }
   }

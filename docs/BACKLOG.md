@@ -33,7 +33,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - **Clone.** A battlefield card's menu has "Clone ›": token copies on your board or the Horde's (N of them), or "Become a copy of…" (Clone, Vesuva): the card shows and plays as the other one, keeps its counters, and is itself again when it leaves the battlefield or by "Stop being a copy". Actions `CLONE`, `COPY` (`c.copy` holds what it really is).
 - **Power and toughness bonuses.** Added to counters, in `power()` (`rules.js`):
   - Yours: "My creatures ⚔ ± 🛡 ±" in the footer, power and toughness apart, for every creature you control until you change it (`SEAT_MOD`, `seat.mod`). Other players see it when it isn't +0/+0. The Horde keeps its single Horde bonus.
-  - From card text: static bonuses apply on their own, "Creatures you control…" (all) and "Other Zombies you control…" (others), by type, color, token or side (`boosts`, `textBonus`). Text with a condition, a duration, X or "for each", and Auras and Equipment, isn't read: never guess. Don't add those bonuses by hand too.
+  - From card text: static bonuses apply on their own, "Creatures you control…" (all) and "Other Zombies you control…" (others), by type, color, token or side (`boosts`, `textBonus`). "For each … counter on this creature" counts too and follows the counters as they change (Joraga Warcaller): +1/+1 and −1/−1 counters by kind, every other kind as the card's plain counters (◆). "On it" counts each creature's own (Clamavus), and "this creature gets…" its own (Evolving Adaptive). For "of the chosen type" (Door of Destinies) use "Gives a bonus": it keeps the per-counter numbers. Other text with a condition, a duration, X or "for each", and Auras and Equipment, isn't read: never guess. Don't add those bonuses by hand too.
   - A card's menu, "Gives a bonus ›", shows what was read and can override it: from its text, all your creatures, your other creatures, or nothing (`BOOST`, until it changes zone).
   - The hover preview says where each bonus comes from.
 - **Card menus stay short.** The usual actions are on the first level (turn over, combat, tap, Destroy, Exile, play, full screen), with their keys; the rest are in "Counters ›", "Abilities and bonus ›", "Move to ›" and "Clone ›". A group with one option shows it directly (`ui/menurules.js`, tested). New options go in a group unless they're used every turn.
@@ -152,6 +152,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Menace, with several blockers per attacker.
 - [x] +1/+1 from card text (all or other creatures).
 - [x] Phase bar for the Horde's and the Survivors' turns.
+- [x] Bonuses per counter from card text (Joraga Warcaller, Kangee, Door of Destinies).
 - [x] Summoning sickness shown on creatures; Haste from the side's setting and from other cards counts.
 - [x] Survivors can attack during the three setup turns.
 - [x] Search box in the pile viewer (libraries, graveyards, exile, areas).

@@ -2,7 +2,7 @@
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { KW_TOGGLES, blockersOf, isArea, kwForSide, kwName, seatOf, survivorsTurn, zoneOf } from '../game.js';
-import { attackTaps, autoLane, boostValues, boosts, canTurnOver, defender, describeBoost, face, isFaceDown, isWalker, kwOn, kwState, signedPT } from '../rules.js';
+import { attackTaps, autoLane, boostValues, canTurnOver, defender, describeBoost, face, isFaceDown, isWalker, kwOn, kwState, readBoosts, signedPT } from '../rules.js';
 import { $, wait } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -263,8 +263,8 @@ function abilityItem(ids, kw) {
 // hint says what was understood); the other choices fix a misread or an unparsed card (BOOST, c.boost).
 function boostItem(ids) {
   const c = store.state.cards[ids[0]], cur = c.boost || null;
-  const read = boosts(face(db, c).text).map(describeBoost).join(', ') || 'none';
-  const { p, t } = boostValues(db, c), pt = signedPT(p, t);
+  const read = readBoosts(db, c).map(describeBoost).join(', ') || 'none';
+  const v = boostValues(db, c), pt = signedPT(v.p, v.t) + (v.per ? ' per counter' : '');
   return { label: 'Gives a bonus', hint: cur ? { all: 'all', other: 'others', none: 'nothing' }[cur] : read === 'none' ? '' : 'text', sub: k => {
     const pick = mode => () => dispatch({ t: 'BOOST', ids: ids.slice(0, k), mode });        // k: the menu's amount
     return { title: `${c.name}: gives a bonus`, items: [
