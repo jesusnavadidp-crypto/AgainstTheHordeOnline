@@ -1,6 +1,6 @@
 // The zoomed card preview shown on hover.
 import { db } from '../scryfall.js';
-import { KW_TOGGLES, canAttack, kwName, survivorSick, zoneOf } from '../game.js';
+import { KW_TOGGLES, canAttack, kwForSide, kwName, survivorSick, zoneOf } from '../game.js';
 import { esc } from '../view.js';
 import { defender, face, hasKw, isFaceDown, isWalker, kwState, peekFace, power } from '../rules.js';
 import { kwSource } from './cards.js';
@@ -32,6 +32,7 @@ export function showZoom(t) {
   const n = t._ids?.length || 1;
   if (n > 1) tags.push(`<span class="tag hot">${n} in this stack</span>`);
   if (c.token) tags.push('<span class="tag">Token</span>');
+  if (c.copy) tags.push(`<span class="tag hot">Copy · really ${esc(c.copy.name)}</span>`);
   const zone = zoneOf(store.state, id);
   if (c.castFromGy && (zone === 'reveal' || zone === 'stack')) tags.push(`<span class="tag">Flashback: cast from the graveyard${c.flashbackExile ? ', exiled after' : ''}</span>`);
   if (c.creature && zone === 'battlefield') {
@@ -44,7 +45,7 @@ export function showZoom(t) {
   }
   if (c.creature && zone === 'battlefield') {
     // Switchable keyword abilities the card has now, and where each comes from; or that it lacks one its text gives.
-    for (const kw of KW_TOGGLES) {
+    for (const kw of KW_TOGGLES.filter(k => kwForSide(k, c.owner))) {
       const { on, from } = kwState(store.state, db, c, kw);
       if (on) tags.push(`<span class="tag kw">${kwName(kw)} · ${esc(kwSource(store.state, c, from))}</span>`);
       else if (from !== 'text' && hasKw(db, c, kw)) tags.push(`<span class="tag kw off">No ${kw} · ${esc(kwSource(store.state, c, from))}</span>`);

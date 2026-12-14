@@ -9,7 +9,7 @@ import { itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
 import { face, sideKw } from '../rules.js';
-import { KW_TOGGLES, areaOf, isArea, kwName } from '../game.js';
+import { KW_TOGGLES, areaOf, isArea, kwForSide, kwName } from '../game.js';
 import { openPanel, panelOpen, togglePanel } from './sidepanel.js';
 
 let tokOwner = 'horde';       // who the Tokens tab creates tokens for
@@ -70,7 +70,7 @@ export function renderAbilities() {
   if (!store.online && !seats.some(x => x.id === me)) seats.unshift({ id: me, name: myDisplayName() });
   const card = (seat, name, sub) => {
     const mine = !seat || seat.id === me, id = seat ? esc(seat.id) : '';
-    const rows = KW_TOGGLES.map(kw => {
+    const rows = KW_TOGGLES.filter(kw => kwForSide(kw, seat)).map(kw => {
       const v = sideKw(s, seat?.id, kw);
       const segs = KW_MODES.map(([m, label]) => `<button type="button" role="radio" aria-checked="${m === v}" class="${m === v ? 'on' : ''}"
         data-kw-seat="${id}" data-kw="${kw}" data-v="${m}"${mine ? '' : ' disabled'}>${label}</button>`).join('');

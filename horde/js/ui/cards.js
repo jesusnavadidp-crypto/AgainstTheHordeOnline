@@ -1,10 +1,10 @@
 // What can be done with a card: its buttons, its menu, attaching, and the Horde's library and graveyard menus.
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
-import { KW_TOGGLES, isArea, kwName, seatOf, zoneOf } from '../game.js';
+import { KW_TOGGLES, blockersOf, isArea, kwForSide, kwName, seatOf, zoneOf } from '../game.js';
 import { attackTaps, autoLane, canTurnOver, defender, face, isFaceDown, isWalker, kwOn, kwState } from '../rules.js';
 import { $, wait } from './dom.js';
-import { mySeat, store } from './store.js';
+import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
 import { renderAll } from './render.js';
 import { toast } from './fx.js';
@@ -135,10 +135,11 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
         ? I('Remove from combat', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: false }))
         : I('Add to the attack', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: true, tap: attackTaps(store.state, db, ids.slice(0, k)) })));
       if (c.attacking) out.push(I(c.blocked ? 'Unblock' : 'Block', k => dispatch({ t: 'BLOCK', ids: ids.slice(0, k), v: !c.blocked })));
+      if (c.attacking && c.blockedBy != null && !many) out.push(I('Add a blocker…', () => chooseBlocker(c.id, ...store.lastMenuAt, { add: true }), { hint: blockersOf(c).length + ' now' }));
     }
     if (c.creature) {
       out.push({ head: 'Abilities' });
-      for (const kw of KW_TOGGLES) out.push(abilityItem(ids, kw));
+      for (const kw of KW_TOGGLES) if (kwForSide(kw, c.owner)) out.push(abilityItem(ids, kw));
     }
     out.push('sep');
     out.push(I(c.creature ? 'Destroy' : 'Destroy / sacrifice', mv('graveyard'), { danger: true, kbd: 'D' }));
@@ -147,7 +148,9 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
     out.push(c.owner ? I('Return to hand', mv('hand')) : I('Return to Horde hand', mv('hand'), { hint: 'recast next turn' }));
     out.push(I('Put on top of library', mv('library', 'top')));
     out.push(I('Put on bottom of library', mv('library', 'bottom')));
-    if (c.token && !many) { out.push('sep'); out.push(I('Create more of this token', k => dispatch({ t: 'CREATE', ref: c.ref, name: c.name, creature: c.creature, n: k, owner: c.owner }))); }
+    if (!many && !isFaceDown(db, c)) { out.push('sep'); out.push(cloneItem(c)); }
+    if (c.copy && !many) out.push(I(`Stop being a copy (${c.copy.name})`, () => dispatch({ t: 'COPY', id: c.id, of: null })));
+    if (c.token && !many) { out.push(I('Create more of this token', k => dispatch({ t: 'CREATE', ref: c.ref, name: c.name, creature: c.creature, n: k, owner: c.owner }))); }
   } else if (zone === 'stack') {
     out.push(I('Resolved', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id }).then(afterResolve); }));
     out.push(I('Countered', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id, countered: true }).then(afterResolve); }));
@@ -172,6 +175,40 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
     out.push(I('Put on bottom of library', mv('library', 'bottom')));
   }
   return out;
+}
+
+// "Clone ›": token copies of a card on your board or the Horde's (its own amount, starting at the menu's), or the card
+// becoming a copy of another one.
+function cloneItem(c) {
+  const dfc = !!db[c.ref]?.back;
+  const make = (n, owner) => {
+    const go = () => dispatch({ t: 'CLONE', id: c.id, n, owner, dfc });
+    if (owner && !store.state.seats?.[owner]) dispatch({ t: 'SEAT', seat: owner, name: myDisplayName() }, false).then(go); else go();
+  };
+  return { label: 'Clone', sub: k => ({ title: `Clone ${c.name}`, max: 100, amt: Math.min(k, 100), items: [
+    { label: 'Token copy on my board', fn: n => make(n, mySeat()) },
+    { label: "Token copy on the Horde's board", fn: n => make(n, undefined) },
+    'sep',
+    { label: 'Become a copy of…', fn: () => chooseCopy(c.id) },
+  ] }) };
+}
+// The card becomes a copy of another card on a battlefield: pick it from a list grouped like "Attach to…".
+function chooseCopy(id) {
+  const s = store.state, c = s.cards[id];
+  const bf = [...(s.seats?.[mySeat()]?.zones.battlefield || []), ...s.zones.battlefield,
+    ...Object.values(s.seats || {}).filter(st => st.id !== mySeat()).flatMap(st => st.zones.battlefield)];
+  const whose = h => h.owner ? (h.owner === mySeat() ? 'yours' : seatOf(s, h.owner)?.name || '') : 'Horde';
+  const seen = new Set(), items = [];
+  for (const i of bf) {
+    const h = s.cards[i];
+    if (h.id === id || isFaceDown(db, h)) continue;
+    const k = h.token ? h.ref + '|' + (h.owner || '') : h.id;          // one line per kind of token
+    if (seen.has(k)) continue;
+    seen.add(k);
+    items.push({ label: h.name, hint: whose(h), fn: () => dispatch({ t: 'COPY', id, of: h.id, dfc: !!db[h.ref]?.back }) });
+  }
+  if (!items.length) { toast('Nothing on the battlefield to copy.'); return; }
+  openMenu(store.lastMenuAt[0], store.lastMenuAt[1], { title: `${c.name} becomes a copy of…`, items: items.slice(0, 40) });
 }
 
 // "Move to area ›": a submenu of the areas on each board you may change (yours, the Horde's; offline every

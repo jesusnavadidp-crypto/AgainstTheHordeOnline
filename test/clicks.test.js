@@ -98,3 +98,9 @@ test('all copies on a Survivor board: tokens and lands, per lane and per board',
 test('stack keys: the Horde key is the one view.js has always used', () => {
   assert.equal(stackKey(db, { ref: 'zombie', token: true, counters: 0, tapped: false, attacking: false, blocked: false }, null), 'zombie|0|0|0|0|0|');
 });
+
+test('stack keys: a land that is really something else (a copy) stays out of the stack of real ones', () => {
+  const land = { ref: 'forest', counters: 0, tapped: false, attacking: false, blocked: false };
+  assert.notEqual(stackKey(db, { ...land, copy: { ref: 'vesuva' } }, 's1'), stackKey(db, land, 's1'));
+  assert.equal(stackKey(db, { ...land, copy: { ref: 'vesuva' } }, 's1'), stackKey(db, { ...land, copy: { ref: 'vesuva' } }, 's1'));
+});

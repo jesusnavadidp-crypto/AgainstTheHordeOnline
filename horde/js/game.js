@@ -3,7 +3,11 @@
 
 export const PILES = ['library', 'graveyard', 'exile'];
 // Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
-export const KW_TOGGLES = ['vigilance', 'defender'];
+export const KW_TOGGLES = ['vigilance', 'defender', 'menace'];
+/** Whether a switchable ability means anything for a card of this owner: Menace only matters on the Horde's attackers (the Horde never blocks). */
+export const kwForSide = (kw, owner) => kw !== 'menace' || !owner;
+/** The creatures blocking attacker `c`, in order: `blockedBy` first, then `blockedAlso` (absent in old states). */
+export const blockersOf = c => [c.blockedBy, ...(c.blockedAlso || [])].filter(x => x != null);
 export const kwName = kw => kw[0].toUpperCase() + kw.slice(1);
 // Each Survivor ("seat") has their own zones. Their cards carry `owner: seatId`.
 export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command'];
@@ -124,6 +128,20 @@ function unmarkSurvivorAttackers(s) {
     s.cards[id].attacking = false;
   }
 }
+// Attacker `c` is no longer blocked by anyone in particular: its blockers are free (it stays `blocked` as it was).
+function freeBlockers(s, c) {
+  for (const b of blockersOf(c)) if (s.cards[b] && s.cards[b].blocking === c.id) s.cards[b].blocking = null;
+  c.blockedBy = null; delete c.blockedAlso;
+}
+// Blocker `bid` stops blocking attacker `aid`; the others keep blocking (the next becomes `blockedBy`). Returns how many are left.
+function dropBlocker(s, aid, bid) {
+  const a = s.cards[aid];
+  if (!a) return 0;
+  const rest = blockersOf(a).filter(x => x !== bid);
+  a.blockedBy = rest[0] ?? null;
+  if (rest.length > 1) a.blockedAlso = rest.slice(1); else delete a.blockedAlso;
+  return rest.length;
+}
 // Start of a Survivor turn: everyone untaps and draws a card.
 function survivorsUpkeep(s) {
   s.sTurn = (s.sTurn || 1) + 1;
@@ -182,9 +200,10 @@ function put(s, id, to, pos) {
         if (o.aura) put(s, o.id, 'graveyard');
       }
     }
-    if (c.blocking && s.cards[c.blocking]) s.cards[c.blocking].blockedBy = null;     // attacker stays blocked
-    if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
-    c.tapped = false; c.counters = 0; c.attacking = false; c.blocked = false; c.blockedBy = null; c.blocking = null;
+    if (c.blocking) dropBlocker(s, c.blocking, id);                                  // attacker stays blocked
+    freeBlockers(s, c);
+    if (c.copy) { Object.assign(c, c.copy, { flipped: false }); delete c.copy; }      // a copy is itself again, front side up
+    c.tapped = false; c.counters = 0; c.attacking = false; c.blocked = false; c.blocking = null;
     delete c.atkTapped;
   }
   if (c.token && !keepsToken(to) && !s.opts.tokensPersist) {
@@ -346,7 +365,7 @@ export function reduce(s0, a) {
     case 'START_HORDE_TURN': {
       if (s.phase !== 'horde-ready') break; // two players pressed it at once
       s.turn++; s.phase = 'horde'; s.lastCast = [];
-      for (const id of z.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.atkTapped; }
+      for (const id of z.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.blockedAlso; delete c.atkTapped; }
       for (const k in s.seats) for (const id of s.seats[k].zones.battlefield) { s.cards[id].attacking = false; s.cards[id].blocking = null; }
       log(s, `— Horde turn ${s.turn} —`);
       break;
@@ -371,8 +390,8 @@ export function reduce(s0, a) {
       for (const id of a.ids || []) {
         const c = s.cards[id];
         if (!c) continue;
-        if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
-        c.attacking = !!a.v; c.blocked = false; c.blockedBy = null;
+        freeBlockers(s, c);
+        c.attacking = !!a.v; c.blocked = false;
         if (!a.v && c.atkTapped) { c.tapped = false; delete c.atkTapped; }       // taken back out: it untaps again
       }
       if (a.v) attackTap(s, a.ids || [], a.tap);
@@ -385,13 +404,19 @@ export function reduce(s0, a) {
       for (const id of a.ids) {
         const c = s.cards[id];
         if (!c) continue;
-        if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;   // free the old blocker
-        c.blocked = a.v; c.blockedBy = null;
-        const b = a.v && a.by != null ? s.cards[a.by] : null;
-        if (b && b.owner && zoneOf(s, b.id) === 'battlefield') {
-          if (b.blocking && s.cards[b.blocking]) { s.cards[b.blocking].blocked = false; s.cards[b.blocking].blockedBy = null; }
-          c.blockedBy = b.id; b.blocking = id;
-          log(s, `${b.name} (${seatName(s, b.owner)}) blocks ${c.name}.`);
+        freeBlockers(s, c);                                                             // free the old blockers
+        c.blocked = a.v;
+        // `by` blocks, and `also` (more blockers, e.g. against Menace) with it.
+        const bs = a.v && a.by != null ? [...new Set([a.by, ...(a.also || [])])].map(i => s.cards[i])
+          .filter(b => b && b.id !== id && b.owner && zoneOf(s, b.id) === 'battlefield') : [];
+        for (const b of bs) {
+          if (b.blocking && b.blocking !== id && s.cards[b.blocking] && !dropBlocker(s, b.blocking, b.id)) s.cards[b.blocking].blocked = false;
+          b.blocking = id;
+        }
+        if (bs.length) {
+          c.blockedBy = bs[0].id;
+          if (bs.length > 1) c.blockedAlso = bs.slice(1).map(b => b.id);
+          log(s, `${bs.map(b => `${b.name} (${seatName(s, b.owner)})`).join(' and ')} block${bs.length > 1 ? '' : 's'} ${c.name}.`);
         }
       }
       break;
@@ -411,7 +436,7 @@ export function reduce(s0, a) {
         log(s, `Survivors get ${pz} poison counter${pz > 1 ? 's' : ''} (total ${s.poison}).` +
           (s.deck.poison ? ` Each Survivor exiles the top ${pz} card${pz > 1 ? 's' : ''} of their library face down.` : ''));
       }
-      for (const id of z.battlefield) { const c = s.cards[id]; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.atkTapped; }
+      for (const id of z.battlefield) { const c = s.cards[id]; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.blockedAlso; delete c.atkTapped; }
       s.phase = 'survivors'; s.step = 'main1';
       log(s, `Survivors take ${a.damage} combat damage (life ${s.life}).`);
       survivorsUpkeep(s);
@@ -513,9 +538,9 @@ export function reduce(s0, a) {
         if ((c.orig || null) === (c.owner || null)) c.orig = undefined;           // back with its owner
         if (was === 'battlefield') {                                              // a change of control
           detach(s, id);
-          if (c.blocking && s.cards[c.blocking]) s.cards[c.blocking].blockedBy = null;
-          if (c.blockedBy && s.cards[c.blockedBy]) s.cards[c.blockedBy].blocking = null;
-          c.attacking = false; c.blocked = false; c.blocking = null; c.blockedBy = null; c.lane = null;
+          if (c.blocking) dropBlocker(s, c.blocking, id);
+          freeBlockers(s, c);
+          c.attacking = false; c.blocked = false; c.blocking = null; c.lane = null;
           homeOf(s, c).battlefield.push(id);
           c.enteredTurn = s.turn; c.enteredS = s.sTurn;
         } else put(s, id, a.to);
@@ -579,6 +604,42 @@ export function reduce(s0, a) {
         bf.push(id);
       }
       log(s, `Created ${a.n}× ${a.name} for ${owner ? seatName(s, owner) : 'the Horde'}.`);
+      break;
+    }
+    case 'CLONE': {
+      // Tokens that are copies of a card (`dfc`: it's double-faced, so a copy shows the face up here too).
+      const src = s.cards[a.id];
+      if (!src || !(a.n >= 1)) break;
+      const owner = a.owner && seatOf(s, a.owner) ? a.owner : undefined;
+      const bf = owner ? s.seats[owner].zones.battlefield : z.battlefield;
+      for (let i = 0; i < a.n; i++) {
+        const id = s.nextId++;
+        const c = s.cards[id] = mkCard(id, { ref: src.ref, name: src.name, type: 'token', creature: src.creature, cantAttack: src.cantAttack }, owner);
+        if (a.dfc && src.flipped) c.flipped = true;
+        c.enteredTurn = s.turn; c.enteredS = s.sTurn;
+        bf.push(id);
+      }
+      log(s, `Cloned ${a.n}× ${src.name} for ${owner ? seatName(s, owner) : 'the Horde'}.`);
+      break;
+    }
+    case 'COPY': {
+      // A permanent becomes a copy of another (`of`), or stops being one (`of` null). It keeps counters, tapped
+      // state, control and attachments; its own identity waits in `copy` until it leaves the battlefield.
+      const c = s.cards[a.id];
+      if (!c || zoneOf(s, a.id) !== 'battlefield') break;
+      if (a.of == null) {
+        if (!c.copy) break;
+        const was = c.name;
+        Object.assign(c, c.copy); delete c.copy;
+        log(s, `${was} stops being a copy and is ${c.name} again.`);
+        break;
+      }
+      const t = s.cards[a.of];
+      if (!t || t.id === c.id || zoneOf(s, t.id) !== 'battlefield') break;
+      if (!c.copy) c.copy = { ref: c.ref, name: c.name, creature: !!c.creature, spell: !!c.spell, cantAttack: !!c.cantAttack, flipped: !!c.flipped };
+      const was = c.name;
+      Object.assign(c, { ref: t.ref, name: t.name, creature: !!t.creature, cantAttack: !!t.cantAttack, flipped: !!(a.dfc && t.flipped) });
+      log(s, `${was} becomes a copy of ${t.name}.`);
       break;
     }
 
@@ -759,7 +820,7 @@ export function seatEntries(s, seat) {
   return Object.values(s.cards)
     .filter(c => !c.token && (c.orig !== undefined ? c.orig : c.owner) === seat)
     .sort((a, b) => a.id - b.id)
-    .map(c => ({ ref: c.ref, name: c.name, type: 'card', creature: !!c.creature, spell: !!c.spell, section: c.commander ? 'commander' : 'main' }));
+    .map(c => { const o = c.copy || c; return { ref: o.ref, name: o.name, type: 'card', creature: !!o.creature, spell: !!o.spell, section: c.commander ? 'commander' : 'main' }; });
 }
 
 /** A rematch: the seats of `old` sit down at the fresh game `s` (from initState), each with the deck it

@@ -8,7 +8,7 @@ import { KW_TOGGLES, areaOf, areaKey } from './game.js';
 export const ACTIONS = new Set(['MOVE', 'REVEAL', 'REVEAL_OK', 'DRAW', 'GATHER_CASTS', 'CAST_REVEALED', 'RESOLVE_STACK', 'START_HORDE_TURN', 'PHASE', 'STEP',
   'BEGIN_COMBAT', 'ATTACK', 'BLOCK', 'END_COMBAT', 'END_SURVIVOR_TURN', 'LIFE', 'POISON', 'HORDE_LIFE', 'MILL', 'DAMAGE_HORDE',
   'TAP', 'COUNTER', 'SBA', 'CREATE', 'SHUFFLE', 'ANTHEM', 'NOTE',
-  'SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SURVIVOR_ATTACK', 'GY_TO_LIBRARY', 'SET_OPT', 'ATTACH', 'FLIP', 'CMD_DEATH', 'SEAT_KEEP', 'LANE', 'ORDER', 'TAKE', 'KW', 'SIDE_KW', 'AREA', 'AREA_NAME']);
+  'SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SURVIVOR_ATTACK', 'GY_TO_LIBRARY', 'SET_OPT', 'ATTACH', 'FLIP', 'CMD_DEATH', 'SEAT_KEEP', 'LANE', 'ORDER', 'TAKE', 'KW', 'SIDE_KW', 'AREA', 'AREA_NAME', 'CLONE', 'COPY']);
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const num = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e6;
 const str = (v, max = 500) => typeof v === 'string' && v.length <= max;
@@ -20,14 +20,17 @@ export function validAction(a) {
   if (!a || typeof a !== 'object' || !ACTIONS.has(a.t)) return false;
   for (const k of ['d', 'damage', 'poison']) if (k in a && !num(a[k])) return false;
   if ('v' in a && !num(a.v) && typeof a.v !== 'boolean' && !(a.t === 'SIDE_KW' && a.v === null)) return false;   // TAP/BLOCK/ATTACK use booleans; SIDE_KW null is Auto
-  for (const k of ['ids', 'order', 'kill', 'tap']) if (k in a && !idList(a[k])) return false;
+  for (const k of ['ids', 'order', 'kill', 'tap', 'also']) if (k in a && !idList(a[k])) return false;
   if ('n' in a && !int(a.n, 0, 500)) return false;
-  for (const k of ['id', 'by', 'host', 'target']) if (k in a && a[k] !== null && !int(a[k], 0, 1e7)) return false;
+  for (const k of ['id', 'by', 'host', 'target', 'of']) if (k in a && a[k] !== null && !int(a[k], 0, 1e7)) return false;
+  if ('also' in a && !(a.t === 'BLOCK' && a.by != null && a.also.length <= 20)) return false;      // further blockers, only with `by`
   if ('hand' in a && !int(a.hand, 0, 30)) return false;
   if ('aura' in a && typeof a.aura !== 'boolean') return false;
   if ('after' in a && typeof a.after !== 'boolean') return false;
   if ('dfc' in a && typeof a.dfc !== 'boolean') return false;
   if (a.t === 'STEP' && !(['main1', 'combat', 'main2'].includes(a.step) && ['main1', 'combat', 'main2'].includes(a.from))) return false;
+  if (a.t === 'CLONE' && !(int(a.id, 0, 1e7) && int(a.n, 1, 100))) return false;
+  if (a.t === 'COPY' && !(int(a.id, 0, 1e7) && 'of' in a)) return false;
   if (a.t === 'ORDER' && !int(a.target, 0, 1e7)) return false;
   if (['ATTACH', 'CMD_DEATH'].includes(a.t) && !int(a.id, 0, 1e7)) return false;
   if ('lane' in a && a.lane !== null && !['cre', 'oth', 'land'].includes(a.lane)) return false;
