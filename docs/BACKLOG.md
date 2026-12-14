@@ -19,7 +19,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
   - Permissions: anyone manages the Horde's areas; only a Survivor puts cards into or renames their own (refused with the reason in drag and drop, and by the room server: `refusal` in actions.js). Taking cards out follows the usual drop rules.
   - Old games: a seat's "Exiled by you" cards become an area named "Exiled by you" (`upgrade` / the reducer); an old client's `TAKE … to: 'stolen'` lands there too.
 - **Show a card to the table.** Double click a card to show it full screen with everything else blurred. Any click or Esc closes it. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice. (Playtest 2026-11-28: F goes back to Transform, since double click is enough for full screen.)
-- **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen.
+- **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen. Changing a card's counters never moves it: copies that differ only in counters keep their battlefield order (`inPlace` in `copies.js`, tested); tapped ones still group apart.
 - **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (per side, one Auto / Active / Inactive control per ability), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
 - **Keyword abilities (Vigilance, Defender, more later).** A card has or lacks an ability by its text (the face that's up; a face-down card has none). Two levels of settings on top, and the last change wins:
   - Per side: side panel → Abilities has, for the Horde (anyone can change it) and for each Survivor (only that player), one Auto / Active / Inactive control per ability. Auto (the default): each card follows its text. Active: every creature on that side has it. Inactive: none has it. It's a standing rule, so creatures entering later are covered. Changing it (back to Auto too) clears the card switches for that ability on that side's battlefield. A rematch starts every side on Auto.
@@ -172,6 +172,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Reveal until: a number of cards, or the first land, creature, sorcery…; choose where the found cards and the rest go.
 - [x] Cascade, discover, scry, surveil and investigate, from the library menu and from the card's own menu.
 - [x] One list of abilities, so more can be added one by one (`docs/ABILITIES.md`).
+- [x] Bug: adding a counter to one of several identical tokens or lands moved it behind the others.
 - [ ] Go through the abilities the Horde decks use, most common first (counts and a suggested order in `docs/ABILITIES.md`).
 
 ## Noticed, not yet planned

@@ -19,6 +19,21 @@ export function stackKey(db, c, seat, s = null) {
   return `${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${+!!c.flipped}|${kwKey(c)}${sick}`;
 }
 
+// Stacks that differ only in their counters are one family: they sit together, each card where it was (see inPlace).
+export const familyKey = (db, c, seat, s = null) => stackKey(db, { ...c, counters: 0, marks: 0 }, seat, s);
+
+/** A lane's piles ({ ids, family }) so that a counter doesn't move its card: a family's piles sit where its first one is,
+ * in the order of `list`, the battlefield. Piles without a family stay where they are. */
+export function inPlace(piles, list) {
+  const at = new Map(list.map((id, i) => [id, i])), seen = new Set();
+  return piles.flatMap(p => {
+    if (!p.family) return [p];
+    if (seen.has(p.family)) return [];
+    seen.add(p.family);
+    return piles.filter(q => q.family === p.family).sort((a, b) => at.get(a.ids[0]) - at.get(b.ids[0]));
+  });
+}
+
 // Cards attached to a host on the battlefield, and their hosts: drawn together, so never stacked.
 export function attachments(s) {
   const bf = [...s.zones.battlefield];

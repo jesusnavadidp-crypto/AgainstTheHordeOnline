@@ -3,7 +3,7 @@
 import { PILES, areasOf, boardZones, survivorsTurn } from './game.js';
 import { defender, face, autoLane, isFaceDown, isWalker, kwOn, power, ptBonus, showsSick, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
-import { stackKey } from './copies.js';
+import { familyKey, inPlace, stackKey } from './copies.js';
 
 const els = new Map();          // entity key -> element
 let prevZone = {};              // card id -> zone at last render
@@ -46,7 +46,7 @@ function entities(s, db) {
       if (sk && !attachedTo.has(id)) {
         const key = 'g:' + sk;
         let g = groups.get(key);
-        if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
+        if (!g) { g = { key, ids: [], cont, group: true, family: familyKey(db, c, seat.id, s) }; groups.set(key, g); out[cont].push(g); }
         g.ids.push(id);
       } else out[cont].push({ key: 'c:' + id, ids: [id], cont });
     }
@@ -60,7 +60,7 @@ function entities(s, db) {
     if (sk && !attachedTo.has(id)) {
       const key = 'g:' + sk;
       let g = groups.get(key);
-      if (!g) { g = { key, ids: [], cont, group: true }; groups.set(key, g); out[cont].push(g); }
+      if (!g) { g = { key, ids: [], cont, group: true, family: familyKey(db, c, null, s) }; groups.set(key, g); out[cont].push(g); }
       g.ids.push(id);
     } else out[cont].push({ key: 'c:' + id, ids: [id], cont });
   }
@@ -86,9 +86,10 @@ function entities(s, db) {
 
 // Stacks become `piles.get(key)` piles (sub-stacks, or single cards). Pile i keeps the key `<stack>#i`,
 // so pile 0 stays the same element while a stack spreads out or gathers up, and new piles fly out of it.
-function spread(ents, piles) {
-  for (const cont in ents) ents[cont] = ents[cont].flatMap(e => !e.group ? [e]
-    : chunks(e.ids, piles?.get(e.key) || 1).map((ids, i) => ({ ...e, key: e.key + '#' + i, ids })));
+function spread(ents, piles, s) {
+  const list = [...s.zones.battlefield, ...s.seats?.[view.seat]?.zones.battlefield || []];
+  for (const cont in ents) ents[cont] = inPlace(ents[cont].flatMap(e => !e.group ? [e]
+    : chunks(e.ids, piles?.get(e.key) || 1).map((ids, i) => ({ ...e, key: e.key + '#' + i, ids }))), list);
 }
 
 const differs = (a, b) => [...new Set([...a.keys(), ...b.keys()])].some(k => (a.get(k) || 1) !== (b.get(k) || 1));
@@ -360,14 +361,14 @@ export function render(s, db, opts = {}) {
   // in place (a hand row, say, takes its height then), so check the split once more and redo it if needed.
   const plan = opts.plan?.(raw, s);
   const ents = { ...raw };
-  spread(ents, plan);
+  spread(ents, plan, s);
   build(ents);
   last = { s, db, opts, plan };
   if (plan) {
     const again = opts.plan(raw, s);
     if (differs(plan, again)) {
       const ents2 = { ...raw };
-      spread(ents2, again);
+      spread(ents2, again, s);
       build(ents2);
       last.plan = again;
     }
@@ -384,7 +385,8 @@ export function render(s, db, opts = {}) {
   const dropped = ids => { const r = landRect(ids, moved); if (r) landed = true; return r; };
   for (const [key, el] of els) {
     const to = rect(el);
-    if (!el._isNew) { flip(el, dropped(el._ids) || prevKeyRect.get(key), to, false); continue; }
+    // From where its first card was, not its element: when a card leaves a spread stack, the piles after it are renumbered.
+    if (!el._isNew) { flip(el, dropped(el._ids) || prevIdRect.get(el._ids[0]) || prevKeyRect.get(key), to, false); continue; }
     const id = el._ids[0];
     const pz = prevZone[id];
     const from = dropped(el._ids) || prevIdRect.get(id) || pilesBefore[pz] || null;
@@ -404,7 +406,9 @@ export function render(s, db, opts = {}) {
     if (!s.cards[id]) { ghost({ from, mode: 'poof', el }); continue; }
     if (pilesAfter[zn]) { ghost({ from, to: pilesAfter[zn], el }); continue; }
     const tgt = [...els.values()].find(x => x._ids.includes(id));
-    if (tgt && !tgt._isNew) ghost({ from, to: rect(tgt), el, mode: 'vanishAtEnd' });
+    if (!tgt || tgt._isNew) continue;
+    const to = rect(tgt);          // still in the same place (its pile was only renumbered): nothing to show
+    if (!from || Math.hypot(to.left - from.left, to.top - from.top) > 2) ghost({ from, to, el, mode: 'vanishAtEnd' });
   }
   // Pile-to-pile movement (mill, library → exile, etc.) never has a DOM card; fly a few ghosts.
   let k = 0;
