@@ -175,3 +175,18 @@ test('an item leads back to its text; odd states and missing card data are quiet
   const old = structuredClone(s); delete old.seats; delete old.sTurn; delete old.zones.stack;
   assert.doesNotThrow(() => newTriggers(old, t, DB, { t: 'CREATE' }));
 });
+
+test('"that many": the damage dealt, or the cards that did it, adding up', () => {
+  const db = { drone: { name: 'Drone', type: CRE, text: 'Whenever this creature deals combat damage to a player, create that many 0/1 colorless Eldrazi Spawn creature tokens.', power: '3', toughness: '3' },
+    champ: { name: 'Champ', type: CRE, text: 'Whenever one or more tokens you control enter, put that many +1/+1 counters on this creature.', power: '1', toughness: '1' },
+    z: { name: 'Z', type: 'Token Creature — Zombie', text: '', power: '1', toughness: '1' } };
+  let s = skipSetup(game(Array.from({ length: 6 }, () => card('Spare'))));
+  s = run(s, { t: 'CREATE', ref: 'drone', name: 'Drone', n: 2, creature: true }, { t: 'CREATE', ref: 'champ', name: 'Champ', n: 1, creature: true });
+  const made = { t: 'CREATE', ref: 'z', name: 'Z', n: 4, creature: true };
+  assert.deepEqual(newTriggers(s, reduce(s, made), db, made).map(x => [x.name, x.amt]), [['Champ', 4]]);
+  s = run({ ...s, phase: 'main' }, { t: 'BEGIN_COMBAT', ids: s.zones.battlefield.slice(0, 2) });
+  const end = { t: 'END_COMBAT', damage: 6 }, items = newTriggers(s, reduce(s, end), db, end);
+  assert.deepEqual(items.map(x => [x.when, x.srcs.length, x.amt]), [['hits', 2, 6]]);
+  assert.ok(validAction({ t: 'TRIGGER', items }));
+  assert.equal(run(s, { t: 'TRIGGER', items }, { t: 'TRIGGER', items }).todo[0].amt, 12);
+});

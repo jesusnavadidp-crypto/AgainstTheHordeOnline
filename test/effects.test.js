@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validAction } from '../horde/js/actions.js';
-import { readEffects, planStep, pickToken, parseGroup } from '../horde/js/effects.js';
+import { readEffects, planStep, pickToken, parseGroup, splitHands, stepsOf } from '../horde/js/effects.js';
 import { game, run, skipSetup, card } from './helpers.js';
 
 const db = {
@@ -64,7 +64,7 @@ test('token counts: X, "for each", "a number of … equal to", "that many"', () 
   assert.deepEqual(only('create a number of 1/1 red Goblin creature tokens equal to Krenko\'s power.', 'Krenko, Tin Street Kingpin').n, { x: "~'s power" });
   assert.equal(only('create X 1/1 white Soldier creature tokens.').n, null);
   assert.deepEqual(read('each opponent loses 2 life. You create that many 1/1 black Rat creature tokens.').steps.map(x => x.n), [-2, 2]);
-  assert.equal(read('create that many 1/1 black Rat creature tokens.').steps.length, 0);
+  assert.deepEqual(only('create that many 1/1 black Rat creature tokens.').n, { x: 'that many' });
 });
 
 test('life, damage to players, poison, draw, mill', () => {
@@ -97,15 +97,14 @@ test('damage to creatures, counters, bonuses', () => {
   assert.deepEqual(only('put a charge counter on this artifact.'), { do: 'counters', on: 'self', n: 1, kind: 'generic', word: 'charge' });
   assert.deepEqual(only('put a +1/+1 counter on each other Zombie you control.').on, { other: true, who: 'you', filter: [[['sub', 'zombie', 'zombie']]] });
   assert.deepEqual(read('each opponent loses 1 life. Put that many +1/+1 counters on this creature.').steps[1].n, 1);
-  assert.equal(read('put a +1/+1 counter on target creature you control.').check, true);
-  assert.equal(read('put a +1/+1 counter on target creature you control.').steps.length, 0);
+  assert.deepEqual(only('put a +1/+1 counter on target creature you control.').then, { do: 'counters', on: undefined, n: 1, kind: '' });
   assert.deepEqual(only('creatures you control get +1/+1 and gain trample until end of turn.'), { do: 'pump', on: { other: false, who: 'you', filter: null }, p: 1, t: 1, kw: ['trample'] });
   assert.deepEqual(only('Until end of turn, creatures you control get +2/+0.').p, 2);
   assert.deepEqual(only('this creature gets +X/+X until end of turn, where X is the number of creatures you control.').p, { x: 'the number of creatures you control' });
   assert.deepEqual(only('creatures your opponents control get -2/-2 until end of turn.').on.who, 'opp');
   assert.deepEqual(only('other creatures you control gain double strike until end of turn.').kw, ['double strike']);
   assert.deepEqual(only('it gets +1/+1 until end of turn for each other Goblin you control.').p, { x: 'the number of other goblin you control' });
-  assert.equal(read('attacking creatures get +2/+0 until end of turn.').steps.length, 0);
+  assert.equal(only('attacking creatures get +2/+0 until end of turn.').on.attacking, true);
   assert.equal(read('this creature gets +1/+1.').steps.length, 0);
   assert.equal(read('creatures you control gain "hexproof" until end of turn.').steps.length, 0);
 });
@@ -120,14 +119,15 @@ test('groups: destroy, exile, return to hand, tap; non-X, except for, nontoken',
   assert.deepEqual(only('tap all creatures your opponents control.').do, 'tap');
   assert.deepEqual(only('Return all artifacts to their owners\' hands.').on.types, 'artifact');
   assert.equal(only('Destroy all creatures. They can\'t be regenerated.').do, 'destroy');
-  assert.equal(read('destroy all creatures with power 4 or greater.').steps.length, 0);
-  assert.equal(read('destroy target creature.').check, true);
+  assert.deepEqual(only('destroy all creatures with power 4 or greater.').on.pt, { what: 'p', op: 'greater', n: 4 });
+  assert.equal(only('destroy all creatures with flying.').on.kw, 'flying');
+  assert.deepEqual(only('destroy all artifacts, creatures, and enchantments.').on.types, ['artifact', 'creature', 'enchantment']);
+  assert.equal(read('destroy target artifact, enchantment, or creature with flying.').steps.length, 0);      // the limit is on one of them
   assert.equal(parseGroup('all creatures named Bob'), null);
   assert.deepEqual(only('sacrifice this creature.'), { do: 'destroy', on: 'self' });
   assert.deepEqual(only('sacrifice it.').on, 'of');
   assert.equal(read('Exile all creatures, then return them to the battlefield.').steps.length, 0);
-  assert.equal(read('defending player sacrifices two permanents.').steps.length, 0);
-  assert.equal(read('defending player sacrifices two permanents.').check, true);
+  assert.equal(only('defending player sacrifices two permanents.').n, 2);
 });
 
 test('proliferate and the abilities.js keys', () => {
@@ -149,12 +149,12 @@ test('conditions, choices, "may", targets and "instead" set check, and never gue
   assert.deepEqual(read('create a 1/1 white Soldier creature token. If this spell was cast from a graveyard, create ten of those tokens instead.').steps.length, 1);
   assert.equal(read('create a 1/1 white Soldier creature token. If this spell was cast from a graveyard, create ten of those tokens instead.').check, true);
   assert.deepEqual(read('choose one — • You gain 3 life. • Draw a card.'), { steps: [], check: true });
-  assert.deepEqual(read('destroy up to one target creature.'), { steps: [], check: true });
   assert.deepEqual(read('you lose 1 life unless you pay {2}.'), { steps: [], check: true });
   assert.deepEqual(read('For each creature your opponents control, create a 4/4 green Beast creature token.'), { steps: [], check: true });
   assert.deepEqual(read('draw a card.').check, false);
   assert.deepEqual(read(''), { steps: [], check: false });
-  assert.deepEqual(read('you draw a card, then discard a card.'), { steps: [{ do: 'draw', who: 'you', n: 1 }], check: true });
+  assert.deepEqual(read('you draw a card, then discard a card.').steps.map(x => x.do), ['draw', 'pick']);
+  assert.deepEqual(read('any player may discard a card.'), { steps: [], check: true });
 });
 
 test('a token the Horde makes: planned, created, and tapped and attacking in combat', () => {
@@ -484,4 +484,80 @@ test('a token that died still makes its copy', () => {
   const s = board(['zombie']), gone = run(s, { t: 'SBA', ids: [s.zones.battlefield[0]] });
   const r = apply(gone, item({ ref: 'zombie', name: 'Zombie', srcs: [s.zones.battlefield[0]] }), { do: 'copy', n: 2 });
   assert.equal(idsOn(r.s).length, 2);
+});
+
+/* ---------- steps whose cards a player chooses ---------- */
+const plan = (s, it, text, picked, n) => { const p = planStep(s, db, it, only(text), n, picked); for (const a of p.actions) assert.ok(validAction(a), JSON.stringify(a)); return p; };
+
+test('a target: nothing until it is chosen, then the step is done to it', () => {
+  const s = withSeat(board(['host']), ['bear'], ['wall']), [bear, wall] = s.seats.me.zones.battlefield, [host] = idsOn(s);
+  let p = plan(s, item(), 'destroy target creature an opponent controls.');
+  assert.deepEqual([p.pick.pool, p.pick.need, p.actions, p.label], [[bear, wall], 1, [], 'Destroy 1 creature']);
+  p = plan(s, item(), 'destroy target creature an opponent controls.', [wall]);
+  assert.deepEqual(p.actions, [{ t: 'MOVE', ids: [wall], to: 'graveyard' }]);
+  p = plan(s, item(), 'it deals 3 damage to target creature an opponent controls.', [wall]);
+  assert.deepEqual([p.n, p.actions], [3, []]);                                                        // a 0/5 survives
+  assert.equal(plan(s, item(), 'it deals 3 damage to target creature an opponent controls.', [wall], 5).actions.length, 1);
+  assert.deepEqual(plan(s, item({ srcs: [1, 1] }), 'return target nonland permanent to its owner\'s hand.', [bear, wall]).actions, [{ t: 'MOVE', ids: [bear, wall], to: 'hand' }]);
+  assert.deepEqual(plan(s, item(), 'put two +1/+1 counters on target creature you control.', []).actions, [{ t: 'COUNTER', ids: [host], d: 2 }]);   // the only one
+  assert.deepEqual(plan(s, item(), 'target creature gets +2/+2 until end of turn.', [bear]).actions, [{ t: 'PUMP', ids: [bear], dp: 2, dt: 2 }]);
+});
+
+test('"up to" needs no choice; indestructible creatures are not offered for destroying', () => {
+  const s = board(['god'], ['ghoul', 2]), [god, g1, g2] = idsOn(s);
+  const p = plan(s, item({ srcs: [999] }), 'destroy up to one target creature.');
+  assert.deepEqual([p.pick.pool, p.pick.upTo, p.pick.chosen], [[g1, g2], true, []]);
+  assert.ok(plan(s, item({ srcs: [999] }), 'exile target creature.').pick.pool.includes(god));
+});
+
+test('fights: each deals its power to the other', () => {
+  const s = withSeat(board(['host']), ['bear'], ['wall']), [bear, wall] = s.seats.me.zones.battlefield, t = 'it fights target creature an opponent controls.', me = item({ srcs: idsOn(s) });
+  assert.deepEqual(plan(s, me, t, [bear]).actions, [{ t: 'MOVE', ids: [bear], to: 'graveyard' }]);
+  assert.equal(plan(s, me, t, [wall]).actions[0].t, 'NOTE');
+});
+
+test('sacrifices: annihilator adds up, from all the Survivors\' permanents, and stops at what they have', () => {
+  const s = withSeat(board(['host']), ['bear', 3], ['forest']), mine = s.seats.me.zones.battlefield;
+  let p = plan(s, item(), 'defending player sacrifices two permanents of their choice', mine.slice(0, 1));
+  assert.deepEqual([p.label, p.pick.need, p.actions], ['Survivors sacrifice 2 permanents', 2, []]);
+  assert.deepEqual(plan(s, item(), 'defending player sacrifices two permanents of their choice', mine.slice(1, 3)).actions, [{ t: 'MOVE', ids: mine.slice(1, 3), to: 'graveyard' }]);
+  p = plan(s, item({ srcs: [1, 1, 1] }), 'defending player sacrifices two permanents of their choice');
+  assert.deepEqual([p.pick.need, p.actions[0].ids.length], [4, 4]);                                  // 6 asked, 4 there: all of them
+  const two = run(s, { t: 'SEAT', seat: 'you', name: 'You' }, { t: 'CREATE', ref: 'bear', name: 'Bear', n: 2, creature: true, owner: 'you' });
+  assert.equal(plan(two, item(), 'each opponent sacrifices a creature.').pick.need, 2);               // one each
+  assert.equal(plan(two, item(), 'defending player sacrifices a creature.').pick.need, 1);
+  assert.deepEqual(read('each player sacrifices a creature of their choice.').steps.map(x => x.who), ['you', 'opp']);
+});
+
+test('discards: a line for each Survivor with a hand, the rest stays on the Horde\'s line', () => {
+  const t = { ...db, fiend: { name: 'Fiend', type: 'Creature — Zombie', text: 'When this creature enters, each opponent discards a card and loses 2 life.', power: '1', toughness: '1' },
+    ghost: { name: 'Ghost', type: 'Creature — Zombie', text: 'When this creature enters, each opponent discards a card.', power: '1', toughness: '1' } };
+  let s = withSeat(board(['host'])); s = run(s, { t: 'SEAT', seat: 'you', name: 'You' });
+  const hand = k => { const ids = run(s, { t: 'CREATE', ref: 'bear', name: 'Bear', n: 2, creature: true, owner: k }); const c = ids.seats[k].zones.battlefield; return { ...ids, seats: { ...ids.seats, [k]: { ...ids.seats[k], zones: { ...ids.seats[k].zones, battlefield: [], hand: c } } } }; };
+  s = hand('me'); s = hand('you');
+  const it = ref => ({ ref, name: t[ref].name, when: 'enters', i: 0, srcs: [1] });
+  const lines = splitHands(s, t, [it('fiend')]);
+  assert.deepEqual(lines.map(x => x.part), ['', 'me', 'you']);
+  assert.ok(validAction({ t: 'TRIGGER', items: lines }));
+  assert.deepEqual(splitHands(s, t, [it('ghost')]).map(x => x.part), ['me', 'you']);
+  const steps = readEffects('each opponent discards a card and loses 2 life.', 'Fiend').steps;
+  assert.deepEqual(stepsOf(lines[0], steps).map(x => x.do), ['life']);
+  const st = stepsOf(lines[1], steps);
+  assert.deepEqual(st.map(x => x.do), ['pick']);
+  const p = planStep(s, t, lines[1], st[0], undefined, [s.seats.me.zones.hand[1]]);
+  assert.deepEqual([p.pick.pool, p.label, p.actions], [s.seats.me.zones.hand, 'Me discards 1 card', [{ t: 'MOVE', ids: [s.seats.me.zones.hand[1]], to: 'graveyard' }]]);
+  assert.deepEqual(splitHands(withSeat(board(['host'])), t, [it('ghost')]).map(x => x.part), [undefined]);      // nobody has cards here: one plain line
+});
+
+test('"that many" is the damage dealt, added up once', () => {
+  const s = board(['host']);
+  assert.equal(planStep(s, db, item({ srcs: [1, 1], amt: 7 }), only('create that many 2/2 black Zombie creature tokens.')).n, 7);
+  assert.equal(planStep(s, db, item(), only('create that many 2/2 black Zombie creature tokens.')).guess, true);
+});
+
+test('exile the top card of a library: the Survivor\'s who has one here', () => {
+  const s = withSeat(board(['host'])), st = only('that player exiles the top card of their library');
+  assert.deepEqual(planStep(s, db, item({ when: 'hits' }), st).actions, []);
+  const p = planStep(s, db, item(), only('exile the top two cards of your library.'));
+  assert.deepEqual([p.label, p.actions], ['Horde exiles the top 2 cards of its library', [{ t: 'MOVE', ids: s.zones.library.slice(0, 2), to: 'exile' }]]);
 });

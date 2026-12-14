@@ -20,11 +20,12 @@ const pile = p => plain(p) && Object.keys(p).every(k => ['ids', 'to', 'pos'].inc
   && DIG_TO.includes(p.to) && (p.to === 'library' ? p.pos === 'top' || p.pos === 'bottom' : p.pos === undefined);
 const piles = v => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(pile) && v.reduce((n, p) => n + p.ids.length, 0) <= 5000;
 const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end'];
-const TODO_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of'];
+const TODO_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part'];
 // A line for the To do tab (see triggers.js).
 const todo = x => plain(x) && Object.keys(x).every(k => TODO_KEYS.includes(k)) && str(x.ref, 64) && str(x.name, 200) && CAUSES.includes(x.when)
   && int(x.i, 0, 50) && seatId(x.owner) && (x.flipped === undefined || bool(x.flipped)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
-  && (x.of === undefined || (idList(x.of) && x.of.length <= 100));
+  && (x.of === undefined || (idList(x.of) && x.of.length <= 100))
+  && (x.amt === undefined || int(x.amt, 1, 99999)) && (x.part === undefined || x.part === '' || seatId(x.part));
 // Keywords a PUMP may give until end of turn.
 export const PUMP_KW = ['trample', 'flying', 'haste', 'vigilance', 'menace', 'reach', 'lifelink', 'deathtouch', 'first strike', 'double strike',
   'indestructible', 'infect', 'wither', 'hexproof'];
@@ -98,7 +99,7 @@ export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHU
  * theirs: only they put cards into them or rename them; anyone manages the Horde's. */
 export function refusal(s, a, me) {
   if (a.t === 'DIG' && a.seat && a.seat !== me) return 'That is another player\'s library';
-  if (a.t === 'TRIGGER_DONE' && (s.todo || []).some(x => x.owner && x.owner !== me && a.ids.includes(x.id))) return 'That is another player\'s card';
+  if (a.t === 'TRIGGER_DONE' && (s.todo || []).some(x => (x.part || x.owner) && (x.part || x.owner) !== me && a.ids.includes(x.id))) return 'That is another player\'s card';
   let side;
   if (a.t === 'AREA') side = a.area != null ? areaOf(s, areaKey(a.area))?.side : a.seat;
   else if (a.t === 'AREA_NAME') side = areaOf(s, areaKey(a.area))?.side;

@@ -176,7 +176,8 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Bug: adding a counter to one of several identical tokens or lands moved it behind the others.
 - [x] Triggered abilities and spells: the To do tab reminds of them and applies what it understands (tokens, life, counters, bonuses, mass removal…).
 - [x] Bonuses "until end of turn" end by themselves.
-- [ ] Next abilities: sacrifice and discard (annihilator), targets, "that many" (order in `docs/ABILITIES.md`).
+- [x] Sacrifice and discard (annihilator), targets, fights, ingest and "that many": the To do line shows the cards that qualify and a player clicks them. Each Survivor chooses a discard on their own screen.
+- [ ] Next abilities: "choose one", creature types, returning cards from a graveyard, activated abilities (order in `docs/ABILITIES.md`).
 
 ## Noticed, not yet planned
 

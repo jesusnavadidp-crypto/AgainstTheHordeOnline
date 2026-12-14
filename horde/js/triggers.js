@@ -173,11 +173,13 @@ const killed = a => a.t === 'SBA' || a.t === 'END_COMBAT' || (a.t === 'MOVE' && 
 export function newTriggers(prev, s, db, a) {
   if (!prev || !s || !a || prev === s || QUIET.has(a.t)) return [];
   const was = onBoards(prev), now = onBoards(s), items = new Map();
-  const add = (src, i, t, of) => {
+  // `amt`: the damage dealt, or how many cards did it ("that many" in its effect).
+  const add = (src, i, t, of, amt = 0) => {
     const key = [src.ref, t.when, i, src.owner || '', !!src.flipped].join('|');
     let it = items.get(key);
     if (!it) items.set(key, it = { ref: src.ref, name: src.name, ...(src.flipped && { flipped: true }), when: t.when, i, ...(src.owner && { owner: src.owner }), srcs: [] });
     if (it.srcs.length < 200) it.srcs.push(src.id);
+    if (amt > 0) it.amt = Math.min(99999, (it.amt || 0) + amt);
     if (of.length) it.of = [...new Set([...it.of || [], ...of])].slice(0, 100);
   };
   // Who watches: the cards on a battlefield, as they are now, or as they were (they see what dies with them).
@@ -185,13 +187,13 @@ export function newTriggers(prev, s, db, a) {
   let nowW = null, wasW = null;
   const watch = old => (old ? wasW ||= watchers(prev, was) : nowW ||= watchers(s, now));
   // `cards` did `when`: their own abilities, then those of the cards watching.
-  const fire = (when, cards, old = false) => {
+  const fire = (when, cards, old = false, amt = () => 0) => {
     if (!cards.length) return;
-    for (const c of cards) triggersOf(db, c).forEach((t, i) => { if (t.when === when && !t.subj) add(c, i, t, []); });
+    for (const c of cards) triggersOf(db, c).forEach((t, i) => { if (t.when === when && !t.subj) add(c, i, t, [], amt(c)); });
     for (const { c: w, ts } of watch(old)) ts.forEach((t, i) => {
       if (t.when !== when || !t.subj) return;
       const hit = cards.filter(c => (t.subj.self && c.id === w.id) || (seen(w, c, t.subj)));
-      if (t.once) { if (hit.length) add(w, i, t, hit.map(c => c.id)); } else for (const c of hit) add(w, i, t, [c.id]);
+      if (t.once) { if (hit.length) add(w, i, t, hit.map(c => c.id), hit.reduce((n, c) => n + amt(c), 0) || hit.length); } else for (const c of hit) add(w, i, t, [c.id], amt(c));
     });
   };
   const seen = (w, c, b) => !isFaceDown(db, c) && reaches(db, w, c, face(db, c), b) && (!b.creature || isCreature(db, c))
@@ -224,15 +226,16 @@ export function newTriggers(prev, s, db, a) {
   } else if (a.t === 'SURVIVOR_ATTACK') {
     const att = (a.ids || []).map(id => s.cards[id]).filter(c => c?.owner && now.has(c.id));
     fire('attacks', att);
-    fire('hits', att.filter(c => power(s, db, c).p > 0));
+    fire('hits', att.filter(c => power(s, db, c).p > 0), false, c => power(s, db, c).p);
   } else if (a.t === 'END_COMBAT' && prev.phase === 'combat' && s.phase !== 'combat') {
-    fire('hits', combatStrikes(prev, db).map(h => prev.cards[h.id]));
-    const hurt = new Set(), p = c => power(prev, db, c).p > 0;
+    const strikes = new Map(combatStrikes(prev, db).map(h => [h.id, h.damage || h.poison]));
+    fire('hits', [...strikes.keys()].map(id => prev.cards[id]), false, c => strikes.get(c.id));
+    const hurt = new Map(), hit = (c, by) => { const n = power(prev, db, by).p; if (n > 0) hurt.set(c, (hurt.get(c) || 0) + n); };
     for (const id of prev.zones.battlefield) {
       const c = prev.cards[id];
-      if (c.attacking && c.blocked) for (const b of blockersOf(c).map(x => prev.cards[x]).filter(x => x && was.has(x.id))) { if (p(b)) hurt.add(c); if (p(c)) hurt.add(b); }
+      if (c.attacking && c.blocked) for (const b of blockersOf(c).map(x => prev.cards[x]).filter(x => x && was.has(x.id))) { hit(c, b); hit(b, c); }
     }
-    fire('damaged', [...hurt], true);
+    fire('damaged', [...hurt.keys()], true, c => hurt.get(c));
   }
 
   // Steps of the turn. The turn a step ends in comes before the one that starts.

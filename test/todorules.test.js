@@ -1,7 +1,7 @@
 // Which To do lines a player sees, kept numbers, and when the tab opens by itself.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { badgeText, emptied, newHordeLines, normPrefs, numKey, pruneKept, shouldAutoOpen, visible } from '../horde/js/ui/todorules.js';
+import { badgeText, emptied, groupPool, newHordeLines, normPrefs, numKey, pruneKept, shouldAutoOpen, togglePick, visible } from '../horde/js/ui/todorules.js';
 
 const line = (id, owner) => ({ id, ref: 'x', name: 'X', when: 'enters', i: 0, srcs: [1], ...(owner && { owner }) });
 const st = (todo, nextTodo) => ({ todo, nextTodo: nextTodo ?? Math.max(1, ...todo.map(x => x.id + 1)) });
@@ -64,4 +64,21 @@ test('the badge and the moment the list empties', () => {
   assert.equal(emptied(2, 0), true);
   assert.equal(emptied(0, 0), false);
   assert.equal(emptied(2, 1), false);
+});
+
+test('a part of a line is seen only by the Survivor who chooses; offline by all', () => {
+  const todo = [line(1), { ...line(2), part: 'me' }, { ...line(3), part: 'you' }, { ...line(4), part: '' }];
+  assert.deepEqual(visible(todo, 'me', true).map(x => x.id), [1, 2, 4]);
+  assert.equal(visible(todo, 'local', false).length, 4);
+});
+
+test('choosing cards: identical ones are one pile; each click takes one more, then none', () => {
+  assert.deepEqual(groupPool([1, 2, 3, 4], id => (id < 3 ? 'a' : null)), [[1, 2], [3], [4]]);
+  assert.deepEqual(togglePick([], [1, 2], 3), [1]);
+  assert.deepEqual(togglePick([1], [1, 2], 3), [1, 2]);
+  assert.deepEqual(togglePick([1, 2], [1, 2], 3), []);
+  assert.deepEqual(togglePick([1], [1, 2], 1), []);
+  assert.deepEqual(togglePick([1], [3], 1), [3]);                // one to choose: the new one replaces it
+  assert.deepEqual(togglePick([1, 3], [4], 2), [3, 4]);
+  assert.deepEqual(togglePick([], [4], 0), []);
 });

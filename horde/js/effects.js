@@ -8,6 +8,7 @@ import { seatOf, signedPT, survivorsTurn } from './game.js';
 import { parseSubject, singular } from './cardtext.js';
 import { abilityByKey, readAbilities } from './abilities.js';
 import { face, hasKw, isFaceDown, power, reaches } from './rules.js';
+import { triggerOf } from './triggers.js';
 
 const NUMW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
   thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
@@ -16,7 +17,7 @@ const AMT = `(\\d+|x|an?|${WORDS}|that (?:many|much))`;
 const COLORS = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', colorless: '' };
 const COLOR_OF = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 const TOKEN_KW = [...PUMP_KW, 'defender', 'prowess', 'flash', 'fear', 'intimidate', 'shadow', 'skulk', 'persist', 'undying', 'changeling'];
-const isKw = k => TOKEN_KW.includes(k) || /^[a-z]+walk$/.test(k);
+const isKw = k => TOKEN_KW.includes(k) || /^firebending \d+$/.test(k) || /^[a-z]+walk$/.test(k);
 const NOT_COUNTERS = ['loyalty', 'poison', 'energy', 'experience'];
 const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -29,7 +30,7 @@ const neg = n => (typeof n === 'number' ? -n : n?.x ? { x: n.x.startsWith('-1 ti
 function amount(w, ctx) {
   w = w.toLowerCase();
   let v;
-  if (/^that (many|much)$/.test(w)) { if (ctx.last === undefined) return undefined; v = mag(ctx.last); }
+  if (/^that (many|much)$/.test(w)) { v = ctx.last === undefined ? { x: 'that many' } : mag(ctx.last); }      // (the damage dealt: item.amt)
   else if (w === 'x') v = ctx.where ? { x: ctx.where } : null;
   else if (/^\d+$/.test(w)) v = +w;
   else if (NUMW[w]) v = NUMW[w];
@@ -43,13 +44,17 @@ function bonus(w, ctx) {
   return v === undefined ? undefined : sign < 0 ? neg(v) : v;
 }
 
-/* ---------- groups of permanents: { other, who, filter, not, types } ---------- */
-const BANNED = /\b(named|with|without|that(?!'s|\s+(?:is|are)\b)|which|power|toughness|mana|value|colou?red?|attacking|blocking|tapped|untapped|chosen|target|equal|least|most|more|less|dealt|attacked|blocked)\b/;
+/* ---------- groups of permanents: { other, who, filter, not, types, kw, pt, attacking } ---------- */
+const BANNED = /\b(named|with|without|that(?!'s|\s+(?:is|are)\b)|which|power|toughness|mana|value|colou?red?|attacking|blocking|tapped|untapped|chosen|target|cards?|graveyards?|spells?|modified|enchanted|equipped|equal|least|most|more|less|dealt|attacked|blocked)\b/;
 const KINDS = { permanent: 'permanent', permanents: 'permanent', artifact: 'artifact', artifacts: 'artifact', enchantment: 'enchantment', enchantments: 'enchantment', land: 'land', lands: 'land' };
 export function parseGroup(h) {
   h = h.toLowerCase().trim().replace(/^every /, 'each ').replace(/\byou do(?: not|n't) control\b|\byou don't control\b/, 'your opponents control')
     .replace(/\b(?:each opponent|that player|(?:the )?defending player) controls\b/, 'your opponents control').replace(/\bnon-(token|land)\b/g, 'non$1');
   const g = {};
+  h = h.replace(/ (?:target opponent|an opponent) controls\b/, ' your opponents control')
+    .replace(/ with (flying|defender|trample|infect|deathtouch)(?= |$)/, (m, k) => { g.kw = k; return ''; })
+    .replace(/ with (power|toughness) (\d+) or (less|greater)(?= |$)/, (m, what, n, op) => { g.pt = { what: what[0], op, n: +n }; return ''; })
+    .replace(/^((?:(?:each|all) )?(?:other )?)attacking /, (m, a) => { g.attacking = true; return a; });
   const ex = h.match(/,? except for (.+)$/);
   if (ex) { g.not = ex[1].split(/,? and |, /).map(w => w.trim().replace(/uses$/, 'us')).map(singular).filter(Boolean); h = h.slice(0, ex.index); }
   for (let m; (m = h.match(/\bnon-?([a-z]+)\s?/)); h = h.replace(m[0], m[1] === 'token' || m[1] === 'land' ? `non${m[1]} ` : ' ')) {
@@ -57,9 +62,13 @@ export function parseGroup(h) {
     (g.not ||= []).push(singular(m[1]));
   }
   if (/\bnonland\b/.test(h)) { g.types = 'nonland'; h = h.replace(/\bnonland\s+/, ''); }
-  const noun = h.match(/\b(permanents?|artifacts?|enchantments?|lands?)\b/);
+  // "artifact or creature", "artifacts, creatures and enchantments": any of those types. Not with a limit on one of them.
+  const mix = h.match(/^((?:each|all) (?:other )?)((?:(?:artifact|creature|enchantment|land|planeswalker)s?(?:,? (?:or|and) |, ))+(?:artifact|creature|enchantment|land|planeswalker)s?)((?: you| your opponents) control)?$/);
+  if (mix) { if (g.kw || g.pt || g.types) return null; g.types = mix[2].split(/,? (?:or|and) |, /).map(singular); h = `${mix[1]}creatures${mix[3] || ''}`; }
+  else if (/,| (?:or|and) /.test(h) && /\b(?:artifact|enchantment|land|planeswalker)s?\b/.test(h)) return null;
+  const noun = !mix && h.match(/\b(permanents?|artifacts?|enchantments?|lands?)\b/);
   if (noun && !/\bcreatures?\b/.test(h)) { g.types = g.types || KINDS[noun[1]]; h = h.replace(noun[1], 'creatures'); }
-  else if (g.types) return null;                      // "nonland creatures" is a different thing
+  else if (g.types && !mix) return null;                      // "nonland creatures" is a different thing
   if (BANNED.test(h) || h.split(' ').length > 9) return null;
   const sub = parseSubject(h);
   if (!sub) return null;
@@ -79,9 +88,12 @@ export function select(s, db, item, g, down = false) {
     const c = s.cards[id];
     if (!c || (isFaceDown(db, c) && !(down && !g.filter && !g.not))) continue;
     if (g.other && (item.srcs || []).includes(id)) continue;
+    if (g.attacking && !c.attacking) continue;
+    if (g.kw && !hasKw(db, c, g.kw)) continue;
+    if (g.pt && !(g.pt.op === 'less' ? power(s, db, c)[g.pt.what] <= g.pt.n : power(s, db, c)[g.pt.what] >= g.pt.n)) continue;
     const f = face(db, c), type = f.type || '';
     const types = g.types || 'creature';
-    if (types === 'creature' ? !isCreature(db, c) : types === 'nonland' ? /\bLand\b/.test(type) : types === 'permanent' ? false : !new RegExp(`\\b${types}\\b`, 'i').test(type)) continue;
+    if (Array.isArray(types) ? !types.some(k => (k === 'creature' ? isCreature(db, c) : new RegExp(`\\b${k}\\b`, 'i').test(type))) : types === 'creature' ? !isCreature(db, c) : types === 'nonland' ? /\bLand\b/.test(type) : types === 'permanent' ? false : !new RegExp(`\\b${types}\\b`, 'i').test(type)) continue;
     if (g.filter && !reaches(db, { id: -1, owner: '' }, c, f, { who: 'all', filter: g.filter })) continue;
     const subs = (type.split('—')[1] || '').toLowerCase().split(/\s+/);
     if (g.not?.some(w => subs.includes(w) || subs.includes(singular(w)))) continue;
@@ -92,14 +104,28 @@ export function select(s, db, item, g, down = false) {
 
 /* ---------- reading the text ---------- */
 // Players: "you", "each opponent"… ('opp': the other side; the Survivors are one side; 'that': thatPlayer()).
-const PLAYER = /^(you|each opponent|each of your opponents|your opponents|target opponent|an opponent|each other player|the defending player|defending player|that player|each player|target player) /i;
+const PLAYER = /^(you|each opponent|each of your opponents|your opponents|target opponent|an opponent|each other player|the defending player|defending player|that player|that source's controller|each player|target player) /i;
 const whoOf = w => (w = w.toLowerCase()) === 'you' ? 'you' : w === 'each player' ? 'each' : w === 'that player' ? 'that' : 'opp';
+const everyOne = w => /^(?:each|your opponents)/i.test(w);      // each of them does it, not one
 const SELF = /^(?:~|this creature|him|her)$/i, OF = /^(?:it|that creature|that token|that permanent|them|those creatures|those tokens)$/i;
 const PLAYERS = { 'each opponent': 'opp', 'target opponent': 'opp', 'an opponent': 'opp', 'defending player': 'opp', 'the defending player': 'opp', 'that player': 'that',
-  'each other player': 'opp', 'each player': 'each', you: 'you', 'target player': 'opp' };
+  'target opponent or planeswalker': 'opp', 'target player or planeswalker': 'opp', 'any target': 'opp', 'each other player': 'opp', 'each player': 'each', you: 'you', 'target player': 'opp' };
 // What a step acts on: the card ('self'), the creature that caused it ('of'), or a group.
 // "it" after the effect made a token is that token: not the card that caused it.
-const onWhat = (t, ctx) => SELF.test(t) ? 'self' : OF.test(t) ? (ctx.made ? null : 'of') : parseGroup(t);
+const onWhat = (t, ctx) => SELF.test(t) ? 'self' : OF.test(t) ? (ctx.made ? null : 'of') : /\btarget\b/i.test(t) ? targetOf(t) : parseGroup(t);
+// "target creature you control", "up to two target creatures": { pick: which cards qualify, n, upTo }.
+function targetOf(t) {
+  const m = t.match(new RegExp(`^(up to )?(?:(another|one|two|three|four|five|six|seven|eight)(?: other)? )?target (.+)$`, 'i'));
+  if (!m) return null;
+  const n = NUMW[m[2]?.toLowerCase()] || 1, on = parseGroup(`${n > 1 ? 'all' : 'each'} ${/^another$/i.test(m[2] || '') ? 'other ' : ''}${m[3]}`);
+  return on && { pick: on, n, ...(m[1] && { upTo: true }) };
+}
+// A step on a target becomes "choose the cards, then do this to them".
+const aimed = step => (step.on?.pick ? { do: 'pick', on: step.on.pick, n: step.on.n, ...(step.on.upTo && { upTo: true }), then: { ...step, on: undefined } } : step);
+// "sacrifices two permanents", "discards a card": a player chooses among their own.
+const own = (act, who, ctx, n, on) => ({ do: 'pick', who, n, ...(ctx.all && who !== 'you' && { each: true }), ...(on ? { on: { ...on, who: 'you' } } : { hand: true }), then: { do: act } });
+// "Each player" chooses side by side: the card's own side, then the other.
+const bySide = (who, f) => (who === 'each' ? [f('you'), f('opp')] : [f(who)]);
 const kwList = w => { const l = w.toLowerCase().split(/,? and |, /).map(x => x.trim()); return l.every(k => PUMP_KW.includes(k)) ? l : null; };
 
 // One token ("two 2/2 black Zombie creature tokens", "a Treasure token", "a token that's a copy of ~").
@@ -122,7 +148,7 @@ function tokenPart(part, ctx) {
     if (t) { tapped ||= /tapped/i.test(t[1]); attacking ||= /attacking/i.test(t[1]); rest = rest.slice(0, t.index); again = true; }
     const nm = rest.match(/\s+named (.+)$/i);
     if (nm) { name = nm[1].trim(); rest = rest.slice(0, nm.index); again = true; }
-    const w = rest.match(/\s+(?:with|that has|that have|and has|and have) ((?:<q>|[a-z ]+?)(?:(?:,| and) (?:<q>|[a-z ]+?))*)$/i);
+    const w = rest.match(/\s+(?:with|that has|that have|and has|and have) ((?:<q>|[a-z ]+?)(?: \d+)?(?:(?:,| and) (?:<q>|[a-z ]+?))*)$/i);
     if (w) {
       if (!w[1].split(/,? and |, /).every(k => k === '<q>' || isKw(k.trim().toLowerCase()))) return null;
       rest = rest.slice(0, w.index); again = true;
@@ -178,24 +204,39 @@ const PATTERNS = [
   [new RegExp(`^put ${AMT} (\\+1/\\+1|-1/-1|[a-z]+) counters? on (.+)$`, 'i'), (m, ctx) => {
     const v = amount(m[1], ctx), kind = m[2].toLowerCase(), on = onWhat(m[3], ctx);
     if (v === undefined || !on || NOT_COUNTERS.includes(kind)) return null;
-    return ok(kind === '-1/-1' ? { do: 'counters', on, n: neg(v), kind: '' } : kind === '+1/+1' ? { do: 'counters', on, n: v, kind: '' }
-      : { do: 'counters', on, n: v, kind: 'generic', word: kind });
+    return ok(aimed(kind === '-1/-1' ? { do: 'counters', on, n: neg(v), kind: '' } : kind === '+1/+1' ? { do: 'counters', on, n: v, kind: '' }
+      : { do: 'counters', on, n: v, kind: 'generic', word: kind }));
   }, false],
   [new RegExp(`^(.+?) gets? ([+-]\\d+|[+-]x)/([+-]\\d+|[+-]x)(?: and (?:gains?|has|have) (.+?))?( until end of turn)?$`, 'i'), (m, ctx) => {
     if (!m[5] && !ctx.eot) return null;
     const on = onWhat(m[1], ctx), p = bonus(m[2], ctx), t = bonus(m[3], ctx), kw = m[4] ? kwList(m[4]) : [];
-    return !on || p === undefined || t === undefined || !kw ? null : ok({ do: 'pump', on, p, t, kw });
+    return !on || p === undefined || t === undefined || !kw ? null : ok(aimed({ do: 'pump', on, p, t, kw }));
   }, false],
   [new RegExp(`^(.+?) (?:gains?|have|has) (.+?) and gets? ([+-]\\d+|[+-]x)/([+-]\\d+|[+-]x)( until end of turn)?$`, 'i'), (m, ctx) => {
     if (!m[5] && !ctx.eot) return null;
     const on = onWhat(m[1], ctx), p = bonus(m[3], ctx), t = bonus(m[4], ctx), kw = kwList(m[2]);
-    return !on || p === undefined || t === undefined || !kw ? null : ok({ do: 'pump', on, p, t, kw });
+    return !on || p === undefined || t === undefined || !kw ? null : ok(aimed({ do: 'pump', on, p, t, kw }));
   }, false],
   [/^(.+?) (?:gains?|have|has) (.+?) until end of turn$/i, (m, ctx) => {
     const on = onWhat(m[1], ctx), kw = kwList(m[2]);
-    return !on || !kw ? null : ok({ do: 'pump', on, p: 0, t: 0, kw });
+    return !on || !kw ? null : ok(aimed({ do: 'pump', on, p: 0, t: 0, kw }));
   }, false],
   [/^(destroy|exile|tap) (all|each|every) (.+)$/i, (m) => { const on = parseGroup(`${m[2]} ${m[3]}`); return on ? ok({ do: m[1].toLowerCase(), on }) : null; }, false],
+  [/^(destroy|exile|tap) ((?:up to )?.*\btarget .+?)( until ~ leaves the battlefield)?$/i, (m, ctx) => {
+    const on = targetOf(m[2]);
+    if (m[3]) ctx.check = true;                        // it comes back later: the players see to that
+    return on && ok(aimed({ do: m[1].toLowerCase(), on }));
+  }, false],
+  [/^return ((?:up to )?.*\btarget .+?) to (?:their|its) owners?'?s? hands?$/i, (m) => { const on = targetOf(m[1]); return on && ok(aimed({ do: 'bounce', on })); }, false],
+  [/^(?:~|it) fights (.*\btarget .+)$/i, (m) => { const on = targetOf(m[1]); return on && ok(aimed({ do: 'fight', on })); }, false],
+  [new RegExp(`^(sacrifice|exile)s? (another|${AMT.slice(1)} (.+?)(?: (?:they|you) control)?(?: of (?:their|your) choice)?$`, 'i'), (m, ctx, who) => {
+    if (/^exile/i.test(m[1]) && !/ (?:they|you) control/i.test(m[0])) return null;
+    const other = /^another$/i.test(m[2]), n = other ? 1 : amount(m[2], ctx), on = parseGroup(`${typeof n === 'number' && n > 1 || n?.x ? 'all' : 'each'} ${other ? 'other ' : ''}${m[3]}`);
+    return n === undefined || !on ? null : bySide(who, w => own(/^exile/i.test(m[1]) ? 'exile' : 'sacrifice', w, ctx, n, on));
+  }, true],
+  [new RegExp(`^discards? ${AMT} cards?$`, 'i'), (m, ctx, who) => { const v = amount(m[1], ctx); return v === undefined ? null : bySide(who, w => own('discard', w, ctx, v)); }, true],
+  [new RegExp(`^exiles? ${AMT} cards? from (?:their|your) hand$`, 'i'), (m, ctx, who) => { const v = amount(m[1], ctx); return v === undefined ? null : bySide(who, w => own('exile', w, ctx, v)); }, true],
+  [new RegExp(`^exiles? the top (?:${AMT} )?cards? of (?:their|your) library$`, 'i'), (m, ctx, who) => { const v = m[1] ? amount(m[1], ctx) : 1; return v === undefined ? null : ok({ do: 'exiletop', who, n: v }); }, true],
   [/^return (all|each|every) (.+?) to (?:their|its) owners?'? hands?(,? except for .+)?$/i, (m) => { const on = parseGroup(`${m[1]} ${m[2]}${m[3] || ''}`); return on ? ok({ do: 'bounce', on }) : null; }, false],
   [/^sacrifices? (~|this creature|it|that creature|that token)$/i, (m, ctx) => (SELF.test(m[1]) ? ok({ do: 'destroy', on: 'self' }) : ctx.made ? null : ok({ do: 'destroy', on: 'of' })), false],
   [/^proliferate$/i, () => ok({ do: 'proliferate' }), false],
@@ -214,8 +255,9 @@ function dealt(n, to) {
     if (!g) return null;
     steps.push({ do: 'damage', on: g, n }, { do: 'life', who: both[2] === 'player' ? 'each' : 'opp', n: neg(n) });
   } else if (PLAYERS[T]) steps.push({ do: 'life', who: PLAYERS[T], n: neg(n) });
+  else if (/\btarget\b/.test(T)) { const on = targetOf(T); if (!on) return null; steps.push(aimed({ do: 'damage', on, n })); }
   else { const g = parseGroup(T); if (!g) return null; steps.push({ do: 'damage', on: g, n }); }
-  if (T === 'target player') steps.check = true;
+  if (/^target player|planeswalker$|^any target$/.test(T)) steps.check = true;
   return steps;
 }
 // Scry, surveil, investigate, "reveal the top 4": abilities.js reads them; only a clause that is nothing else counts.
@@ -238,7 +280,7 @@ function clause(c, ctx) {
   if (e) c = c.slice(0, e.index);
   let who = ctx.who;
   const sm = c.match(PLAYER);
-  if (sm) { who = ctx.who = whoOf(sm[1]); c = c.slice(sm[0].length); if (/^target player$/i.test(sm[1])) ctx.check = true; }
+  if (sm) { who = ctx.who = whoOf(sm[1]); ctx.all = everyOne(sm[1]); c = c.slice(sm[0].length); if (/^target player$/i.test(sm[1])) ctx.check = true; }
   for (const [re, build, anyone] of PATTERNS) {
     if (!anyone && who !== 'you') continue;
     const m = c.match(re), steps = m && build(m, ctx, who);
@@ -253,7 +295,7 @@ function clause(c, ctx) {
   return null;
 }
 // Clauses of a sentence: "you lose 1 life and create a Clue token", "…, then proliferate".
-const VERB = '(?:you|each|that|they|it|~|create|draw|gain|lose|put|mill|destroy|exile|return|tap|sacrifice|proliferate|investigate|scry|surveil|reveal|look|deals?)\\b';
+const VERB = '(?:you|each|that|they|it|~|creates?|draws?|gains?|loses?|put|mills?|destroy|exiles?|return|tap|sacrifices?|discards?|proliferate|investigate|scry|surveil|reveal|look|deals?)\\b';
 const SPLIT = new RegExp(`,? then |, and then |; | and (?=${VERB})|, (?=${VERB})`, 'i');
 function sentence(text, ctx) {
   let t = text.replace(/\.$/, '').trim();
@@ -266,7 +308,7 @@ function sentence(text, ctx) {
   const wh = t.match(/,? where x is (?:equal to )?(.+)$/i);
   ctx.where = wh ? wh[1].toLowerCase() : null;
   if (wh) t = t.slice(0, wh.index);
-  ctx.who = 'you';
+  ctx.who = 'you'; ctx.all = false;
   let steps = clause(t, ctx);
   if (!steps) { steps = t.split(SPLIT).map(p => clause(p, ctx)); if (steps.includes(null)) ctx.check = true; steps = steps.filter(Boolean).flat(); }
   for (const st of steps) { ctx.steps.push(st); if (st.do === 'token' || st.do === 'copy') ctx.made = true; if ('n' in st) ctx.last = st.n; }
@@ -309,6 +351,7 @@ function count(s, db, item, words) {
     const g = parseGroup(/^(?:all|each|other)\b/.test(m[1]) ? m[1] : 'each ' + m[1]);
     return g ? Math.max(0, ...select(s, db, item, g).map(id => power(s, db, s.cards[id]).p)) : null;
   }
+  if (w === 'that many') return item.amt ?? null;
   w = w.replace(/^the number of /, '');
   if (/^(?:~|~'s|its|this creature's) power$/.test(w)) return src ? power(s, db, src).p : null;
   if (/^(?:~|~'s|its|this creature's) toughness$/.test(w)) return src ? power(s, db, src).t : null;
@@ -360,7 +403,8 @@ function thatPlayer(s, item) {
 
 /** What a step does now: { label, n, edit, guess, actions, missing }. `n`: the number to use (left out: the printed or counted one,
  * times how many times it triggered). `step.ref`: the token's card, found by the panel when `missing`. */
-export function planStep(s, db, item, step, n) {
+export function planStep(s, db, item, step, n, picked = []) {
+  if (step.do === 'pick') return planPick(s, db, item, step, n, picked);
   if (step.who === 'that') step = { ...step, who: thatPlayer(s, item) };
   const times = item.srcs?.length || 1, owner = item.owner, seat = owner ? seatOf(s, owner) : null;
   const r = { label: '', n: 0, edit: false, guess: false, actions: [], missing: false };
@@ -372,7 +416,7 @@ export function planStep(s, db, item, step, n) {
     if (v === null || v === undefined) { r.guess = true; return 1; }
     return v;
   };
-  const total = (spec, mult = times) => (n ?? value(spec) * mult);
+  const total = (spec, mult = times) => (n ?? value(spec) * (isAmount(spec) ? 1 : mult));
   const sides = who => who === 'you' ? [owner] : who === 'opp' ? (owner ? [undefined] : Object.keys(s.seats || {})) : [undefined, ...Object.keys(s.seats || {})];
   const survivorsHit = who => (who === 'you' ? !!owner : who === 'opp' ? !owner : true);
   const hordeHit = who => (who === 'you' ? !owner : who === 'opp' ? !!owner : true);
@@ -435,7 +479,7 @@ export function planStep(s, db, item, step, n) {
     }
     case 'counters': {
       const ids = targets(s, db, item, step.on), self = typeof step.on === 'string';
-      const v = n ?? value(step.n) * (self ? ids.length || 1 : times); r.n = v; r.edit = true;
+      const v = n ?? value(step.n) * (isAmount(step.n) ? 1 : self ? ids.length || 1 : times); r.n = v; r.edit = true;
       const what = !step.kind ? (v < 0 ? '-1/-1' : '+1/+1') : step.word || '';
       r.label = `Put ${Math.abs(v)} ${what} counter${Math.abs(v) === 1 ? '' : 's'} on ${describe(s, item, step.on, ids)}`.replace('  ', ' ');
       if (!v || !ids.length) break;
@@ -458,12 +502,12 @@ export function planStep(s, db, item, step, n) {
       else one(self ? [...new Set(ids)] : ids, dp, dt);
       break;
     }
-    case 'destroy': case 'exile': case 'bounce': case 'tap': {
+    case 'destroy': case 'sacrifice': case 'discard': case 'exile': case 'bounce': case 'tap': {
       let ids = targets(s, db, item, step.on);
       if (step.do === 'destroy' && typeof step.on !== 'string') ids = ids.filter(id => !hasKw(db, s.cards[id], 'indestructible'));
       ids = [...new Set(ids)];
       r.n = ids.length;
-      const verb = { destroy: typeof step.on === 'string' ? 'Sacrifice' : 'Destroy', exile: 'Exile', bounce: 'Return to hand', tap: 'Tap' }[step.do];
+      const verb = { destroy: typeof step.on === 'string' ? 'Sacrifice' : 'Destroy', sacrifice: 'Sacrifice', discard: 'Discard', exile: 'Exile', bounce: 'Return to hand', tap: 'Tap' }[step.do];
       r.label = `${verb} ${describe(s, item, step.on, ids)}`;
       if (!ids.length) break;
       act.push(step.do === 'tap' ? { t: 'TAP', ids, v: true } : { t: 'MOVE', ids, to: step.do === 'exile' ? 'exile' : step.do === 'bounce' ? 'hand' : 'graveyard' });
@@ -471,10 +515,30 @@ export function planStep(s, db, item, step, n) {
     }
     case 'damage': {
       const v = total(step.n, times); r.n = v; r.edit = true;
-      const all = select(s, db, item, step.on).filter(id => !hasKw(db, s.cards[id], 'indestructible'));
+      const all = targets(s, db, item, step.on).filter(id => !hasKw(db, s.cards[id], 'indestructible'));
       const dies = all.filter(id => power(s, db, s.cards[id]).t <= v);
       r.label = `Deal ${v} damage to ${describe(s, item, step.on, all)}${dies.length ? `: ${dies.length} die` : ''}`;
       if (v > 0 && dies.length) act.push({ t: 'MOVE', ids: dies, to: 'graveyard' });
+      break;
+    }
+    case 'fight': {
+      const src = s.cards[onBoard(s, item.srcs || [])[0]], foe = s.cards[targets(s, db, item, step.on)[0]];
+      r.label = `${item.name} fights ${foe?.name || 'it'}`;
+      if (!src || !foe) break;
+      const a = power(s, db, src), b = power(s, db, foe), falls = (c, hit, t) => hit > 0 && t <= hit && !hasKw(db, c, 'indestructible');
+      const ids = [...(falls(foe, a.p, b.t) ? [foe.id] : []), ...(falls(src, b.p, a.t) ? [src.id] : [])];
+      r.label += ids.length === 2 ? ': both die' : ids.length ? `: ${s.cards[ids[0]].name} dies` : ': both live';
+      if (ids.length) act.push({ t: 'MOVE', ids, to: 'graveyard' }); else act.push({ t: 'NOTE', msg: r.label });
+      break;
+    }
+    case 'exiletop': {
+      // Whose library, when several Survivors have one, is up to them: no step then.
+      const v = clamp(total(step.n, times), 0, 500), horde = hordeHit(step.who), libs = Object.keys(s.seats || {}).filter(k => s.seats[k].zones.library.length);
+      const side = step.who === 'you' && owner ? owner : horde ? undefined : libs.length === 1 ? libs[0] : null;
+      r.n = v; r.edit = true;
+      r.label = `${side ? sideName(s, side) : names(step.who)} exile${horde || side ? 's' : ''} the top ${v === 1 ? 'card' : v + ' cards'} of ${horde || side ? 'its' : 'their'} library`.replace(/^(?!Horde)(.+) its library$/, '$1 their library');
+      const ids = side === null ? [] : (side ? seatOf(s, side).zones : s.zones).library.slice(0, v);
+      if (ids.length) act.push({ t: 'MOVE', ids, to: 'exile' });
       break;
     }
     case 'proliferate': {
@@ -492,17 +556,72 @@ export function planStep(s, db, item, step, n) {
   }
   return r;
 }
+// "That many": the damage or cards that set it off, already added up over every time it happened.
+const isAmount = spec => typeof spec?.x === 'string' && /\bthat many$/.test(spec.x);
+const hasHand = (s, seat) => !!s.seats?.[seat]?.zones.hand.length;
+/** The Survivors who choose for a step from their own hand: each gets their own line (splitHands). */
+const handSeats = (s, item, step) => (step.hand && !item.owner && (step.who === 'that' ? thatPlayer(s, item) : step.who) === 'opp' ? Object.keys(s.seats || {}).filter(k => hasHand(s, k)) : []);
+/** A line for each Survivor who chooses cards from their own hand ("each opponent discards a card"), with `part`: their seat;
+ *  the rest of the effect stays on the line with `part: ''`, or goes if there is none. */
+export function splitHands(s, db, items) {
+  return items.flatMap(item => {
+    const t = triggerOf(db, item);
+    if (!t || item.part !== undefined) return [item];
+    const { steps, check } = readEffects(t.effect, item.name), seats = [...new Set(steps.flatMap(st => handSeats(s, item, st)))];
+    if (!seats.length) return [item];
+    const rest = check || steps.some(st => !handSeats(s, item, st).length);
+    return [...(rest ? [{ ...item, part: '' }] : []), ...seats.map(part => ({ ...item, part }))];
+  });
+}
+/** The steps a line shows: all of them, or its part of a split one. */
+export const stepsOf = (item, steps) => (item.part === undefined ? steps
+  : steps.filter(st => (!!st.hand && st.who !== 'you') === !!item.part));
+
+// A step whose cards a player chooses: `picked` so far. Adds r.pick = { pool: the cards that qualify, need, upTo, chosen }.
+function planPick(s, db, item, step, n, picked) {
+  const then = step.then, own = !!step.who, who = step.who === 'that' ? thatPlayer(s, item) : step.who, owner = item.owner;
+  const times = item.srcs?.length || 1, seats = Object.keys(s.seats || {});
+  const side = who === 'you' ? [owner] : owner ? [undefined] : item.part ? [item.part] : seats;
+  const zones = side.map(k => (k ? seatOf(s, k)?.zones : s.zones)).filter(Boolean);
+  let pool;
+  if (step.hand) pool = who === 'opp' && !owner && !item.part ? [] : zones.flatMap(z => z.hand);
+  else if (own) { const all = new Set(select(s, db, item, { ...step.on, who: 'all' }, true)); pool = zones.flatMap(z => z.battlefield).filter(id => all.has(id)); }
+  else pool = select(s, db, item, step.on);
+  if (then.do === 'destroy') pool = pool.filter(id => !hasKw(db, s.cards[id], 'indestructible'));
+  if (then.do === 'fight') pool = pool.filter(id => !(item.srcs || []).includes(id));
+  // The number on the stepper: how much (damage, counters), else how many cards.
+  const much = then.n !== undefined, printed = typeof step.n === 'number' ? step.n : step.n?.x ? count(s, db, item, step.n.x) : null;
+  const sharing = step.each && !item.part ? Math.max(1, zones.filter(z => z.battlefield.length).length) : 1;
+  const want = !much && n !== undefined ? n : (printed ?? 1) * (isAmount(step.n) ? 1 : then.do === 'fight' ? 1 : times) * sharing;
+  const need = Math.min(want, pool.length);
+  let chosen = [...new Set(picked)].filter(id => pool.includes(id)).slice(0, need);
+  if (!step.upTo && need === pool.length) chosen = pool;      // no choice to make
+  const r = planStep(s, db, { ...item, srcs: (item.srcs || []).slice(0, 1) }, { ...then, on: chosen }, much ? n : undefined);
+  const ready = step.upTo || chosen.length >= need;
+  if (!ready || !chosen.length) r.actions = [];
+  const kind = step.hand ? 'card' : kindWord(step.on), verb = { sacrifice: 'sacrifice', discard: 'discard', exile: 'exile' }[then.do];
+  const subject = who === 'you' ? sideName(s, owner) : owner ? 'Horde' : item.part ? sideName(s, item.part) : 'Survivors';
+  if (own) r.label = `${subject} ${verb}${subject === 'Survivors' ? '' : 's'} ${plural(want, kind)}${step.hand ? ' from their hand' : ''}`;
+  else if (!much && then.do !== 'fight' && then.do !== 'pump') r.label = `${{ destroy: 'Destroy', exile: 'Exile', bounce: 'Return to hand', tap: 'Tap' }[then.do]} ${step.upTo ? 'up to ' : ''}${plural(want, kind)}`;
+  if (step.hand && then.do === 'discard') r.label = r.label.replace(' from their hand', '');
+  if (!much) { r.n = want; r.edit = then.do !== 'fight' && then.do !== 'pump'; r.guess = printed === null; }
+  // Sacrificed by choice of one of several Survivors, or a Survivor without cards here: they know who.
+  return { ...r, pick: { pool, need, upTo: !!step.upTo, chosen } };
+}
 // The cards a step's target means now.
 function targets(s, db, item, on) {
   if (on === 'self') return onBoard(s, item.srcs || []);
   if (on === 'of') return onBoard(s, item.of?.length ? item.of : item.srcs || []);
+  if (Array.isArray(on)) return live(s, on);
   return select(s, db, item, on);
 }
+const kindWord = g => (Array.isArray(g.types) ? 'permanent' : KIND_WORDS[g.types || 'creature']);
 const KIND_WORDS = { creature: 'creature', permanent: 'permanent', nonland: 'nonland permanent', artifact: 'artifact', enchantment: 'enchantment', land: 'land' };
 function describe(s, item, on, ids) {
   if (on === 'self') return item.name;
+  if (Array.isArray(on)) return ids.length === 1 ? s.cards[ids[0]].name : ids.length ? plural(ids.length, 'card') : 'the chosen card';
   if (on === 'of') return ids.length === 1 && s.cards[ids[0]] ? s.cards[ids[0]].name : plural(ids.length, 'creature');
-  return plural(ids.length, KIND_WORDS[on.types || 'creature']);
+  return plural(ids.length, kindWord(on));
 }
 // One more of each counter that helps the one who proliferates: its own +1/+1 and other counters, the other side's -1/-1,
 // and the Survivors' poison when the Horde does it.

@@ -167,7 +167,7 @@ function turnOver(s, next = false) {
   s.todo = next ? s.todo.filter(x => x.when === 'end') : [];
 }
 export const TODO_MAX = 60;
-const sameTodo = (x, y) => ['ref', 'when', 'i', 'owner'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
+const sameTodo = (x, y) => ['ref', 'when', 'i', 'owner', 'part'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
 // Start of a Survivor turn: everyone untaps and draws a card.
 function survivorsUpkeep(s) {
   s.sTurn = (s.sTurn || 1) + 1;
@@ -898,6 +898,7 @@ export function reduce(s0, a) {
         const old = s.todo.find(y => sameTodo(x, y));
         if (old) {
           old.srcs = [...old.srcs, ...x.srcs].slice(0, 200);
+          if (x.amt) old.amt = Math.min(99999, (old.amt || 0) + x.amt);
           if (x.of || old.of) old.of = [...new Set([...old.of || [], ...x.of || []])].slice(0, 100);
         } else s.todo.push({ ...x, id: s.nextTodo++ });
       }

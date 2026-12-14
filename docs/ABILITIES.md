@@ -146,7 +146,7 @@ export function newTriggers(prev, s, db, a) → [item];
 - "Enters or attacks" is two entries. An instant or sorcery is one entry, `when: 'spell'`, its effect the whole text without its keyword lines (flashback, convoke, devoid, buyback, cycling, storm…).
 - Keyword abilities that are triggers become entries with the text they stand for (annihilator, ingest, battle cry, melee, afterlife, persist, undying, cumulative upkeep…), from one table, easy to extend.
 - Left out: what isn't understood; effects that only add mana or only give haste (the table already does haste); "enters with" counters (`entryCounters` does them).
-- A **to-do item**: `{ ref, name, flipped, when, i, owner, srcs, of }`. `i`: the entry's index in `readTriggers`. `owner`: the controller's seat, left out for the Horde. `srcs`: the card ids it triggered on, one per time (the same card twice: twice), so `srcs.length` is how many times it happened. `of`: the cards that caused it, when not the card itself (the creature that entered). Cards with the same `ref`, `when`, `i`, `owner` and `flipped` are one item.
+- A **to-do item**: `{ ref, name, flipped, when, i, owner, srcs, of, amt, part }`. `amt`: the damage dealt, or how many cards did it, added up ("that many"). `part`: see `splitHands`. `i`: the entry's index in `readTriggers`. `owner`: the controller's seat, left out for the Horde. `srcs`: the card ids it triggered on, one per time (the same card twice: twice), so `srcs.length` is how many times it happened. `of`: the cards that caused it, when not the card itself (the creature that entered). Cards with the same `ref`, `when`, `i`, `owner` and `flipped` are one item.
 
 What counts as each event (a seat's cards: the Survivors; the others: the Horde):
 
@@ -169,7 +169,9 @@ What counts as each event (a seat's cards: the Survivors; the others: the Horde)
 
 ```js
 export function readEffects(effect, name = '') → { steps: [step], check };
-export function planStep(s, db, item, step, n) → { label, n, edit, guess, actions, missing };
+export function planStep(s, db, item, step, n, picked) → { label, n, edit, guess, actions, missing, pick };
+export function splitHands(s, db, items) → items;      // a line per Survivor who chooses from their own hand
+export const stepsOf = (item, steps) → steps;          // the steps that line shows
 export function pickToken(s, db, item, step) → ref | null;
 ```
 
@@ -181,9 +183,13 @@ export function pickToken(s, db, item, step) → ref | null;
   - `pump` `{ on, p, t, kw: [] }` until end of turn
   - `destroy`, `exile`, `bounce`, `tap` `{ on }` for groups, and for the card itself ("sacrifice this creature")
   - `damage` `{ on, n }` to a group of creatures: those with that much toughness or less die
+  - `pick` `{ on | hand, who, n, upTo, each, then }`: a player chooses `n` cards, and `then` (any step above, or `sacrifice`, `discard`, `fight`) is done to them. Targets have `on` (which cards qualify); sacrifices, discards and "exiles two permanents they control" have `who` (whose cards) too. `each`: every Survivor, not one of them
+  - `exiletop` `{ who, n }`: the top of a library
   - `proliferate` `{}`, `ability` `{ key, n }` (an `abilities.js` key: scry, reveal the top 4…)
 - `who`: `'you'`, `'opp'`, `'each'` or `'that'` ("that player": on an upkeep, combat or end step the one whose turn it is, else the opponent). `on`: `'self'`, `'of'` (the card that caused it), or a group: `{ other, who, filter, not, types }`: a `parseSubject` result; `not`: subtypes left out ("non-Dinosaur", "except for Krakens"); `types`: `'creature'` (default), `'permanent'`, `'nonland'`, `'artifact'`, `'enchantment'`.
 - Life is shared: what makes the Survivors lose life is `LIFE`; what makes the Horde lose life is `DAMAGE_HORDE`. "Each" is both sides. The Horde gains life only if it has a life total.
+- A `pick` step's plan has `pick: { pool, need, upTo, chosen }`: the cards that qualify, how many are needed (never more than there are), and the valid ones of `picked`. No `actions` until enough are chosen; when every card has to go, all are chosen already. The table doesn't judge hexproof, ward or who may choose.
+- Hands are private, so `splitHands` gives each Survivor with cards in hand their own line (`part`: their seat) and leaves the rest of the effect on a line with `part: ''`.
 - `planStep`: what the step does now. `n`: the number to use; left out, the printed or counted one times `item.srcs.length`. `edit`: it has a number worth a stepper. `guess`: the number isn't known and starts at 1. `actions`: ordinary actions, in order; empty when there's nothing to do. `label`: plain English for the button line, with the number in it ("Create 3 Eldrazi Spawn", "Survivors lose 4 life"). `missing`: the token's card data isn't loaded: the panel finds it and passes the step again with `ref`.
 - `pickToken`: the token among the card's related ones (`db[ref].parts`) that fits by name, power and toughness; the same token already used by the Horde's deck or on the board is preferred, so they stack.
 
@@ -210,16 +216,17 @@ A player sees the Horde's lines and their own cards'. Applying sends `TRIGGER_DO
 
 Counted over the 538 different cards in the bundled Horde decks (2026-12-14). Cascade, discover, surveil and investigate appear in none of them, so those are for the Survivors' decks.
 
-Read now, as To do lines: triggers for enter, attack, die, damage, cast, upkeep, combat and end step, and instants and sorceries. Of about 300 such effects, half are read whole, a sixth in part (the rest of the text says "Check the card"), and the others show only as a reminder.
+Read now, as To do lines: triggers for enter, attack, die, damage, cast, upkeep, combat and end step, and instants and sorceries. Of about 300 such effects, nearly two thirds are read whole; the others say "Check the card" or "This one is up to you".
 
 | What the cards do | Now |
 | --- | --- |
 | Create tokens, life loss and gain, poison, counters, bonuses until end of turn, proliferate | Apply |
-| Destroy, exile, return or damage a whole group | Apply |
-| Draw, mill, scry, "reveal the top…" | Apply |
-| "Target creature…" (destroy, fight, bonuses) | Reminder |
-| Discard (13 cards) and annihilator (8), other "sacrifices…" | Reminder |
-| "That many" tied to damage dealt, "divided as you choose" | Reminder |
+| Destroy, exile, return or damage a whole group (also "with flying", "with power 4 or greater", "attacking") | Apply |
+| Targets: destroy, exile, return, tap, damage, counters, bonuses, fights | Choose the card, Apply |
+| Sacrifice (annihilator), discard, exile from hand | Choose the cards, Apply |
+| Draw, mill, scry, "reveal the top…", ingest, "that many" from damage | Apply |
+| "Choose a creature type", "choose one", copies of other cards, returning cards from a graveyard | Reminder |
+| "Any target", "divided as you choose" | Damage to a player only, or a reminder |
 | Activated abilities ("{2}, {T}: …") | By hand |
 
-Suggested order: sacrifice and discard for the Survivors (a small chooser on their own cards), then targets (click the card the effect hits), then "that many" from damage.
+Suggested order: "choose one" and "choose a creature type" (a choice on the line), then returning cards from a graveyard, then activated abilities in the card's menu.
