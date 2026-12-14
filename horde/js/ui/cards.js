@@ -1,23 +1,18 @@
-// What can be done with a card: its buttons, its menu, attaching, and the Horde's library and graveyard menus.
-import { shuffle } from '../deck.js';
+// What can be done with a card: playing it, turning it over, attaching it, its buttons, and what a click on it does.
+// Its menu: cardmenu.js. The piles' menus: pilemenus.js.
 import { db } from '../scryfall.js';
-import { KW_TOGGLES, isArea, kwName, seatOf, zoneOf } from '../game.js';
-import { attackTaps, autoLane, canTurnOver, defender, face, isFaceDown, isWalker, kwOn, kwState } from '../rules.js';
-import { $, wait } from './dom.js';
-import { mySeat, store } from './store.js';
-import { dispatch, step } from './dispatch.js';
-import { renderAll } from './render.js';
-import { toast } from './fx.js';
+import { isArea, zoneOf } from '../game.js';
+import { face, isFaceDown } from '../rules.js';
+import { store } from './store.js';
+import { dispatch } from './dispatch.js';
 import { enterMain } from './turn.js';
 import { openMenu } from './menu.js';
-import { openViewer } from './panels.js';
+import { openCardMenu, playItems } from './cardmenu.js';
 import { chooseBlocker } from './dock.js';
-import { afterContinue, revealAck } from './reveal.js';
-import { clickAction, pileClickAction, playChoices, toTurn } from './clickrules.js';
-import { allCopies } from '../copies.js';
-import { areaTargets, attachable } from './droprules.js';
-import { runPlan } from './drag.js';
+import { clickAction, toTurn } from './clickrules.js';
+import { attachable } from './droprules.js';
 import { selIds } from './select.js';
+import { handCardFor } from './handhover.js';
 
 /* =================== card actions =================== */
 // `undoable` false: part of an undo step already begun (a drag's later steps).
@@ -31,7 +26,7 @@ export function castIds(ids, undoable = true) {
 }
 
 // An instant or sorcery, on the face it shows (the back of Agadeem's Awakening is a land). Face down, it's a permanent.
-const isSpell = c => isFaceDown(db, c) ? false : db[c.ref]?.back ? /\b(Instant|Sorcery)\b/.test(face(db, c).type || '') : c.spell;
+export const isSpell = c => isFaceDown(db, c) ? false : db[c.ref]?.back ? /\b(Instant|Sorcery)\b/.test(face(db, c).type || '') : c.spell;
 
 // Turn a card over (button, menu, F): a double-faced card transforms, any other turns face down or up.
 // It works while the Horde plays its turn, without an undo step then, so Undo still takes back the whole turn.
@@ -57,10 +52,6 @@ export function playChooser(id, x, y) {
   const c = store.state?.cards[id];
   if (!c) return;
   openMenu(x, y, { title: c.name, items: playItems(c, () => [id]) });
-}
-// The ways to play `c` from an area, as menu items; `ids(k)` the cards each one plays.
-function playItems(c, ids) {
-  return playChoices(db[c.ref], c).map(ch => ({ label: ch.label, hint: ch.hint, kbd: ch.kbd, fn: k => playAs(ids(k), ch.flipped) }));
 }
 
 export function afterResolve() {
@@ -88,171 +79,6 @@ document.addEventListener('click', e => {
   }
 });
 
-// `pile`: how many of `ids` are the clicked pile; the rest are its other copies ("Apply to all").
-// `many`: `ids` are a box selection (several different cards), so items for one card only are left out.
-export function itemsFor(ids, zone, pile = ids.length, many = false) {
-  const c = store.state.cards[ids[0]];
-  const I = (label, fn, extra = {}) => ({ label, fn, ...extra });
-  const mv = (to, pos) => k => dispatch({ t: 'MOVE', ids: ids.slice(0, k), to, pos });
-  const out = [];
-  // Double-faced cards: turn to the other face, in any zone (a hand card is then played on that face).
-  // Any other card can be turned face down on the battlefield or in a hand (and played face down).
-  const d = db[c.ref];
-  if (many) { /* one card's face: F on it, or its own menu */ }
-  else if (d?.back) out.push(I(`Transform to ${c.flipped ? d.name.split(' // ')[0] : d.back.name}`, () => flipCard(c.id), { kbd: 'F' }));
-  else if (canTurnOver(db, c, zone)) out.push(I(c.flipped ? 'Turn face up' : 'Turn face down', () => flipCard(c.id), { kbd: 'F' }));
-  if (c.commander && zone !== 'command' && !many) out.push(I('Return to command zone', mv('command')));
-  if (zone === 'battlefield' && ids.length) {
-    if (!c.owner && store.state.seats?.[mySeat()]) out.push(I(c.orig === mySeat() ? 'Take it back' : 'Gain control of it', k => dispatch({ t: 'TAKE', ids: ids.slice(0, k), seat: mySeat(), to: 'battlefield' })));
-    else if (c.owner && c.orig !== undefined) out.push(I('Give it back', k => dispatch({ t: 'TAKE', ids: ids.slice(0, k), seat: c.orig || undefined, to: 'battlefield' })));
-  }
-  if (zone === 'battlefield' && c.owner) {
-    const cur = c.lane || autoLane(db, c);
-    for (const [ln, label] of [['cre', 'Creatures'], ['land', 'Lands'], ['oth', 'Other permanents']])
-      if (ln !== cur) out.push(I(`Move to the ${label} lane`, k => dispatch({ t: 'LANE', ids: ids.slice(0, k), lane: ln === autoLane(db, c) ? null : ln })));
-  }
-  if (zone === 'battlefield' && pile === 1) {
-    if (c.attachedTo) out.push(I(`Unattach from ${store.state.cards[c.attachedTo]?.name || 'it'}`, () => dispatch({ t: 'ATTACH', id: c.id, host: null })));
-    else if (!c.creature || isAttachable(c)) out.push(I('Attach to…', () => chooseHost(c.id), { hint: 'Aura, Equipment' }));
-  }
-  if (zone === 'battlefield') {
-    out.push(I(c.tapped ? 'Untap' : 'Tap', k => dispatch({ t: 'TAP', ids: ids.slice(0, k), v: !c.tapped }), { kbd: 'T' }));
-    if (c.creature) {
-      out.push(I('Add +1/+1 counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1 })));
-      if (c.counters) out.push(I(c.counters > 0 ? 'Remove +1/+1 counter' : 'Remove −1/−1 counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: c.counters > 0 ? -1 : 1 })));
-      else out.push(I('Add −1/−1 counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1 })));
-    }
-    if (isWalker(db, c)) {
-      out.push(I('+1 loyalty', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1, kind: 'loyalty' }), { kbd: '+' }));
-      out.push(I('−1 loyalty', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1, kind: 'loyalty' }), { kbd: '−' }));
-    }
-    out.push(I('Add a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1, kind: 'generic' }), { hint: c.marks ? '◆ ' + c.marks : 'any kind' }));
-    if (c.marks) out.push(I('Remove a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1, kind: 'generic' })));
-    if (c.owner && c.creature && store.state.phase === 'survivors' && (c.attacking || !defender(store.state, db, c)))
-      out.push(I(c.attacking ? 'Stop attacking' : 'Attack the Horde', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: !c.attacking }, false)));
-    if (store.state.phase === 'combat' && c.creature && !c.owner) {
-      out.push(c.attacking
-        ? I('Remove from combat', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: false }))
-        : I('Add to the attack', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: true, tap: attackTaps(store.state, db, ids.slice(0, k)) })));
-      if (c.attacking) out.push(I(c.blocked ? 'Unblock' : 'Block', k => dispatch({ t: 'BLOCK', ids: ids.slice(0, k), v: !c.blocked })));
-    }
-    if (c.creature) {
-      out.push({ head: 'Abilities' });
-      for (const kw of KW_TOGGLES) out.push(abilityItem(ids, kw));
-    }
-    out.push('sep');
-    out.push(I(c.creature ? 'Destroy' : 'Destroy / sacrifice', mv('graveyard'), { danger: true, kbd: 'D' }));
-    out.push(I('Exile', mv('exile'), { kbd: 'E' }));
-    out.push(areaItem(ids));
-    out.push(c.owner ? I('Return to hand', mv('hand')) : I('Return to Horde hand', mv('hand'), { hint: 'recast next turn' }));
-    out.push(I('Put on top of library', mv('library', 'top')));
-    out.push(I('Put on bottom of library', mv('library', 'bottom')));
-    if (c.token && !many) { out.push('sep'); out.push(I('Create more of this token', k => dispatch({ t: 'CREATE', ref: c.ref, name: c.name, creature: c.creature, n: k, owner: c.owner }))); }
-  } else if (zone === 'stack') {
-    out.push(I('Resolved', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id }).then(afterResolve); }));
-    out.push(I('Countered', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id, countered: true }).then(afterResolve); }));
-    out.push(I('Exile it', () => { dispatch({ t: 'MOVE', ids: [c.id], to: 'exile' }).then(afterResolve); }));
-  } else if (zone === 'reveal') {
-    return out.filter(it => it.kbd === 'F');
-  } else {
-    // hand, graveyard, exile, library, an area (any card in an area can be played from it, face up,
-    // transformed or face down: playChoices)
-    if (isArea(zone)) out.push(...playItems(c, k => ids.slice(0, k)));
-    else out.push(I(c.owner ? (isSpell(c) ? 'Cast it' : zone === 'hand' || zone === 'command' ? 'Play it' : 'Put onto the battlefield')
-      : isSpell(c) ? 'Cast it now' : 'Put onto the battlefield', k => castIds(ids.slice(0, k))));
-    if (zone !== 'hand') out.push(I(c.owner ? 'Put into hand' : "Put into Horde's hand", mv('hand')));
-    if (zone !== 'graveyard') out.push(I(zone === 'hand' ? 'Discard' : 'Put into graveyard', mv('graveyard'), { danger: zone === 'hand' }));
-    if (zone !== 'exile') out.push(I('Exile', mv('exile')));
-    out.push(areaItem(ids));
-    if (zone === 'exile' || isArea(zone)) {        // suspend, time counters, adventures…
-      out.push(I('Add a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1, kind: 'generic' }), { hint: c.marks ? '◆ ' + c.marks : '' }));
-      if (c.marks) out.push(I('Remove a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1, kind: 'generic' })));
-    }
-    out.push(I('Put on top of library', mv('library', 'top')));
-    out.push(I('Put on bottom of library', mv('library', 'bottom')));
-  }
-  return out;
-}
-
-// "Move to area ›": a submenu of the areas on each board you may change (yours, the Horde's; offline every
-// seat's), each board's areas then "New area" (droprules.js areaTargets: the drops they'd be).
-function areaItem(ids) {
-  return { label: 'Move to area', sub: k => {
-    const c = store.state?.cards[ids[0]];
-    return c && { title: k > 1 ? `Move ${k} cards to…` : `Move ${c.name} to…`, items: areaItems(() => ids.slice(0, k)) };
-  } };
-}
-// The grouped area lines as menu items. `ids()` is read when one is picked (a library's top may have changed),
-// and the drop is planned again then.
-export function areaItems(ids) {
-  const s = store.state, me = mySeat(), items = [];
-  for (const g of areaTargets(s, db, ids(), me, !!store.online)) {
-    items.push({ head: g.head });
-    for (const ln of g.lines) items.push({ label: ln.label, hint: ln.n == null ? '+' : `${ln.n} card${ln.n === 1 ? '' : 's'}`, fn: () => {
-      const now = areaTargets(store.state, db, ids(), me, !!store.online).find(x => x.side === g.side)?.lines.find(x => x.zone === ln.zone);
-      if (now) runPlan(now.plan);
-    } });
-  }
-  return items;
-}
-
-// Keyword abilities on a card, as switches in its menu: checked when the card has it now, with where that
-// comes from. A click flips it for this card; landing back on what its side and text give unsets it.
-function abilityItem(ids, kw) {
-  const c = store.state.cards[ids[0]];
-  const { on, from } = kwState(store.state, db, c, kw), auto = kwOn(store.state, db, { ...c, kw: undefined }, kw);
-  return { label: kwName(kw), toggle: true, check: on, hint: `${on ? 'On' : 'Off'} · ${kwSource(store.state, c, from)}`,
-    fn: k => dispatch({ t: 'KW', ids: ids.slice(0, k), kw, on: !on === auto ? null : !on }) };
-}
-/** Where a card's ability comes from, for the card menu and the hover preview. */
-export function kwSource(s, c, from) {
-  if (from === 'card') return 'set by hand';
-  if (from === 'text') return 'card text';
-  const seat = c.owner && seatOf(s, c.owner);
-  return !c.owner ? "the Horde's setting" : seat?.name ? `${seat.name}'s setting` : "their side's setting";
-}
-
-// Auras and Equipment can be attached to a permanent: from the card menu, or by dropping them on it.
-export function isAttachable(c) { return attachable(db, c); }
-export function attachTo(id, host) {
-  return dispatch({ t: 'ATTACH', id, host, aura: /\bAura\b/.test(db[store.state.cards[id].ref]?.type || '') });
-}
-function chooseHost(id) {
-  const c = store.state.cards[id];
-  const bf = [...(store.state.seats?.[mySeat()]?.zones.battlefield || []), ...store.state.zones.battlefield,
-    ...Object.values(store.state.seats || {}).filter(st => st.id !== mySeat()).flatMap(st => st.zones.battlefield)];
-  const hosts = bf.map(i => store.state.cards[i]).filter(h => h.id !== id && !h.attachedTo && (h.creature || !isAttachable(h)));
-  hosts.sort((a, b) => b.creature - a.creature);
-  const whose = h => h.owner ? (h.owner === mySeat() ? 'yours' : seatOf(store.state, h.owner)?.name || '') : 'Horde';
-  const seen = new Set(), items = [];
-  for (const h of hosts) {                       // one line per kind of token, not one per copy
-    const k = h.token || !h.creature && /\bLand\b/.test(db[h.ref]?.type || '') ? h.ref + '|' + (h.owner || '') : h.id;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    items.push({ label: h.name, hint: whose(h), fn: () => attachTo(id, h.id) });
-  }
-  if (!items.length) { toast('Nothing on the battlefield to attach it to.'); return; }
-  openMenu(store.lastMenuAt[0], store.lastMenuAt[1], { title: `Attach ${c.name} to…`, items: items.slice(0, 30) });
-}
-
-export function openCardMenu(card, x, y) {
-  if (store.busy) return;
-  const pile = card._ids;
-  const c = store.state.cards[pile[0]];
-  if (!c) return;
-  const zone = zoneOf(store.state, pile[0]);
-  // A selected card: the menu acts on the whole selection, all of it to start with.
-  const sel = selIds(pile);
-  if (sel !== pile && sel.length > 1) {
-    openMenu(x, y, { title: 'Selected cards', max: sel.length, amt: sel.length, items: itemsFor(sel, zone, sel.length, true) });
-    return;
-  }
-  // A stack drawn as several piles: the clicked pile first, then every other copy, so "Apply to" can
-  // go past this pile up to all of them.
-  const ids = [...pile, ...allCopies(store.state, db, pile[0]).filter(id => !pile.includes(id))];
-  openMenu(x, y, { title: c.name, max: ids.length, pile: pile.length, items: itemsFor(ids, zone, pile.length) });
-}
-
 // A left click on a card (after the double-click window): its main action (see clickAction).
 // On a selected card, tapping reaches the whole selection (the clicked card says tap or untap).
 export function cardMainAction(card, x, y) {
@@ -270,7 +96,7 @@ export function cardMainAction(card, x, y) {
 
 // Right click (a long press on touch: drag.js): the card's full menu, at once.
 document.addEventListener('contextmenu', e => {
-  const card = e.target instanceof Element ? e.target.closest('.card') : null;
+  const card = e.target instanceof Element ? handCardFor(e.target) || e.target.closest('.card') : null;
   if (!card || card.classList.contains('ghost') || !card._ids || !store.state) return;
   e.preventDefault();
   // A Mac's Ctrl click also fires this as the button goes down: drag.js handles it when the button comes up.
@@ -278,59 +104,8 @@ document.addEventListener('contextmenu', e => {
   openCardMenu(card, e.clientX, e.clientY);
 });
 
-/* piles */
-// The Horde's library: a click, right click or long press (drag.js) opens its menu (M over it mills one).
-// Pressing and dragging any pile drags its top cards instead (drag.js).
-const libPile = $('#pile-library');
-libPile.addEventListener('click', e => {
-  if (!store.state || store.busy) return;
-  if (pileClickAction('library') === 'open') libraryMenu(e.clientX, e.clientY);
-});
-libPile.addEventListener('contextmenu', e => { e.preventDefault(); libraryMenu(e.clientX, e.clientY); });
-function libraryMenu(x, y) {
-  if (!store.state || store.busy) return;
-  const n = store.state.zones.library.length;
-  if (!n) return;
-  // It starts at the top bar's number (next to Deal / Mill), as dragging the library does.
-  const amt = Math.max(1, Math.min(n, Math.floor(+$('#dmg-num').value) || 1));
-  openMenu(x, y, {
-    title: 'Horde library', max: n, amt, items: [
-      { label: 'Mill', fn: k => dispatch({ t: 'MILL', n: k }), kbd: 'M' },
-      { label: 'Exile from the top', fn: k => dispatch({ t: 'MOVE', ids: store.state.zones.library.slice(0, k), to: 'exile' }) },
-      // Into an area on a board you may change (yours, the Horde's; offline any seat's): a submenu by board.
-      { label: k => `Exile the top ${k > 1 ? k : 'card'} to`, sub: k => ({ title: `Exile the top ${k > 1 ? `${k} cards` : 'card'} to…`,
-        items: areaItems(() => store.state.zones.library.slice(0, k)) }) },
-      { label: 'Draw into Horde hand', fn: k => dispatch({ t: 'DRAW', n: k }), hint: 'cast next turn' },
-      { label: 'Reveal and cast now', fn: async k => {
-        store.busy = true;
-        try {
-          // Each card is shown big until someone presses Continue (see reveal.js).
-          for (let i = 0; i < k; i++) {
-            if (!(await dispatch({ t: 'REVEAL' }, i === 0)).before || !await revealAck()) return;
-            await afterContinue();
-          }
-          await wait(400); await step({ t: 'CAST_REVEALED' });
-        } finally { store.busy = false; renderAll(store.state); }
-      } },
-      'sep',
-      { label: 'Search the library', fn: () => openViewer('library') },
-      { label: 'Shuffle', fn: () => dispatch({ t: 'SHUFFLE', order: shuffle(store.state.zones.library) }) },
-    ],
-  });
+// Auras and Equipment can be attached to a permanent: from the card menu, or by dropping them on it.
+export function isAttachable(c) { return attachable(db, c); }
+export function attachTo(id, host) {
+  return dispatch({ t: 'ATTACH', id, host, aura: /\bAura\b/.test(db[store.state.cards[id].ref]?.type || '') });
 }
-// Graveyard menu: look, or shuffle X random cards back into the library.
-function pickRandom(list, k) { return shuffle(list).slice(0, k); }
-export function graveyardMenu(e, seatId) {
-  const zs = seatId ? store.state.seats?.[seatId]?.zones : store.state.zones;
-  if (!zs) return;
-  const n = zs.graveyard.length;
-  const items = [{ label: 'Look at the graveyard', fn: () => openViewer(seatId ? { seat: seatId, zone: 'graveyard' } : 'graveyard') }];
-  if (n) items.push({ label: 'Shuffle at random into the library', hint: 'X cards', fn: k => {
-    const z = seatId ? store.state.seats[seatId].zones : store.state.zones;          // read again: it may have changed
-    const ids = pickRandom(z.graveyard, Math.min(k, z.graveyard.length));
-    dispatch({ t: 'GY_TO_LIBRARY', ids, order: shuffle([...z.library, ...ids]) });
-  } });
-  openMenu(e.clientX, e.clientY, { title: seatId ? `${store.state.seats[seatId].name}'s graveyard` : 'Horde graveyard', max: Math.max(1, n), items });
-}
-$('#pile-graveyard').addEventListener('click', e => { if (store.state && !store.busy) graveyardMenu(e, null); });
-$('#pile-exile').addEventListener('click', () => store.state && openViewer('exile'));

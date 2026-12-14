@@ -1,7 +1,7 @@
 // The game reducer (horde/js/game.js): one or more tests per action.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reduce, status, canAttack, survivorSick, seatOf, seatEntries, reseat } from '../horde/js/game.js';
+import { blockersOf, reduce, status, survivorSick, seatOf, seatEntries, reseat } from '../horde/js/game.js';
 import { card, token, game, run, skipSetup, castTop, idOf, idsOf, zoneOf } from './helpers.js';
 
 const zombie = token('Zombie');
@@ -199,19 +199,6 @@ test('ORDER puts cards just before or after another card', () => {
 });
 
 /* ----- combat ----- */
-
-test('only creatures that can attack: haste rules and "can\'t attack"', () => {
-  let s = skipSetup(game([titan, zombie]));
-  s = run(s, { t: 'START_HORDE_TURN' });
-  s = castTop(s, 2);
-  const t = s.cards[idOf(s, 'Grave Titan')], z = s.cards[idOf(s, 'Zombie')];
-  assert.ok(canAttack(s, t));                                        // deck haste: all
-  s.deck.haste = 'tokens';
-  assert.ok(!canAttack(s, t) && canAttack(s, z));
-  s.deck.haste = 'none';
-  assert.ok(!canAttack(s, z));
-  assert.ok(canAttack(s, { ...t, cantAttack: true, enteredTurn: 0 }));    // the "d" flag is Defender: rules.js
-});
 
 test('a full Horde attack: blocks, deaths, damage, then the Survivors untap and draw', () => {
   let s = withSeat(skipSetup(game([titan, zombie, zombie])));
@@ -501,6 +488,22 @@ test('mulligan, then keep with cards on the bottom', () => {
   assert.equal(seat().zones.library.at(-1), bottom);
 });
 
+test('SEAT_TOP: a seat reveals its top card on and off; a new deck, a bad value or an unknown seat change nothing', () => {
+  let s = withSeat(game([zombie]), 0);
+  assert.ok(!s.seats.s1.topUp);                                        // old and new states: off
+  s = run(s, { t: 'SEAT_TOP', seat: 's1', on: true });
+  assert.equal(s.seats.s1.topUp, true);
+  assert.match(s.log.at(-1).msg, /top card of their library revealed/);
+  const logged = s.log.length;
+  assert.equal(run(s, { t: 'SEAT_TOP', seat: 's1', on: true }).log.length, logged);    // no change, no log line
+  assert.deepEqual(run(s, { t: 'SEAT_TOP', seat: 's1', on: 'yes' }), s);
+  assert.deepEqual(run(s, { t: 'SEAT_TOP', seat: 'nobody', on: false }), s);
+  assert.equal(run(s, { t: 'SEAT_TOP', seat: 's1', on: false }).seats.s1.topUp, false);
+  // bringing a deck (a rematch too) starts with it off
+  s = run(s, { t: 'SEAT_DECK', seat: 's1', entries: [{ ref: 'c', name: 'C' }], order: [0], hand: 0 });
+  assert.equal(s.seats.s1.topUp, false);
+});
+
 test('a mulligan with a stale library order is ignored', () => {
   const s = withSeat(game([zombie]), 0);
   assert.deepEqual(run(s, { t: 'SEAT_MULLIGAN', seat: 's1', order: [1, 2, 3] }), s);
@@ -652,4 +655,195 @@ test('a hand card turned to its other face is played on that face; other moves t
   assert.equal(s.cards[cmd].flipped, true, 'a commander too');
   s = run(s, { t: 'FLIP', ids: [a] }, { t: 'MOVE', ids: [a], to: 'battlefield' }, { t: 'MOVE', ids: [cmd], to: 'graveyard' });
   assert.equal(s.cards[cmd].flipped, false, 'leaving the battlefield: front face');
+});
+
+/* ----- several blockers on one attacker ----- */
+
+function gang() {
+  let s = withSeat(skipSetup(game([titan])), 3);
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 1);
+  const t = idOf(s, 'Grave Titan'), [w1, w2, w3] = s.seats.s1.zones.battlefield;
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [t] }, { t: 'BLOCK', ids: [t], v: true, by: w1, also: [w2] });
+  return { s, t, w1, w2, w3 };
+}
+const noDangling = s => {
+  for (const c of Object.values(s.cards)) {
+    for (const b of [c.blockedBy, ...(c.blockedAlso || [])]) if (b != null) assert.equal(s.cards[b]?.blocking, c.id);
+    if (c.blocking) assert.ok([s.cards[c.blocking].blockedBy, ...(s.cards[c.blocking].blockedAlso || [])].includes(c.id));
+  }
+};
+
+test('BLOCK with also: two blockers on one attacker', () => {
+  const { s, t, w1, w2 } = gang();
+  assert.equal(s.cards[t].blockedBy, w1);
+  assert.deepEqual(s.cards[t].blockedAlso, [w2]);
+  assert.equal(s.cards[w1].blocking, t);
+  assert.equal(s.cards[w2].blocking, t);
+  assert.ok(s.cards[t].blocked);
+  assert.equal(blockersOf(s.cards[t]).length, 2);
+  noDangling(s);
+});
+
+test('re-blocking frees every old blocker; unblocking frees them all', () => {
+  let { s, t, w1, w2, w3 } = gang();
+  s = run(s, { t: 'BLOCK', ids: [t], v: true, by: w3 });
+  assert.equal(s.cards[t].blockedBy, w3);
+  assert.equal(s.cards[t].blockedAlso, undefined);
+  assert.equal(s.cards[w1].blocking ?? null, null);
+  assert.equal(s.cards[w2].blocking ?? null, null);
+  noDangling(s);
+  s = run(gang().s, { t: 'BLOCK', ids: [t], v: false });
+  assert.ok(!s.cards[t].blocked && s.cards[t].blockedBy == null && s.cards[t].blockedAlso === undefined);
+  assert.equal(s.cards[w1].blocking ?? null, null);
+  assert.equal(s.cards[w2].blocking ?? null, null);
+});
+
+test('a blocker that leaves: the rest still block (promoted); the last leaving keeps it blocked', () => {
+  let { s, t, w1, w2 } = gang();
+  s = run(s, { t: 'MOVE', ids: [w1], to: 'graveyard' });
+  assert.equal(s.cards[t].blockedBy, w2);
+  assert.equal(s.cards[t].blockedAlso, undefined);
+  assert.ok(s.cards[t].blocked);
+  noDangling(s);
+  s = run(s, { t: 'MOVE', ids: [w2], to: 'graveyard' });
+  assert.ok(s.cards[t].blocked);
+  assert.equal(s.cards[t].blockedBy, null);
+  noDangling(s);
+});
+
+test('moving one of several blockers to another attacker keeps the first blocked', () => {
+  let s = withSeat(skipSetup(game([titan, zombie])), 2);
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie'), [w1, w2] = s.seats.s1.zones.battlefield;
+  s = run(s, { t: 'BEGIN_COMBAT', ids: [t, z] }, { t: 'BLOCK', ids: [t], v: true, by: w1, also: [w2] },
+    { t: 'BLOCK', ids: [z], v: true, by: w2 });
+  assert.equal(s.cards[t].blockedBy, w1);
+  assert.equal(s.cards[t].blockedAlso, undefined);
+  assert.ok(s.cards[t].blocked);
+  assert.equal(s.cards[w2].blocking, z);
+  noDangling(s);
+  s = run(s, { t: 'BLOCK', ids: [z], v: true, by: w1 });             // w1 was the last blocker on the Titan
+  assert.ok(!s.cards[t].blocked);
+  noDangling(s);
+});
+
+test('a blocker taken by the Horde, and the end of combat, leave no dangling ids', () => {
+  let { s, t, w1, w2 } = gang();
+  s = run(s, { t: 'TAKE', ids: [w1], seat: null, to: 'battlefield' });
+  assert.equal(s.cards[t].blockedBy, w2);
+  noDangling(s);
+  s = run(s, { t: 'END_COMBAT', damage: 0 });
+  assert.ok(!s.cards[t].blocked && s.cards[t].blockedBy == null && s.cards[t].blockedAlso === undefined);
+  assert.equal(s.cards[w2].blocking ?? null, null);
+});
+
+test('an attacker leaving frees all its blockers', () => {
+  let { s, t, w1, w2 } = gang();
+  s = run(s, { t: 'MOVE', ids: [t], to: 'graveyard' });
+  assert.equal(s.cards[w1].blocking ?? null, null);
+  assert.equal(s.cards[w2].blocking ?? null, null);
+});
+
+/* ----- Clone and copies ----- */
+
+test('CLONE makes n tokens that copy a card, for the Horde or a Survivor', () => {
+  let s = withSeat(skipSetup(game([titan])), 1);
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 1);
+  const t = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'COUNTER', ids: [t], d: 2 }, { t: 'TAP', ids: [t], v: true }, { t: 'CLONE', id: t, n: 2 }, { t: 'CLONE', id: t, n: 1, owner: 's1' });
+  const copies = idsOf(s, 'Grave Titan').filter(id => id !== t);
+  assert.equal(copies.length, 3);
+  const mine = copies.filter(id => s.cards[id].owner === 's1');
+  assert.equal(mine.length, 1);
+  for (const id of copies) {
+    const c = s.cards[id];
+    assert.ok(c.token && c.creature && !c.spell && !c.flashback && !c.tapped && c.counters === 0 && !c.flipped);
+    assert.equal(c.ref, s.cards[t].ref);
+  }
+  assert.equal(s.zones.battlefield.filter(id => s.cards[id].token).length, 2);
+  assert.ok(s.seats.s1.zones.battlefield.includes(mine[0]));
+  assert.match(s.log.at(-2).msg, /Cloned 2× Grave Titan for the Horde/);
+  s = run(s, { t: 'MOVE', ids: [copies[0]], to: 'graveyard' });
+  assert.equal(s.cards[copies[0]], undefined);                        // tokens vanish
+});
+
+test('CLONE copies the back face of a double-faced card only when told it is one', () => {
+  let s = castTop(run(skipSetup(game([titan])), { t: 'START_HORDE_TURN' }), 1);
+  const t = idOf(s, 'Grave Titan');
+  s = run(s, { t: 'FLIP', ids: [t], dfc: true }, { t: 'CLONE', id: t, n: 1, dfc: true }, { t: 'CLONE', id: t, n: 1 });
+  const [c1, c2] = idsOf(s, 'Grave Titan').filter(id => id !== t);
+  assert.ok(s.cards[c1].flipped);
+  assert.ok(!s.cards[c2].flipped);
+  assert.deepEqual(reduce(s, { t: 'CLONE', id: 9999, n: 1 }), s);
+});
+
+function copier() {
+  let s = withSeat(skipSetup(game([titan, zombie])), 1);
+  s = castTop(run(s, { t: 'START_HORDE_TURN' }), 2);
+  const t = idOf(s, 'Grave Titan'), z = idOf(s, 'Zombie'), w = s.seats.s1.zones.hand[0];   // a real card, not a token
+  s = run(s, { t: 'MOVE', ids: [w], to: 'battlefield' });
+  return { s, t, z, w };
+}
+
+test('COPY: a permanent takes another one\'s identity, keeps its counters, and gets its own back on leaving', () => {
+  let { s, t, z, w } = copier();
+  const was = { ...s.cards[w] };
+  s = run(s, { t: 'COUNTER', ids: [w], d: 1 }, { t: 'TAP', ids: [w], v: true }, { t: 'COPY', id: w, of: t });
+  const c = s.cards[w];
+  assert.equal(c.name, 'Grave Titan');
+  assert.equal(c.ref, s.cards[t].ref);
+  assert.ok(c.creature && c.tapped && c.counters === 1 && c.owner === 's1' && !c.token);
+  assert.deepEqual(c.copy, { ref: was.ref, name: was.name, creature: !!was.creature, spell: !!was.spell, cantAttack: !!was.cantAttack, flipped: false });
+  s = run(s, { t: 'COPY', id: w, of: z });                            // copying again keeps the first identity
+  assert.equal(s.cards[w].name, 'Zombie');
+  assert.equal(s.cards[w].copy.name, was.name);
+  s = run(s, { t: 'MOVE', ids: [w], to: 'hand' });
+  assert.equal(s.cards[w].name, was.name);
+  assert.equal(s.cards[w].ref, was.ref);
+  assert.equal(s.cards[w].copy, undefined);
+});
+
+test('COPY with of null stops being a copy; refused for cards off the battlefield or itself', () => {
+  let { s, t, w } = copier();
+  const was = s.cards[w].name;
+  s = run(s, { t: 'COPY', id: w, of: t }, { t: 'COPY', id: w, of: null });
+  assert.equal(s.cards[w].name, was);
+  assert.equal(s.cards[w].copy, undefined);
+  assert.deepEqual(reduce(s, { t: 'COPY', id: w, of: w }), s);
+  const hand = s.seats.s1.zones.hand[0];
+  assert.deepEqual(reduce(s, { t: 'COPY', id: hand, of: t }), s);
+  assert.deepEqual(reduce(s, { t: 'COPY', id: w, of: hand }), s);
+});
+
+test('COPY: the target\'s back face comes along when it is double-faced', () => {
+  let { s, t, w } = copier();
+  s = run(s, { t: 'FLIP', ids: [t], dfc: true }, { t: 'COPY', id: w, of: t, dfc: true });
+  assert.ok(s.cards[w].flipped);
+  s = run(s, { t: 'COPY', id: w, of: null });
+  assert.ok(!s.cards[w].flipped);
+});
+
+test('seatEntries uses what a copy really is', () => {
+  let { s, t, w } = copier();
+  const before = seatEntries(s, 's1');
+  s = run(s, { t: 'COPY', id: w, of: t });
+  assert.deepEqual(seatEntries(s, 's1'), before);
+});
+
+test('a copy token of a copy shows what the copied card shows', () => {
+  let { s, t, w } = copier();
+  s = run(s, { t: 'COPY', id: w, of: t }, { t: 'CLONE', id: w, n: 1, owner: 's1' });
+  const id = idsOf(s, 'Grave Titan').find(i => i !== t && i !== w);
+  assert.equal(s.cards[id].ref, s.cards[t].ref);
+  assert.equal(s.cards[id].copy, undefined);
+});
+
+test('a creature and the Aura token on it can be destroyed together', () => {
+  let s = run(game([card('Bear', { creature: true })]), { t: 'MOVE', ids: [1], to: 'battlefield' }, { t: 'CREATE', ref: 'role', name: 'Role', n: 1, creature: false });
+  const [bear, role] = s.zones.battlefield;
+  s = run(s, { t: 'ATTACH', id: role, host: bear, aura: true });
+  for (const a of [{ t: 'MOVE', ids: [bear, role], to: 'graveyard' }, { t: 'SBA', ids: [bear, role] }]) {
+    const r = run(s, a);
+    assert.deepEqual([r.zones.battlefield, r.zones.graveyard, r.cards[role]], [[], [bear], undefined]);
+  }
 });

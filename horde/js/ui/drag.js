@@ -12,7 +12,8 @@ import { myDisplayName, mySeat, store } from './store.js';
 import { $ } from './dom.js';
 import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
-import { afterResolve, cardMainAction, castIds, openCardMenu } from './cards.js';
+import { afterResolve, cardMainAction, castIds } from './cards.js';
+import { openCardMenu } from './cardmenu.js';
 import { closeMenu } from './menu.js';
 import { mullBottom } from './mydeck.js';
 import { hideZoom } from './zoom.js';
@@ -22,13 +23,14 @@ import { landAt } from '../view.js';
 import { LONG_PRESS_MS } from './clickrules.js';
 import { DRAG_PX, dropPlan, nextCount, pileSource } from './droprules.js';
 import { selIds, toggleCard } from './select.js';
+import { handCardFor } from './handhover.js';
 
 /* =================== sources =================== */
 // The Horde's piles are #pile-<zone>; a Survivor's carry data-pile="S:<seat>:<zone>".
 const pileKey = el => el.dataset.pile || el.id.replace(/^pile-/, '');
 function sourceAt(target) {
   if (target.closest('.act, button, input, .num-edit')) return null;     // a card's own controls do their own thing
-  const card = target.closest('.card');
+  const card = handCardFor(target) || target.closest('.card');          // in the hand, the enlarged card, not a neighbour passing under the pointer
   if (card) return card.classList.contains('ghost') || !card._ids ? null : { kind: 'card', el: card };
   const v = target.closest('#viewer.on .vcard');
   if (v) return { kind: 'vcard', el: v, id: +v.dataset.id };
@@ -179,7 +181,9 @@ function setCount(d, n) {
 function feedback(d) {
   const hit = hitAt(d.px, d.py);
   const plan = hit && planFor(d, hit.t);
-  const hot = plan ? hit.el : null, card = plan?.ok && hit.t.card != null && /^(Attach|Move here)/.test(plan.label) ? hit.card : null;
+  // A card played onto a lane lands in its own lane, so that lane is the hot one.
+  const lane = plan?.ok && plan.lane && hit.el.closest('.dock-board') ? document.querySelector(`.dock-board .lane[data-lk="${plan.lane}"]`) : null;
+  const hot = plan ? lane || hit.el : null, card = plan?.ok && hit.t.card != null && /^(Attach|Move here)/.test(plan.label) ? hit.card : null;
   if (hot !== d.hot) d.hot?.classList.remove('drop-hot', 'drop-bad');
   hot?.classList.toggle('drop-hot', !!plan.ok);
   hot?.classList.toggle('drop-bad', !plan.ok);

@@ -1,19 +1,22 @@
 // Which cards stack together on a battlefield, and every copy of a card there ("Apply to all").
 // Pure (no DOM): view.js groups stacks with stackKey, the card menu reaches all copies with allCopies.
-import { autoLane } from './rules.js';
+import { autoLane, showsSick } from './rules.js';
 
-const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '');      // abilities set by hand keep a card out of a stack
+// Abilities and bonus settings made by hand keep a card out of a stack, and so does being a copy (of what: what it really is underneath).
+const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '') + (c.boost ? '|b:' + c.boost : '') + (c.copy ? '|copy:' + c.copy.ref : '');
 
 // The stack a battlefield card belongs to, or null if it never stacks. Horde tokens stack; on a Survivor
-// board (`seat`: its id) tokens and lands do, per lane. Cards differing in anything shown stay apart.
-export function stackKey(db, c, seat) {
+// board (`seat`: its id) tokens and lands do, per lane. Cards differing in anything shown stay apart; with the
+// state `s`, so do summoning-sick ones.
+export function stackKey(db, c, seat, s = null) {
+  const sick = s && showsSick(s, db, c) ? '|sick' : '';
   if (seat) {
     const ln = c.lane || autoLane(db, c);
     if (!c.token && ln !== 'land') return null;
-    return `${seat}:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${c.blocking || 0}|${ln}|${+!!c.flipped}|${c.marks || 0}|${kwKey(c)}`;
+    return `${seat}:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${c.blocking || 0}|${ln}|${+!!c.flipped}|${c.marks || 0}|${kwKey(c)}${sick}`;
   }
   if (!c.token) return null;
-  return `${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${+!!c.flipped}|${kwKey(c)}`;
+  return `${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${+!!c.flipped}|${kwKey(c)}${sick}`;
 }
 
 // Cards attached to a host on the battlefield, and their hosts: drawn together, so never stacked.
@@ -33,7 +36,7 @@ export function allCopies(s, db, id) {
   const seat = c.owner && s.seats?.[c.owner]?.zones.battlefield.includes(id) ? c.owner : null;
   const list = seat ? s.seats[seat].zones.battlefield : s.zones.battlefield;
   if (!list.includes(id)) return [id];
-  const tied = attachments(s), k = stackKey(db, c, seat);
+  const tied = attachments(s), k = stackKey(db, c, seat, s);
   if (k == null || tied.has(id)) return [id];
-  return [id, ...list.filter(i => i !== id && !tied.has(i) && stackKey(db, s.cards[i], seat) === k)];
+  return [id, ...list.filter(i => i !== id && !tied.has(i) && stackKey(db, s.cards[i], seat, s) === k)];
 }

@@ -123,15 +123,18 @@
 <footer class="hud">
   <div class="hud-life"></div>
   <div class="hud-center">
-    <div class="phase" id="phase"></div>
+    <nav class="phasebar" id="phasebar" aria-label="Turn phases"></nav>
+    <div class="hud-row">
+    <div class="phase" id="phase" aria-live="polite"></div>
     <div class="combat-tools" id="combat-tools">
       <span>Horde bonus</span>
       <button class="step sm" data-anthem="-1">−</button><b id="anthem-num">+0</b><button class="step sm" data-anthem="1">+</button>
       <button class="chip" id="btn-all-attack" title="Every untapped Horde creature joins the attack (not defenders)">All attack</button><button class="chip" id="btn-block-all">Block all</button><button class="chip" id="btn-block-none">Clear blocks</button>
     </div>
     <button class="primary" id="btn-primary">…</button>
+    </div>
   </div>
-  <div class="hud-dmg"></div>
+  <div class="hud-dmg"><div class="my-mod" id="my-mod" hidden></div></div>
 </footer>
 
 <!-- The side panel: a "<" handle on the right edge opens it on hover (sidepanel.js). One <section data-tab> per tab. -->
@@ -159,7 +162,7 @@
   <section class="sp-tab" data-tab="keys">
     <div class="keys-grid">
       <h4>Anywhere</h4>
-      <p><kbd>Space</kbd> / <kbd>Enter</kbd><span>Main button (next step, take damage, end turn), or Continue on a revealed card</span></p>
+      <p><kbd>Space</kbd> / <kbd>Enter</kbd><span>Main button (next step, take damage, end turn). Or click a step on the phase bar to go to it, or Continue on a revealed card</span></p>
       <p><kbd>Ctrl/⌘ Z</kbd><span>Undo</span></p>
       <p><kbd>Esc</kbd><span>Close menus and panels, or clear the selection</span></p>
       <p><kbd>N</kbd><span>Draw a card (your deck)</span></p>
@@ -198,6 +201,10 @@
       <h4>The Horde's library</h4>
       <p><kbd>M</kbd><span>Mill one card (mouse over the library)</span></p>
       <p><kbd>Click</kbd><span>Library menu (exile, exile the top cards to an area on any board you may change, draw, reveal, search, shuffle)</span></p>
+      <h4>Your library</h4>
+      <p><kbd>Click</kbd><span>Library menu: draw, play the top card (no shuffle), look at the top cards (only you see them), keep the top card revealed to everyone, search, shuffle</span></p>
+      <h4>Your hand</h4>
+      <p><kbd>Mouse over</kbd><span>The card under the pointer grows; move one slot over to reach its neighbour</span></p>
       <h4>In a menu</h4>
       <p><kbd>letter</kbd><span>The item showing that letter</span></p>
     </div>
@@ -248,6 +255,7 @@ or
 <div class="modal" id="viewer">
   <div class="modal-card">
     <div class="drawer-head"><h3 id="viewer-title">Graveyard</h3><button class="x" data-close>✕</button></div>
+    <div class="viewer-search"><input type="search" id="viewer-q" placeholder="Search by name, type or text…" aria-label="Search these cards" autocomplete="off" spellcheck="false"></div>
     <div class="viewer-grid" id="viewer-grid"></div>
   </div>
 </div>

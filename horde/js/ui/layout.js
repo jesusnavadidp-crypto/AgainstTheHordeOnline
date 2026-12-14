@@ -2,6 +2,7 @@
 import { $ } from './dom.js';
 import { store } from './store.js';
 import { renderAll } from './render.js';
+import { refreshHand } from './handhover.js';
 import { RATIO, flowNeed, lanesNeed, largest, perLine, spreadIn } from '../stacks.js';
 
 /* =================== view size preferences =================== */
@@ -143,6 +144,7 @@ function fitHand() {
   row.style.setProperty('--hz', hz.toFixed(2));
   // Carousel: the cards beside a hovered card slide away so the big card covers none of them.
   row.style.setProperty('--push', Math.round(cw * (hz - 1) / 2 - ov + 10) + 'px');
+  refreshHand();                                              // cards came or went under a still pointer
 }
 // Two lanes: creatures on top; lands and other permanents side by side below, next to this board's drop
 // areas (areas.js). Each lane wraps.

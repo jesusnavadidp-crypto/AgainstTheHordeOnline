@@ -5,11 +5,12 @@ import { $, $$ } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { showSetup } from './setup.js';
 import { dispatch, undo } from './dispatch.js';
-import { itemsFor } from './cards.js';
+import { itemsFor } from './cardmenu.js';
 import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
 import { face, sideKw } from '../rules.js';
-import { KW_TOGGLES, areaOf, isArea, kwName } from '../game.js';
+import { KW_TOGGLES, areaOf, isArea, kwForSide, kwName } from '../game.js';
+import { matchesSearch } from './viewersearch.js';
 import { openPanel, panelOpen, togglePanel } from './sidepanel.js';
 
 let tokOwner = 'horde';       // who the Tokens tab creates tokens for
@@ -21,28 +22,49 @@ export function openTokens(owner = 'horde', by = 'user') {
 
 /* zone viewer */
 let viewerZone = null;
-export function openViewer(zone) {
+// `zone`: 'library' | …, or { seat, zone } for a Survivor's, or { seat?, zone: 'library', ids } for just those cards
+// ("Look at the top N": captured when opened, so only the ones still in the library show later).
+// `search`: focus the search box (a fine pointer only: on touch it would pop the keyboard, and typing focus swallows shortcuts).
+export function openViewer(zone, { search = false } = {}) {
   viewerZone = zone;
+  $('#viewer-q').value = '';
   $('#viewer').classList.add('on');
   renderViewer();
+  if (search && matchMedia('(pointer: fine)').matches) $('#viewer-q').focus({ preventScroll: true });
+}
+/** Look at the top `k` cards of a library (a Survivor's, or the Horde's with no seat). On this screen only: nothing is shuffled, sent or logged. */
+export function lookAtTop(seatId, k) {
+  const lib = (seatId ? store.state.seats?.[seatId]?.zones : store.state.zones)?.library;
+  if (lib?.length) openViewer({ ...(seatId ? { seat: seatId } : {}), zone: 'library', ids: lib.slice(0, Math.max(1, k)) });
 }
 export function renderViewer() {
-  const seat = typeof viewerZone === 'object' ? store.state.seats?.[viewerZone.seat] : null;
-  if (typeof viewerZone === 'object' && !seat) { $('#viewer').classList.remove('on'); return; }
-  const z = seat ? viewerZone.zone : viewerZone;
+  const seat = typeof viewerZone === 'object' && viewerZone.seat ? store.state.seats?.[viewerZone.seat] : null;
+  if (typeof viewerZone === 'object' && viewerZone.seat && !seat) { $('#viewer').classList.remove('on'); return; }
+  const z = typeof viewerZone === 'object' ? viewerZone.zone : viewerZone;
   const list = seat ? seat.zones[z] : store.state.zones[z];
   if (!list) { $('#viewer').classList.remove('on'); return; }           // an area that's gone (emptied)
-  const ids = z === 'library' ? list : [...list].reverse();
+  const top = typeof viewerZone === 'object' ? viewerZone.ids : null;
+  let ids = top ? top.filter(id => list.includes(id)) : z === 'library' ? list : [...list].reverse();
+  const total = ids.length, q = $('#viewer-q').value.trim();
+  if (q) ids = ids.filter(id => matchesSearch(db, store.state.cards[id], q));
   const area = isArea(z) && areaOf(store.state, z);
   const whose = !seat ? "the Horde's" : seat.id === mySeat() ? 'your' : `${seat.name}'s`;
-  $('#viewer-title').textContent = (area ? `${area.name} (${whose} area, newest first)`
+  $('#viewer-title').textContent = top ? `${top.length > 1 ? `Top ${top.length}` : 'Top card'} of ${!seat ? 'the Horde library' : seat.id === mySeat() ? 'your library' : `${seat.name}'s library`} · ${q ? `${ids.length} of ${total}` : total}`
+    : (area ? `${area.name} (${whose} area, newest first)`
     : seat ? `${seat.name}'s ${{ library: 'library (top first)', graveyard: 'graveyard', exile: 'exile', command: 'command zone' }[z]}`
-    : { library: 'Horde library (top first)', graveyard: 'Horde graveyard', exile: 'Exile' }[z]) + ` · ${ids.length}`;
+    : { library: 'Horde library (top first)', graveyard: 'Horde graveyard', exile: 'Exile' }[z]) + ` · ${q ? `${ids.length} of ${total}` : total}`;
   $('#viewer-grid').innerHTML = ids.length ? ids.map(id => {
     const c = store.state.cards[id], d = face(db, c);   // the face it shows: redrawn when it's turned over
     return `<div class="vcard" data-id="${id}">${d.img ? `<img src="${d.img}" alt="${esc(d.name || c.name)}" loading="lazy">` : ''}<span>${esc(d.name || c.name)}</span></div>`;
-  }).join('') : '<p style="color:var(--ink3)">Empty.</p>';
+  }).join('') : `<p style="color:var(--ink3)">${total ? `No cards match "${esc(q)}".` : 'Empty.'}</p>`;
 }
+$('#viewer-q').addEventListener('input', renderViewer);
+$('#viewer-q').addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    e.stopPropagation();
+    if (e.target.value) { e.target.value = ''; renderViewer(); } else $('#viewer').classList.remove('on');
+  } else if (e.key === 'Enter') e.target.blur();
+});
 $('#viewer-grid').addEventListener('click', e => {
   const v = e.target.closest('.vcard');
   if (!v) return;
@@ -70,7 +92,7 @@ export function renderAbilities() {
   if (!store.online && !seats.some(x => x.id === me)) seats.unshift({ id: me, name: myDisplayName() });
   const card = (seat, name, sub) => {
     const mine = !seat || seat.id === me, id = seat ? esc(seat.id) : '';
-    const rows = KW_TOGGLES.map(kw => {
+    const rows = KW_TOGGLES.filter(kw => kwForSide(kw, seat)).map(kw => {
       const v = sideKw(s, seat?.id, kw);
       const segs = KW_MODES.map(([m, label]) => `<button type="button" role="radio" aria-checked="${m === v}" class="${m === v ? 'on' : ''}"
         data-kw-seat="${id}" data-kw="${kw}" data-v="${m}"${mine ? '' : ' disabled'}>${label}</button>`).join('');

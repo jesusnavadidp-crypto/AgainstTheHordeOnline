@@ -1,8 +1,9 @@
 // Drawing the table after every change (life totals, phase, the primary button), the result screen and the HUD buttons.
 import { db } from '../scryfall.js';
-import { status } from '../game.js';
+import { status, survivorsTurn } from '../game.js';
 import { render, stalePlan } from '../view.js';
-import { allAttackers, attackTaps, combatHits as computeCombat } from '../rules.js';
+import { allAttackers, attackTaps } from '../rules.js';
+import { combatHits as computeCombat } from '../combat.js';
 import { $, $$ } from './dom.js';
 import { mySeat, SAVE, store } from './store.js';
 import { showSetup } from './setup.js';
@@ -12,7 +13,9 @@ import { renderViewer } from './panels.js';
 import { renderPanel } from './sidepanel.js';
 import { fitBoards, layoutTable, planStacks } from './layout.js';
 import { numberField } from './numedit.js';
-import { renderDock, survivorAttackDamage, survivorAttackers } from './dock.js';
+import { renderDock, survivorAttackDamage, survivorAttackers, survivorHasCreature } from './dock.js';
+import { renderPhaseBar } from './phasebar.js';
+import { SURVIVOR_PRIMARY_TEXT, survivorPrimary } from './phaserules.js';
 import { pruneAreas, renderAreas } from './areas.js';
 import { renderReveal, revealPending } from './reveal.js';
 import { renderHordeLife } from './hordelife.js';
@@ -20,14 +23,11 @@ import { refreshZoom } from './zoom.js';
 import { paintSel } from './select.js';
 
 /* =================== rendering =================== */
-const PHASE_TEXT = {
-  setup: s => `Setup · Survivors turn ${4 - s.setupLeft} of 3`,
-  'horde-ready': s => `Horde turn ${s.turn + 1} is coming`,
-  horde: s => `Horde turn ${s.turn}`,
-  resolve: s => `Horde turn ${s.turn} · resolve spells`,
-  main: s => `Horde turn ${s.turn} · main phase · add tokens and effects, then attack`,
-  combat: s => `Horde turn ${s.turn} · combat · declare blockers`,
-  survivors: s => `Survivors turn ${s.turn}`,
+// The small hint under the phase bar (the bar itself says whose turn it is and the step).
+const PHASE_HINT = {
+  resolve: 'Resolve the spells',
+  main: 'Add tokens and effects, then attack',
+  combat: 'Declare blockers',
 };
 
 // What combat does (see rules.js): the END_COMBAT payload for the current state.
@@ -48,6 +48,7 @@ export function renderAll(prev) {
   $('#hlife-box').classList.toggle('on', s.hordeLife !== null);
   renderDock(s);
   renderAreas(s);
+  renderPhaseBar(s);
   layoutTable();
   render(s, db, { me: mySeat(), seat: store.viewSeat || mySeat(), plan: planStacks, beforeMeasure: () => { pruneAreas(); fitBoards(); } });
   paintSel();
@@ -83,7 +84,7 @@ export function renderAll(prev) {
   $('#dmg-sub').textContent = s.hordeLife ? `Hits Horde life first (${s.hordeLife})` : `Mills 1 card per damage · ${s.zones.library.length} left`;
 
   // phase + primary button
-  $('#phase').textContent = PHASE_TEXT[s.phase]?.(s) || '';
+  $('#phase').textContent = PHASE_HINT[s.phase] || '';
   const btn = $('#btn-primary');
   btn.classList.remove('danger');
   btn.disabled = false;
@@ -94,7 +95,6 @@ export function renderAll(prev) {
     btn.textContent = 'The Horde is playing…'; btn.disabled = true;
     if (!store.busy && s.phase === 'horde') stallTimer = setTimeout(() => store.state && renderAll(store.state), 1500);
   }
-  else if (s.phase === 'setup') btn.textContent = s.setupLeft > 1 ? `End setup turn ${4 - s.setupLeft}` : 'End setup — the Horde awakens';
   else if (s.phase === 'resolve') { btn.textContent = 'Resolve the spells to continue'; btn.disabled = s.zones.stack.length > 0; if (!s.zones.stack.length) btn.textContent = 'Continue'; }
   else if (s.phase === 'main') btn.textContent = 'To combat ⚔';
   else if (s.phase === 'combat') {
@@ -104,9 +104,10 @@ export function renderAll(prev) {
     btn.textContent = !atk ? 'No attackers — your turn' : parts ? `Take ${parts}` : 'All blocked — your turn';
     if (parts) btn.classList.add('danger');
   }
-  else if (s.phase === 'survivors') {
-    const n = survivorAttackers().length;
-    btn.textContent = n ? `Attack the Horde (${survivorAttackDamage()} damage)` : 'End turn — the Horde moves';
+  else if (survivorsTurn(s)) {
+    const k = survivorPrimary(s.step, survivorAttackers().length, survivorHasCreature());
+    btn.textContent = k === 'attack' ? `Attack the Horde (${survivorAttackDamage()} damage)`
+      : k === 'end' && s.phase === 'setup' ? (s.setupLeft > 1 ? `End setup turn ${4 - s.setupLeft}` : 'End setup — the Horde awakens') : SURVIVOR_PRIMARY_TEXT[k];
   }
   else if (s.phase === 'horde-ready') btn.textContent = 'Start Horde turn';
 

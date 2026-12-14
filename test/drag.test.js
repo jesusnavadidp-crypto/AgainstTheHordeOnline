@@ -97,18 +97,40 @@ test('a Horde card into your hand goes to a new area of yours (you may play it),
   assert.equal(where(apply(s, dropPlan(s, db, [top], S('newarea'), ME)), top), 's1:area:1');
 });
 
-test('onto your board: a Horde card comes under your control, in the lane it was dropped on', () => {
+test('onto your board: a Horde card comes under your control, in its own lane wherever it was dropped', () => {
   const s = table(), top = s.zones.library[0];
   const plan = dropPlan(s, db, [top], S('battlefield', ME, { lane: 'oth' }), ME);
   assert.equal(plan.label, 'Onto your battlefield');
   const t = apply(s, plan);
   assert.equal(where(t, top), 's1:battlefield');
-  assert.equal(t.cards[top].lane, 'oth');
+  assert.ok(!t.cards[top].lane);                                                       // automatic: a Zombie is a creature
+  assert.equal(plan.lane, 'cre');
   assert.equal(t.cards[top].orig, null);                                              // the Horde still owns it
   // then dragged to the Horde's battlefield: given back
   const back = dropPlan(t, db, [top], H('battlefield'), ME);
   assert.equal(back.label, 'Give to the Horde');
   assert.equal(where(apply(t, back), top), 'horde:battlefield');
+});
+
+test('playing from off the battlefield always lands in the automatic lane, whatever lane was dropped on', () => {
+  const s = table();
+  for (const from of [100, 102]) {                                                   // a Bear and a Sword from the hand
+    const auto = from === 100 ? 'cre' : 'oth';
+    for (const lane of ['cre', 'land', 'oth', null]) {
+      const p = dropPlan(s, db, [from], S('battlefield', ME, { lane }), ME);
+      assert.deepEqual(p.steps, [{ cast: [from] }], `${from} on ${lane}`);
+      assert.equal(p.lane, auto);
+    }
+  }
+  // a card from the graveyard or the library too
+  assert.deepEqual(dropPlan(s, db, [104], S('battlefield', ME, { lane: 'land' }), ME).steps, [{ cast: [104] }]);
+  assert.deepEqual(dropPlan(s, db, [101], S('battlefield', ME, { lane: 'cre' }), ME).steps, [{ cast: [101] }]);
+  // gaining control of a battlefield permanent keeps the lane it was dropped on, and no lane is promised before
+  const t = run(s, { t: 'MOVE', ids: [103], to: 'battlefield' });
+  const take = dropPlan(t, db, [103], S('battlefield', ME, { lane: 'oth' }), ME);
+  assert.equal(take.label, 'Gain control');
+  assert.equal(take.steps[1].a.lane, 'oth');
+  assert.equal(take.lane, undefined);
 });
 
 test('your cards: play from hand into a lane, move between lanes, library to hand, graveyard to exile', () => {

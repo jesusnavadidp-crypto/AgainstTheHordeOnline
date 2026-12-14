@@ -35,3 +35,8 @@ test('the side panel handle is a gold tab, taller than before, with no constant 
   assert.ok(parseInt(css.match(/--sp-hw: (\d+)px/)[1]) >= 28);
   assert.match(css, /\.board, \.dock \{ padding-right: calc\(var\(--sp-hw\)/); // and it never covers the board
 });
+
+test('a long pile scrolls in the viewer: its rows keep the cards\' full height instead of overlapping', () => {
+  const rules = [...css.matchAll(/(?:^|\n)\s*\.viewer-grid \{([^}]*)\}/g)].map(m => m[1]).join(';');
+  assert.match(rules, /grid-auto-rows:\s*max-content/);
+});

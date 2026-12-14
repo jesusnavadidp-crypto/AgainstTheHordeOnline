@@ -1,7 +1,7 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
-import { PILES, areasOf, boardZones, canAttack, survivorSick } from './game.js';
-import { defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
+import { PILES, areasOf, boardZones, survivorsTurn } from './game.js';
+import { defender, face, autoLane, isFaceDown, isWalker, kwOn, power, ptBonus, showsSick, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
 import { stackKey } from './copies.js';
 
@@ -42,7 +42,7 @@ function entities(s, db) {
       const c = s.cards[id];
       const ln = c.lane || autoLane(db, c);
       const cont = LANE_CONT[ln];
-      const sk = stackKey(db, c, seat.id);                       // identical tokens and lands stack (Forest ×5)
+      const sk = stackKey(db, c, seat.id, s);                       // identical tokens and lands stack (Forest ×5)
       if (sk && !attachedTo.has(id)) {
         const key = 'g:' + sk;
         let g = groups.get(key);
@@ -56,7 +56,7 @@ function entities(s, db) {
     if (attached.has(id)) continue;
     const c = s.cards[id];
     const cont = c.attacking ? 'attack-lane' : c.creature ? 'bf-creatures' : 'bf-other';
-    const sk = stackKey(db, c, null);
+    const sk = stackKey(db, c, null, s);
     if (sk && !attachedTo.has(id)) {
       const key = 'g:' + sk;
       let g = groups.get(key);
@@ -142,9 +142,7 @@ function update(el, e, s, db) {
   el.classList.toggle('borrowed', c.orig !== undefined);          // someone else owns it
   const seatBoard = ['seat-creatures', 'seat-other', 'seat-lands'].includes(e.cont);
   el.classList.toggle('in-area', e.cont.startsWith('area-'));
-  el.classList.toggle('sick', c.owner
-    ? seatBoard && c.creature && !e.attached && survivorSick(s, c) && !hasKw(db, c, 'haste')
-    : c.creature && e.cont === 'bf-creatures' && s.phase !== 'setup' && !canAttack(s, { ...c, tapped: false }) && !defender(s, db, c));
+  el.classList.toggle('sick', (c.owner ? seatBoard && !e.attached : e.cont === 'bf-creatures') && showsSick(s, db, c));
   el.classList.toggle('blocking', !!c.blocking);
   el.classList.toggle('mine', !!c.owner && c.owner === view.me);
   el.classList.toggle('pacifist', !c.owner && c.creature && defender(s, db, c));   // stays home: greyed
@@ -161,7 +159,9 @@ function update(el, e, s, db) {
   if ((c.creature || down) && !isWalker(db, c) && onBattlefield(s, c)) {
     const { p, t } = power(s, db, c);
     pt.textContent = `${p}/${t}`;
-    pt.classList.toggle('buffed', c.counters + (c.owner ? 0 : s.anthem) > 0);
+    const b = ptBonus(s, db, c), bn = b.p + b.t;     // counters, Horde bonus or the player's modifier, other cards' text
+    pt.classList.toggle('buffed', bn > 0);
+    pt.classList.toggle('debuffed', bn < 0);
   } else pt.textContent = '';
   // Loyalty (planeswalkers on the battlefield) and any other counters a card tracks.
   const loy = el.querySelector('.loy');
@@ -175,11 +175,11 @@ function update(el, e, s, db) {
   else if (e.cont === 'attack-lane') {
     acts = c.blocked
       ? `<button class="act" data-act="unblock">Unblock</button>`
-      : `<button class="act" data-act="block">${n > 1 ? 'Block 1' : 'Block'}</button>`;
+      : `<button class="act" data-act="block">${n > 1 ? 'Block 1' : 'Block'}${kwOn(s, db, c, 'menace') ? ' with 2' : ''}</button>`;
     acts += `<button class="act danger" data-act="kill">${n > 1 ? 'Kill 1' : 'Kill'}</button>`;
   } else if (e.cont === 'stack-lane') {
     acts = `<button class="act primary" data-act="resolve">Resolved</button><button class="act" data-act="counter">Countered</button>`;
-  } else if (seatBoard && c.creature && c.owner === view.me && s.phase === 'survivors') {
+  } else if (seatBoard && c.creature && c.owner === view.me && survivorsTurn(s)) {
     const ready = survivorCanAttack(s, db, c);
     if (c.attacking) acts = `<button class="act danger" data-act="s-attack">Attacking ✕</button>`;
     else if (ready) acts = `<button class="act" data-act="s-attack">${n > 1 ? 'Attack 1' : 'Attack'}</button>`;
@@ -414,7 +414,7 @@ export function render(s, db, opts = {}) {
     if (!pilesBefore[a] || a === b) continue;
     if (b && !pilesAfter[b]) continue;
     if (k >= 14) break;
-    const ref = s.cards[id]?.ref || prevRef[id];
+    const ref = prevRef[id] || s.cards[id]?.ref;       // what it showed (a copy leaving shows the copy)
     const from = dropped([+id]) || pilesBefore[a];
     // Cards going into someone else's hidden hand stay face down.
     const hidden = /:hand$/.test(b || '') || /:hand$/.test(a || '');

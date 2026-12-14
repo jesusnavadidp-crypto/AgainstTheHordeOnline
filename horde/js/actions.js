@@ -1,57 +1,78 @@
 // Every action the game understands, and the checks a room server runs on each one before
 // it reaches the reducer (a malformed action could corrupt or hang a room).
-// Adding an action: handle it in game.js `reduce`, list it here, add its field checks below,
-// and add a test in test/game.test.js. test/actions.test.js fails if this list and the
-// reducer disagree.
-import { KW_TOGGLES, areaOf, areaKey } from './game.js';
+// Adding an action: handle it in game.js `reduce`, add a line to RULES below (and to FIELDS for a field no other
+// action has), and test it. test/actions.test.js fails if this list and the reducer disagree.
+import { KW_TOGGLES, SURVIVOR_STEPS, areaOf, areaKey } from './game.js';
 
-export const ACTIONS = new Set(['MOVE', 'REVEAL', 'REVEAL_OK', 'DRAW', 'GATHER_CASTS', 'CAST_REVEALED', 'RESOLVE_STACK', 'START_HORDE_TURN', 'PHASE',
-  'BEGIN_COMBAT', 'ATTACK', 'BLOCK', 'END_COMBAT', 'END_SURVIVOR_TURN', 'LIFE', 'POISON', 'HORDE_LIFE', 'MILL', 'DAMAGE_HORDE',
-  'TAP', 'COUNTER', 'SBA', 'CREATE', 'SHUFFLE', 'ANTHEM', 'NOTE',
-  'SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SURVIVOR_ATTACK', 'GY_TO_LIBRARY', 'SET_OPT', 'ATTACH', 'FLIP', 'CMD_DEATH', 'SEAT_KEEP', 'LANE', 'ORDER', 'TAKE', 'KW', 'SIDE_KW', 'AREA', 'AREA_NAME']);
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-const num = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e6;
+const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e6;
 const str = (v, max = 500) => typeof v === 'string' && v.length <= max;
-const idList = (v) => Array.isArray(v) && v.length <= 5000 && v.every(x => int(x, 0, 1e7));
+const bool = v => typeof v === 'boolean';
+const cardId = v => int(v, 0, 1e7);
+const idOrNull = v => v === null || cardId(v);
+const idList = v => Array.isArray(v) && v.length <= 5000 && v.every(cardId);
+// Seat ids are client ids (UUIDs, or 'local'): never anything like __proto__.
+const seatId = v => v === undefined || (typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(v));
 const SECTIONS = new Set(['commander', 'main', 'side', 'maybe']);
-const entry = (e) => e && typeof e === 'object' && str(e.ref, 64) && str(e.name, 200) && (e.section === undefined || SECTIONS.has(e.section))
+const entry = e => e && typeof e === 'object' && str(e.ref, 64) && str(e.name, 200) && (e.section === undefined || SECTIONS.has(e.section))
   && (e.type === undefined || str(e.type, 20));
+
+// What each field must look like in any action that has it.
+const FIELDS = {
+  d: num, damage: num, poison: num,
+  dp: (v, a) => a.t === 'SEAT_MOD' && int(v, -99, 99), dt: (v, a) => a.t === 'SEAT_MOD' && int(v, -99, 99),
+  v: (v, a) => num(v) || bool(v) || (a.t === 'SIDE_KW' && v === null),          // null: Auto
+  n: v => int(v, 0, 500), hand: v => int(v, 0, 30), setupLeft: v => int(v, 0, 3),
+  ids: idList, order: idList, kill: idList, tap: idList,
+  also: (v, a) => idList(v) && v.length <= 20 && a.t === 'BLOCK' && a.by != null,                // further blockers, only with `by`
+  id: idOrNull, by: idOrNull, host: idOrNull, target: idOrNull, of: idOrNull,
+  area: (v, a) => int(v, 1, 1e7) || (a.t === 'AREA' && v === null),              // null: a new area
+  aura: bool, after: bool, dfc: bool, freeMull: bool,
+  lane: v => [null, 'cre', 'oth', 'land'].includes(v), kind: v => ['loyalty', 'generic'].includes(v),
+  to: v => str(v), pos: v => str(v), phase: v => str(v), from: v => str(v), ref: v => str(v), name: v => str(v), msg: v => str(v), deckName: v => str(v),
+  seat: seatId, owner: seatId,
+  entries: v => Array.isArray(v) && v.length <= 400 && v.every(entry),
+  counters: v => Array.isArray(v) && v.length <= 200 && v.every(x => Array.isArray(x) && cardId(x[0]) && num(x[1])),
+};
+
+// Every action, with what it can't do without (FIELDS has already checked the fields it has).
+const any = () => true;
+const cards = a => Array.isArray(a.ids);
+const hits = a => num(a.damage) && a.damage >= 0;
+const RULES = {
+  // Cards and piles
+  MOVE: cards, TAP: cards, COUNTER: cards, SBA: cards, FLIP: cards, LANE: cards, TAKE: cards, AREA: cards,
+  ORDER: a => cards(a) && cardId(a.target),
+  AREA_NAME: a => cardId(a.area) && str(a.name, 200),
+  ATTACH: a => cardId(a.id), CMD_DEATH: a => cardId(a.id) && int(Math.abs(a.d), 1, 10),
+  CREATE: any, CLONE: a => cardId(a.id) && int(a.n, 1, 100), COPY: a => cardId(a.id) && 'of' in a,
+  KW: a => cards(a) && KW_TOGGLES.includes(a.kw) && (a.on === null || bool(a.on)),
+  BOOST: a => cards(a) && [null, 'all', 'other', 'none'].includes(a.mode),
+  GY_TO_LIBRARY: any,
+  // The Horde's turn and combat
+  REVEAL: any, REVEAL_OK: a => int(a.n, 1, 500), DRAW: any, GATHER_CASTS: any, CAST_REVEALED: any, RESOLVE_STACK: any,
+  START_HORDE_TURN: any, PHASE: any, BEGIN_COMBAT: cards, ATTACK: cards, BLOCK: cards, END_COMBAT: hits,
+  MILL: any, DAMAGE_HORDE: any, SHUFFLE: any,
+  // The Survivors' turn
+  STEP: a => SURVIVOR_STEPS.includes(a.step) && SURVIVOR_STEPS.includes(a.from), SURVIVOR_ATTACK: hits, END_SURVIVOR_TURN: any,
+  // Totals and settings
+  LIFE: any, POISON: any, HORDE_LIFE: any, ANTHEM: any, NOTE: any,
+  SIDE_KW: a => KW_TOGGLES.includes(a.kw) && (a.v === null || bool(a.v)),
+  SET_OPT: a => a.k === 'tokensPersist' && bool(a.v),
+  // Survivor seats
+  SEAT: any, SEAT_DECK: any, SEAT_DRAW: any, SEAT_SHUFFLE: any, SEAT_MULLIGAN: any, SEAT_KEEP: any, UNTAP_ALL: any,
+  SEAT_TOP: a => bool(a.on), SEAT_MOD: a => typeof a.seat === 'string',
+};
+export const ACTIONS = new Set(Object.keys(RULES));
+
 export function validAction(a) {
   if (!a || typeof a !== 'object' || !ACTIONS.has(a.t)) return false;
-  for (const k of ['d', 'damage', 'poison']) if (k in a && !num(a[k])) return false;
-  if ('v' in a && !num(a.v) && typeof a.v !== 'boolean' && !(a.t === 'SIDE_KW' && a.v === null)) return false;   // TAP/BLOCK/ATTACK use booleans; SIDE_KW null is Auto
-  for (const k of ['ids', 'order', 'kill', 'tap']) if (k in a && !idList(a[k])) return false;
-  if ('n' in a && !int(a.n, 0, 500)) return false;
-  for (const k of ['id', 'by', 'host', 'target']) if (k in a && a[k] !== null && !int(a[k], 0, 1e7)) return false;
-  if ('hand' in a && !int(a.hand, 0, 30)) return false;
-  if ('aura' in a && typeof a.aura !== 'boolean') return false;
-  if ('after' in a && typeof a.after !== 'boolean') return false;
-  if ('dfc' in a && typeof a.dfc !== 'boolean') return false;
-  if (a.t === 'ORDER' && !int(a.target, 0, 1e7)) return false;
-  if (['ATTACH', 'CMD_DEATH'].includes(a.t) && !int(a.id, 0, 1e7)) return false;
-  if ('lane' in a && a.lane !== null && !['cre', 'oth', 'land'].includes(a.lane)) return false;
-  if ('freeMull' in a && typeof a.freeMull !== 'boolean') return false;
-  if ('kind' in a && !['loyalty', 'generic'].includes(a.kind)) return false;
-  if (a.t === 'CMD_DEATH' && !int(Math.abs(a.d), 1, 10)) return false;
-  if (a.t === 'SET_OPT' && !(a.k === 'tokensPersist' && typeof a.v === 'boolean')) return false;
-  if (a.t === 'KW' && !(KW_TOGGLES.includes(a.kw) && (a.on === null || typeof a.on === 'boolean'))) return false;
-  if (a.t === 'REVEAL_OK' && !int(a.n, 1, 500)) return false;
-  if (a.t === 'SIDE_KW' && !((a.v === null || typeof a.v === 'boolean') && KW_TOGGLES.includes(a.kw))) return false;   // v null: Auto
-  if ('area' in a && !(a.t === 'AREA' && a.area === null) && !int(a.area, 1, 1e7)) return false;
-  if (a.t === 'AREA_NAME' && !(int(a.area, 1, 1e7) && str(a.name, 200))) return false;
-  if ('setupLeft' in a && !int(a.setupLeft, 0, 3)) return false;
-  for (const k of ['to', 'pos', 'phase', 'from', 'ref', 'name', 'msg', 'deckName']) if (k in a && !str(a[k])) return false;
-  // Seat ids are client ids (UUIDs, or 'local'): never anything like __proto__.
-  for (const k of ['seat', 'owner']) if (k in a && a[k] !== undefined && !(typeof a[k] === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(a[k]))) return false;
-  if (['END_COMBAT', 'SURVIVOR_ATTACK'].includes(a.t) && !(num(a.damage) && a.damage >= 0)) return false;
-  if (['MOVE', 'TAP', 'COUNTER', 'SBA', 'BLOCK', 'ATTACK', 'BEGIN_COMBAT', 'FLIP', 'LANE', 'ORDER', 'TAKE', 'KW', 'AREA'].includes(a.t) && !Array.isArray(a.ids)) return false;
-  if ('entries' in a && !(Array.isArray(a.entries) && a.entries.length <= 400 && a.entries.every(entry))) return false;
-  if ('counters' in a && !(Array.isArray(a.counters) && a.counters.length <= 200 && a.counters.every(x => Array.isArray(x) && int(x[0], 0, 1e7) && num(x[1])))) return false;
-  return true;
+  for (const k in FIELDS) if (k in a && !FIELDS[k](a[k], a)) return false;
+  return RULES[a.t](a);
 }
 
 // Actions that change one Survivor's seat: a player may only send them for their own seat.
-export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP']);
+export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_TOP', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP', 'SEAT_MOD']);
 
 /** Why a room refuses action `a` from player `me` on state `s` (null: it doesn't). A Survivor's areas are
  * theirs: only they put cards into them or rename them; anyone manages the Horde's. */

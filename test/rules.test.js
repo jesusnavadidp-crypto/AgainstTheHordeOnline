@@ -1,7 +1,8 @@
 // Card rules and combat (horde/js/rules.js), with a fake Scryfall `db`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, kwState, peekFace, entryCounters, settleBoard } from '../horde/js/rules.js';
+import { power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, kwState, peekFace, entryCounters, settleBoard } from '../horde/js/rules.js';
+import { combatHits, combatStrikes, keywords } from '../horde/js/combat.js';
 import { card, game, run, skipSetup, castTop, zoneOf } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });
@@ -393,4 +394,72 @@ test('a Survivor creature that gets -1/-1 counters down to 0 toughness dies too'
   const after = run(s, { t: 'COUNTER', ids: [id], d: -1 });
   assert.deepEqual(settleBoard(s, after, edb).die, [id]);
   assert.equal(zoneOf(run(after, { t: 'SBA', ids: [id] }), id), null, 'a token ceases to exist');
+});
+
+/* ----- Menace and several blockers ----- */
+
+test('Menace is a keyword switch like Vigilance, read from card text', () => {
+  const m = { ...db, lion: cr(2, 2, 'Menace') };
+  const s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' });
+  assert.ok(kwOn(s, m, { ref: 'lion' }, 'menace'));
+  assert.ok(!kwOn(s, m, { ref: 'bear' }, 'menace'));
+  assert.ok(!kwOn(s, m, { ref: 'lion', kw: { menace: false } }, 'menace'));
+  assert.ok(kwOn(run(s, { t: 'SIDE_KW', kw: 'menace', v: true }), m, { ref: 'bear' }, 'menace'));
+});
+
+test('two blockers: both deal damage, the attacker splits its damage in order', () => {
+  const { s, a, b } = fight(['giant'], ['bear', 'bear'], [[0, 0]]);
+  const s2 = run(s, { t: 'BLOCK', ids: [a[0]], v: true, by: b[0], also: [b[1]] });
+  const r = combatHits(s2, db);
+  assert.equal(r.damage, 0);
+  assert.deepEqual(r.kill.sort(), [...b].sort());                    // 5 damage: 2 + 3, both 2/2 die; each deals 2, the 5/5 lives
+  const s3 = run(fight(['wall'], ['giant', 'giant'], []).s);
+  assert.equal(combatHits(s3, db).damage, 0);
+});
+
+test('two blockers together can kill an attacker neither could alone', () => {
+  const { s, a, b } = fight(['titan'], ['giant', 'giant']);
+  const one = run(s, { t: 'BLOCK', ids: [a[0]], v: true, by: b[0] });
+  assert.deepEqual(combatHits(one, db).kill, [b[0]]);                // 6 damage kills one 5/5 and no more... 
+  const two = run(s, { t: 'BLOCK', ids: [a[0]], v: true, by: b[0], also: [b[1]] });
+  const r = combatHits(two, db);
+  assert.ok(r.kill.includes(a[0]));                                  // 10 damage on a 6/6
+  assert.ok(r.kill.includes(b[0]) && !r.kill.includes(b[1]));        // 6 damage: lethal (5) to the first, 1 to the second
+});
+
+test('trample over two blockers: the excess over both goes to the Survivors', () => {
+  const { s, a, b } = fight(['wurm'], ['bear', 'bear']);
+  const two = run(s, { t: 'BLOCK', ids: [a[0]], v: true, by: b[0], also: [b[1]] });
+  const r = combatHits(two, db);
+  assert.equal(r.damage, 1);                                         // 5 - 2 - 2
+  assert.deepEqual(r.kill.sort(), [...b].sort());
+  assert.deepEqual(combatStrikes(two, db), [{ id: a[0], damage: 1, poison: 0 }]);
+});
+
+test('deathtouch over two blockers: one damage each is lethal', () => {
+  const { s, a, b } = fight(['golem'], ['giant', 'giant']);
+  const r = combatHits(run(s, { t: 'BLOCK', ids: [a[0]], v: true, by: b[0], also: [b[1]] }), db);
+  assert.ok(r.kill.includes(b[0]) && r.kill.includes(b[1]));
+  assert.equal(r.damage, 1);                                         // trample: 3 - 1 - 1
+});
+
+test('first strike against two blockers: the ones it kills deal no damage', () => {
+  const { s, a, b } = fight(['first'], ['bear', 'elf']);
+  const r = combatHits(run(s, { t: 'BLOCK', ids: [a[0]], v: true, by: b[0], also: [b[1]] }), db);
+  assert.ok(r.kill.includes(b[0]));                                  // 2 first-strike damage kills the first bear
+  assert.ok(!r.kill.includes(b[1]) && !r.kill.includes(a[0]));       // the elf (1 power) survives; the 2/2 takes 1
+});
+
+test('wither counters from an attacker are split over the blockers', () => {
+  const { s, a, b } = fight(['wither'], ['bear', 'giant']);
+  const r = combatHits(run(s, { t: 'BLOCK', ids: [a[0]], v: true, by: b[0], also: [b[1]] }), db);
+  assert.deepEqual(r.counters.filter(([id]) => id !== a[0]), [[b[0], -2], [b[1], -1]]);
+});
+
+test('a blocker that left the table is skipped; the rest still fight', () => {
+  const { s, a, b } = fight(['giant'], ['bear', 'bear']);
+  let t = run(s, { t: 'BLOCK', ids: [a[0]], v: true, by: b[0], also: [b[1]] }, { t: 'MOVE', ids: [b[0]], to: 'graveyard' });
+  assert.deepEqual(combatHits(t, db).kill, [b[1]]);
+  t = run(t, { t: 'MOVE', ids: [b[1]], to: 'graveyard' });
+  assert.deepEqual(combatHits(t, db), { damage: 0, poison: 0, kill: [], counters: [] });   // still blocked, deals nothing
 });

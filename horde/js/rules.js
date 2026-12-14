@@ -1,6 +1,8 @@
-// Card rules that need Scryfall data (`db`, keyed by card ref) but no DOM: faces, keywords,
-// power/toughness and combat. Pure functions, so the tests in test/ can run them in Node.
-import { canAttack, homeOf, seatOf, survivorSick, zoneOf } from './game.js';
+// Card rules that need Scryfall data (`db`, keyed by card ref) but no DOM: faces, keywords, haste, power/toughness
+// and what the text of other cards adds. Pure functions, so the tests in test/ can run them in Node.
+// Reading the text itself: cardtext.js. Combat: combat.js.
+import { homeOf, seatOf, survivorSick, survivorsTurn, zoneOf } from './game.js';
+import { NO_BOOSTS, boosts, hasteGrants } from './cardtext.js';
 
 // The usual Magic card back (the same picture as the Horde's library), shown on a face-down card.
 export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
@@ -31,14 +33,22 @@ export function sideKw(s, owner, kw) {
   return typeof v === 'boolean' ? v : null;
 }
 /** Whether a card has a switchable ability, and why: 'card' (switched by hand), 'side' (its side's setting) or
- * 'text' (its card text; a face-down card has none). The last change wins: a side change clears card switches. */
+ * 'text' (its card text; a face-down card has none). The last change wins: a side change clears card switches.
+ * Haste can also come from the Horde deck's rule ('rule') or another card ('other', with its name in `by`). */
 export function kwState(s, db, c, kw) {
   const f = c?.kw?.[kw];
   if (typeof f === 'boolean') return { on: f, from: 'card' };
   const v = sideKw(s, c?.owner, kw);
   if (v !== null) return { on: v, from: 'side' };
   // A Horde deck's "d" flag (walls, Eldrazi Spawn…) counts as printed Defender, so the switches reach it too.
-  return { on: hasKw(db, c, kw) || (kw === 'defender' && !!c?.cantAttack), from: 'text' };
+  if (hasKw(db, c, kw) || (kw === 'defender' && !!c?.cantAttack)) return { on: true, from: 'text' };
+  if (kw === 'haste' && c) {
+    const rule = s.deck?.haste;
+    if (!c.owner && (rule === 'all' || (rule === 'tokens' && c.token))) return { on: true, from: 'rule' };
+    const by = hasteFrom(s, db, c);
+    if (by) return { on: true, from: 'other', by };
+  }
+  return { on: false, from: 'text' };
 }
 export const kwOn = (s, db, c, kw) => kwState(s, db, c, kw).on;
 // What a player sees when they look closely (hover, full screen): a face-down card shows its real
@@ -46,8 +56,14 @@ export const kwOn = (s, db, c, kw) => kwState(s, db, c, kw).on;
 export const peekFace = (db, c) => (isFaceDown(db, c) ? { ...db[c.ref] } : face(db, c));
 export const vigilant = (s, db, c) => kwOn(s, db, c, 'vigilance');
 export const defender = (s, db, c) => kwOn(s, db, c, 'defender');
+/** Summoning sickness: a creature that came under its side's control this turn, without haste from anywhere (kwState). */
+export const summoningSick = (s, db, c) => !!c.creature
+  && (c.owner ? survivorSick(s, c) : (c.enteredTurn ?? 0) >= s.turn) && !kwOn(s, db, c, 'haste');
+/** Whether the table marks it: only while its side plays its turn, when it matters (a sick creature still blocks). */
+export const showsSick = (s, db, c) => (c.owner ? survivorsTurn(s) : !survivorsTurn(s) && s.phase !== 'horde-ready')
+  && summoningSick(s, db, c) && !defender(s, db, c);
 /** The Horde creatures that attack on their own when combat begins. */
-export const hordeAttackers = (s, db) => s.zones.battlefield.filter(id => canAttack(s, s.cards[id]) && !defender(s, db, s.cards[id]) && !noToughness(s, db, s.cards[id]));
+export const hordeAttackers = (s, db) => s.zones.battlefield.filter(id => s.cards[id].creature && !s.cards[id].tapped && !summoningSick(s, db, s.cards[id]) && !defender(s, db, s.cards[id]) && !noToughness(s, db, s.cards[id]));
 /** Of these attackers, the ones that tap (all but vigilance): the `tap` list of BEGIN_COMBAT, ATTACK and SURVIVOR_ATTACK. */
 export const attackTaps = (s, db, ids) => ids.filter(id => s.cards[id] && !vigilant(s, db, s.cards[id]));
 /** "All attack": every untapped Horde creature not attacking yet, sick or not (a card let them), but no defenders. */
@@ -57,7 +73,7 @@ export const allAttackers = (s, db) => s.zones.battlefield.filter(id => {
 });
 /** A Survivor creature that may be marked to attack the Horde. */
 export function survivorCanAttack(s, db, c) {
-  return !!c.creature && !c.tapped && (!survivorSick(s, c) || hasKw(db, c, 'haste')) && !defender(s, db, c);
+  return !!c.creature && !c.tapped && !summoningSick(s, db, c) && !defender(s, db, c);
 }
 
 // Lane on a Survivor's board: the player's choice, else by the face that's up.
@@ -69,15 +85,109 @@ export function autoLane(db, c) {
 
 export const isWalker = (db, c) => /\bPlaneswalker\b/.test(face(db, c).type || '');
 
-// Power and toughness with +1/+1 counters, and the Horde's temporary bonus on Horde cards.
+/* ---------- what other cards give: bonuses and haste (their text: cardtext.js) ---------- */
+// How many of the counters a per-counter bonus counts are on `c`.
+const countOn = (c, per) => {
+  const n = c.counters || 0, k = c.marks || 0;
+  return per === 'plus' ? Math.max(0, n) : per === 'minus' ? Math.max(0, -n) : per === 'mark' ? k : Math.abs(n) + k;
+};
+/** The bonuses read from the face a card shows. */
+export const readBoosts = (db, c) => { const f = face(db, c); return boosts(f.text, f.name); };
+// An "entering" ability only reaches creatures that came in after its card: an earlier turn, or further along the same board.
+function cameAfter(zs, src, c) {
+  if ((src.enteredS ?? 0) < (c.enteredS ?? 0) || (src.enteredTurn ?? 0) < (c.enteredTurn ?? 0)) return true;
+  const i = zs.battlefield.indexOf(c.id);
+  return i < 0 || zs.battlefield.indexOf(src.id) < i;
+}
+/** The name of a card in play that gives creature `c` haste, or null. */
+export function hasteFrom(s, db, c) {
+  if (!s.zones || !s.cards || !homeOf(s, c)?.battlefield.includes(c.id) || !isCreatureNow(db, c)) return null;
+  const f = face(db, c);
+  for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
+    const src = s.cards[id];
+    if (src) for (const g of hasteGrants(face(db, src).text)) {
+      if (g.attached ? src.attachedTo === c.id : reaches(db, src, c, f, g) && (!g.entering || cameAfter(zs, src, c))) return src.name;
+    }
+  }
+  return null;
+}
+/** What a battlefield card gives: its text's boosts, unless its own setting (BOOST: c.boost) says otherwise. */
+export function givenBy(db, c) {
+  if (c.boost === 'none') return NO_BOOSTS;
+  const d = db[c.ref];
+  if (!d) return NO_BOOSTS;
+  // Counted on this card: worked out now, with the count in `n`. Counted on each creature: textBonus does it.
+  const now = b => { if (b.on !== 'src') return b; const n = countOn(c, b.per), r = { ...b, p: b.p * n, t: b.t * n, n }; delete r.per; delete r.on; return r; };
+  const own = readBoosts(db, c);
+  if (c.boost === 'all' || c.boost === 'other') return [now({ ...setBy(own), other: c.boost === 'other', who: 'you', filter: null })];
+  return own.map(now);
+}
+// The numbers a card's own setting gives: its text's (per counter too), else +1/+1.
+const setBy = own => { const b = own.find(x => !x.self) || own.nums; return b ? { p: b.p, t: b.t, ...(b.per && { per: b.per, on: b.on }) } : { p: 1, t: 1 }; };
+/** The +N/+N a card's own setting would give ("all"/"other"): its text's numbers if any, else +1/+1. */
+export const boostValues = (db, c) => setBy(readBoosts(db, c));
+const sidesOf = s => [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)];
+// Whether creature `c` (on the table, face `f`) is one of the things a boost names.
+function fits(db, c, f, filter) {
+  if (!filter) return true;
+  const type = (f.type || '').toLowerCase(), subs = (type.split('—')[1] || '').split(/\s+/);
+  const changeling = filter.some(alt => alt.some(a => a[0] === 'sub')) && hasKw(db, c, 'changeling');
+  return filter.some(alt => alt.every(a => {
+    switch (a[0]) {
+      case 'sub': return changeling || subs.includes(a[1]) || subs.includes(a[2]);
+      case 'token': return !!c.token;
+      case 'nontoken': return !c.token;
+      case 'color': return !!f.colors?.includes(a[1]);
+      default: return new RegExp(`\\b${a[1]}\\b`).test(type.split('—')[0]);
+    }
+  }));
+}
+// Whether the subject `b` of card `src` covers creature `c` (face `f`).
+const reaches = (db, src, c, f, b) => !(b.self && src.id !== c.id) && !(b.other && src.id === c.id)
+  && !(b.who === 'you' ? (src.owner || '') !== (c.owner || '') : b.who === 'opp' && !src.owner === !c.owner)
+  && fits(db, c, f, b.filter);
+/** What the battlefield's permanents give creature `c` by their text (or their BOOST setting):
+ * { p, t, from: [names], parts: [{ p, t, name }] }. Side: 'you' is the same controller (the Horde has none),
+ * 'opp' the other side (the Horde's opponents are the Survivors and the other way round), 'all' everyone.
+ * No cache: each call walks the battlefields (boosts() is cached per text), so it can't go stale. */
+export function textBonus(s, db, c) {
+  const r = { p: 0, t: 0, from: [], parts: [] };
+  if (!c || !s.zones || !homeOf(s, c)?.battlefield.includes(c.id) || !isCreatureNow(db, c)) return r;
+  const f = face(db, c);
+  for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
+    const src = s.cards[id];
+    if (!src) continue;
+    for (const b of givenBy(db, src)) {
+      if (!reaches(db, src, c, f, b)) continue;
+      const k = b.per ? countOn(c, b.per) : 1, p = b.p * k, t = b.t * k;
+      if (!p && !t) continue;                                // no counters yet
+      r.p += p; r.t += t; r.parts.push({ p, t, name: src.name });
+      if (!r.from.includes(src.name)) r.from.push(src.name);
+    }
+  }
+  return r;
+}
+/** Everything that adds to a creature's printed power/toughness: counters, the Horde bonus or the Survivor's own
+ * modifier, and other cards' text. */
+export function ptBonus(s, db, c) {
+  const k = c.counters || 0, side = c.owner ? seatOf(s, c.owner)?.mod : null, a = s.anthem || 0;
+  const tb = textBonus(s, db, c);
+  return { p: k + (c.owner ? side?.p || 0 : a) + tb.p, t: k + (c.owner ? side?.t || 0 : a) + tb.t };
+}
+/** The bonuses on a creature in words, for its hover preview: [{ p, t, label }]. */
+export function bonusParts(s, db, c) {
+  const out = [], mod = c.owner && seatOf(s, c.owner)?.mod;
+  if (!c.owner && s.anthem) out.push({ p: s.anthem, t: s.anthem, label: 'Horde bonus' });
+  if (mod && (mod.p || mod.t)) out.push({ p: mod.p || 0, t: mod.t || 0, label: 'your modifier' });
+  for (const x of textBonus(s, db, c).parts) out.push({ p: x.p, t: x.t, label: `from ${x.name}` });
+  return out;
+}
+
+// Power and toughness with +1/+1 counters, the Horde bonus or the Survivor's modifier, and other cards' text.
 export function power(s, db, c) {
   const d = face(db, c);
-  const p = parseInt(d.power), t = parseInt(d.toughness);
-  return {
-    p: (isNaN(p) ? 0 : p) + c.counters + (c.owner ? 0 : s.anthem),
-    t: (isNaN(t) ? 0 : t) + c.counters + (c.owner ? 0 : s.anthem),
-    raw: d.power != null,
-  };
+  const p = parseInt(d.power), t = parseInt(d.toughness), b = ptBonus(s, db, c);
+  return { p: (isNaN(p) ? 0 : p) + b.p, t: (isNaN(t) ? 0 : t) + b.t, raw: d.power != null };
 }
 
 /* ---------- entering with counters, and creatures with 0 toughness ---------- */
@@ -124,7 +234,11 @@ function noToughness(s, db, c, extra = 0) {
  * text (an Army token, a Germ) isn't killed as it enters: its counters come from another card. */
 export function settleBoard(prev, s, db) {
   const counters = [], die = [], unknown = [];
-  const sides = [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)];
+  const sides = sidesOf(s);
+  // A lord leaving or arriving, or a changed modifier, can take a creature's toughness to 0: only then is it worth comparing.
+  const gives = st => sidesOf(st).some(zs => zs.battlefield.some(id => st.cards[id] && givenBy(db, st.cards[id]).length));
+  const mods = st => Object.values(st.seats || {}).map(x => `${x.id}:${x.mod?.p || 0}/${x.mod?.t || 0}`).join();
+  const shifts = prev !== s && (mods(prev) !== mods(s) || gives(prev) || gives(s));
   for (const zs of sides) for (const id of zs.battlefield) {
     const c = s.cards[id], was = prev.cards[id];
     if (!c) continue;
@@ -134,82 +248,7 @@ export function settleBoard(prev, s, db) {
       if (e?.n) counters.push([id, e.n]);
       const printed = parseInt(face(db, c).toughness);
       if ((e || printed > 0) && noToughness(s, db, c, e?.n || 0)) die.push(id);
-    } else if (was.counters !== c.counters || !!was.flipped !== !!c.flipped || (!c.owner && prev.anthem !== s.anthem)) {
-      if (noToughness(s, db, c)) die.push(id);
-    }
+    } else if ((was.counters !== c.counters || !!was.flipped !== !!c.flipped || (!c.owner && prev.anthem !== s.anthem) || (shifts && power(prev, db, was).t > 0)) && noToughness(s, db, c)) die.push(id);
   }
   return { counters, die, unknown };
-}
-
-// Combat keywords read from the card's own keyword line in its rules text.
-export function keywords(db, c) {
-  const t = face(db, c).text || '';
-  const line = name => new RegExp(`^(?:[\\w' -]+, )*${name}\\b`, 'im');
-  return {
-    wither: line('wither').test(t), deathtouch: line('deathtouch').test(t), trample: line('trample').test(t),
-    firstStrike: line('first strike').test(t) || line('double strike').test(t), double: line('double strike').test(t),
-    indestructible: line('indestructible').test(t),
-    infect: line('infect').test(t),
-    toxic: +(t.match(new RegExp(`^(?:[\\w' -]+, )*toxic (\\d+)`, 'im'))?.[1] || 0),
-    poisonous: +(t.match(/^Poisonous (\d+)/im)?.[1] || 0),
-  };
-}
-
-// What the Horde's attack does: damage/poison to the Survivors, and the results of each block
-// (creatures that die, -1/-1 counters from infect/wither). Simplified: one blocker per
-// attacker, first/double strike decide who hits first, damage that isn't lethal is ignored.
-// The result is the payload of the END_COMBAT action.
-export function combatHits(s, db) {
-  const { damage, poison, kill, counters } = combat(s, db);
-  return { damage, poison, kill, counters };
-}
-/** What each attacker deals to the Survivors, in battlefield order: [{ id, damage, poison }]
- * (unblocked attackers, and trample going through a block). Sums to combatHits' totals. */
-export const combatStrikes = (s, db) => combat(s, db).strikes;
-
-function combat(s, db) {
-  let damage = 0, poison = 0;
-  const kill = new Set(), counters = [], strikes = [];
-  const hit = (id, d, pz) => { damage += d; poison += pz; if (d || pz) strikes.push({ id, damage: d, poison: pz }); };
-  const P = c => power(s, db, c);
-  const onField = c => zoneOf(s, c.id) === 'battlefield';
-  for (const id of s.zones.battlefield) {
-    const a = s.cards[id];
-    if (!a.attacking) continue;
-    const ka = keywords(db, a), pa = Math.max(0, P(a).p);
-    const b = a.blocked && a.blockedBy && s.cards[a.blockedBy] && onField(s.cards[a.blockedBy]) ? s.cards[a.blockedBy] : null;
-    if (a.blocked && !b) continue;                       // blocked by something off the table (or already gone)
-    if (!b) {
-      const dmg = pa * (ka.double ? 2 : 1);
-      const extra = pa > 0 ? (ka.toxic + ka.poisonous) * (ka.double ? 2 : 1) : 0;
-      if (ka.infect) hit(id, 0, dmg + extra); else hit(id, dmg, extra);
-      continue;
-    }
-    // Blocked: a first-strike damage step, then the regular one (double strike deals in both).
-    const kb = keywords(db, b), pb = Math.max(0, P(b).p);
-    const side = (c, k, p) => ({ c, k, p, t: P(c).t, dmg: 0, minus: 0, dead: false });
-    const A = side(a, ka, pa), B = side(b, kb, pb);
-    const deal = (src, dst) => {
-      if (src.dead || src.p <= 0) return;
-      if (src.k.infect || src.k.wither) dst.minus += src.p; else dst.dmg += src.p;
-      if (src.k.deathtouch && !dst.k.indestructible) dst.deathtouched = true;
-    };
-    const settle = x => { x.dead = x.minus >= x.t || (!x.k.indestructible && (x.dmg >= x.t - x.minus || x.deathtouched)); };
-    if (ka.firstStrike) deal(A, B);
-    if (kb.firstStrike) deal(B, A);
-    settle(A); settle(B);
-    if (!ka.firstStrike || ka.double) deal(A, B);
-    if (!kb.firstStrike || kb.double) deal(B, A);
-    settle(A); settle(B);
-    if (A.minus) counters.push([a.id, -A.minus]);
-    if (B.minus) counters.push([b.id, -B.minus]);
-    if (A.dead) kill.add(a.id);
-    if (B.dead) kill.add(b.id);
-    if (ka.trample) {                                       // excess over what's lethal goes through
-      const lethal = ka.deathtouch ? 1 : Math.max(0, P(b).t);
-      const excess = pa * (ka.double ? 2 : 1) - lethal;
-      if (excess > 0) { const extra = ka.toxic + ka.poisonous; if (ka.infect) hit(a.id, 0, excess + extra); else hit(a.id, excess, extra); }
-    }
-  }
-  return { damage, poison, kill: [...kill], counters, strikes };
 }
