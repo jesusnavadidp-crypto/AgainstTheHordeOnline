@@ -1,7 +1,7 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
 import { PILES, areasOf, boardZones, canAttack, survivorSick } from './game.js';
-import { defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
+import { defender, face, hasKw, autoLane, isFaceDown, isWalker, power, ptBonus, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
 import { stackKey } from './copies.js';
 
@@ -161,7 +161,9 @@ function update(el, e, s, db) {
   if ((c.creature || down) && !isWalker(db, c) && onBattlefield(s, c)) {
     const { p, t } = power(s, db, c);
     pt.textContent = `${p}/${t}`;
-    pt.classList.toggle('buffed', c.counters + (c.owner ? 0 : s.anthem) > 0);
+    const b = ptBonus(s, db, c), bn = b.p + b.t;     // counters, Horde bonus or the player's modifier, other cards' text
+    pt.classList.toggle('buffed', bn > 0);
+    pt.classList.toggle('debuffed', bn < 0);
   } else pt.textContent = '';
   // Loyalty (planeswalkers on the battlefield) and any other counters a card tracks.
   const loy = el.querySelector('.loy');

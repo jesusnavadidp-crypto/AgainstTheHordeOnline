@@ -26,6 +26,7 @@ export function slim(c) {
     power: c.power ?? f0.power ?? null,
     toughness: c.toughness ?? f0.toughness ?? null,
     cmc: c.cmc || 0,
+    colors: c.colors ?? f0.colors ?? null,         // for "white creatures you control get…"
     img: iu.normal || null, large: iu.large || iu.normal || null, art: iu.art_crop || null,
     token: /token/i.test(c.layout || '') || /\bToken\b/.test(c.type_line || ''),
     // Tokens this card creates, from Scryfall's related-cards list.

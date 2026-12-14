@@ -2,7 +2,7 @@
 // Pure (no DOM): view.js groups stacks with stackKey, the card menu reaches all copies with allCopies.
 import { autoLane } from './rules.js';
 
-const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '');      // abilities set by hand keep a card out of a stack
+const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '') + (c.boost ? '|b:' + c.boost : '');      // abilities and bonus settings made by hand keep a card out of a stack
 
 // The stack a battlefield card belongs to, or null if it never stacks. Horde tokens stack; on a Survivor
 // board (`seat`: its id) tokens and lands do, per lane. Cards differing in anything shown stay apart.

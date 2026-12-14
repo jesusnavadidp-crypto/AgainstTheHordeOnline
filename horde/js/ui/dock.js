@@ -13,6 +13,7 @@ import { graveyardMenu, itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
 import { openViewer } from './panels.js';
 import { mulligan, openDeckDrawer, renderCmdDeaths, renderMull } from './mydeck.js';
+import { editNumber } from './numedit.js';
 
 /* =================== Survivor boards =================== */
 const SEAT_LABEL = { library: 'Library', graveyard: 'Graveyard', exile: 'Exile', command: 'Command', hand: 'Hand' };
@@ -62,8 +63,40 @@ export function renderDock(s) {
   if ($('#dock-empty').innerHTML !== eh) $('#dock-empty').innerHTML = eh;
   document.body.classList.toggle('dock-compact', empty);
   renderCmdDeaths(s, store.viewSeat, mine);
+  renderMod(s, seat, mine);
   renderMull(s);
 }
+/* ----- "My creatures ⚔ − +0 + 🛡 − +0 +": the player's standing power / toughness bonus for all their creatures ----- */
+const signed = n => (n < 0 ? '-' : '+') + Math.abs(n);
+export function renderMod(s, seat, mine) {
+  const el = $('#my-mod'), m = seat?.mod || { p: 0, t: 0 }, nz = !!(m.p || m.t);
+  // Yours: shown once you have a deck or creatures (or a modifier). Someone else's: read-only, only when it isn't +0/+0.
+  const show = seat && (mine ? seat.deckName || nz || seat.zones.battlefield.some(id => s.cards[id]?.creature) : nz);
+  el.hidden = !show;
+  el.classList.toggle('on', !!show && nz);
+  const part = (k, icon, what) => `<span class="mi" title="${what} of all ${mine ? 'your' : esc(seat?.name || 'their') + "'s"} creatures">${icon}</span>`
+    + (mine ? `<button class="step sm" data-mod="${k}" data-d="-1" title="${what} of all your creatures, −1">−</button>` : '')
+    + `<b${mine ? ` class="num-edit ${m[k] ? 'nz' : ''}" data-mod-edit="${k}" title="Click to type a number"` : m[k] ? ' class="nz"' : ''}>${signed(m[k])}</b>`
+    + (mine ? `<button class="step sm" data-mod="${k}" data-d="1" title="${what} of all your creatures, +1">+</button>` : '');
+  const html = show ? `<span class="ml">${mine ? 'My creatures' : esc(seat.name) + "'s creatures"}</span>${part('p', '⚔', 'Power')}${part('t', '🛡', 'Toughness')}` : '';
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+$('#my-mod').addEventListener('click', e => {
+  const me = mySeat();
+  if (!store.state || !me) return;
+  const key = k => (k === 'p' ? 'dp' : 'dt'), now = k => store.state?.seats?.[me]?.mod?.[k] || 0;
+  const n = e.target.closest('[data-mod-edit]');
+  if (n) {
+    const k = n.dataset.modEdit;
+    editNumber(n, { get: () => (store.state?.seats?.[me] ? now(k) : null), min: -99, max: 99, set: v => {
+      // The server takes at most ±99 at a time, so a jump across the whole range goes in two steps.
+      for (let d = v - now(k); d; d -= Math.sign(d) * Math.min(99, Math.abs(d))) dispatch({ t: 'SEAT_MOD', seat: me, [key(k)]: Math.sign(d) * Math.min(99, Math.abs(d)) });
+    } });
+    return;
+  }
+  const b = e.target.closest('[data-mod]');
+  if (b) dispatch({ t: 'SEAT_MOD', seat: me, [key(b.dataset.mod)]: +b.dataset.d });
+});
 $('#seat-tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-seat]');
   if (!b || !store.state) return;

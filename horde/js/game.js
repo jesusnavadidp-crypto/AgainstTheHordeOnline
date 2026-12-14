@@ -158,7 +158,7 @@ function put(s, id, to, pos) {
   const c = s.cards[id];
   const from = detach(s, id);
   if (from !== to) {
-    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw;
+    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw; delete c.boost;
     // A double-faced card is played or cast on the face its player turned up (a Pathway on its
     // back face is that land); anywhere else it goes back to its front face.
     if (!(playFrom(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
@@ -598,6 +598,7 @@ export function reduce(s0, a) {
       }
       seat.zones.library = samePerm(a.order, main.map((_, i) => i)) ? a.order.map(i => main[i]) : main;
       seat.deckName = a.deckName || 'Deck';
+      delete seat.mod;                                                    // a new deck starts at +0/+0
       seat.mull = 0; seat.kept = false; seat.freeMull = !!a.freeMull;   // opening hand: keep or mulligan
       const drew = seatDraw(s, a.seat, a.hand ?? 7);
       log(s, `${seat.name} brings ${seat.deckName} (${main.length} cards${seat.zones.command.length ? ', commander: ' + names(s, seat.zones.command) : ''}) and draws ${drew}.`);
@@ -720,6 +721,28 @@ export function reduce(s0, a) {
       // Not "Name: …": in a room the log already puts the player's name in front of their own line.
       const who = seat ? `${seat.name}'s` : "The Horde's", what = kwName(a.kw);
       log(s, a.v === null ? `${who} ${what} follows card text again.` : `${who} creatures all ${a.v ? 'have' : 'lack'} ${what}.`);
+      break;
+    }
+    case 'SEAT_MOD': {
+      // A Survivor's standing +N/+N for all their creatures (seat.mod = { p, t }; no entry: +0/+0). Deltas, so
+      // two players' clicks add up; the totals stay within ±99.
+      const seat = seatOf(s, a.seat);
+      if (!seat) break;
+      const add = (v, d) => Math.max(-99, Math.min(99, v + (Number.isInteger(d) ? d : 0)));
+      const was = { p: seat.mod?.p || 0, t: seat.mod?.t || 0 }, now = { p: add(was.p, a.dp), t: add(was.t, a.dt) };
+      if (now.p || now.t) seat.mod = now; else delete seat.mod;
+      const f = m => `${m.p < 0 ? '-' : '+'}${Math.abs(m.p)}/${m.t < 0 ? '-' : '+'}${Math.abs(m.t)}`;
+      logTotal(s, 'mod:' + a.seat, `${seat.name}'s creature bonus`, f(was), f(now));
+      break;
+    }
+    case 'BOOST': {
+      // What a battlefield card gives besides (or instead of) what its text says: 'all' (+N/+N to all its side's
+      // creatures), 'other' (to the others), 'none' (nothing), or null (back to its text). Cleared when it changes zone.
+      if (![null, 'all', 'other', 'none'].includes(a.mode)) break;
+      const ids = [...new Set(a.ids || [])].filter(id => s.cards[id]);
+      if (!ids.length) break;
+      for (const id of ids) { if (a.mode) s.cards[id].boost = a.mode; else delete s.cards[id].boost; }
+      log(s, `${names(s, ids)}: ${a.mode === 'all' ? 'gives its bonus to all its side\'s creatures' : a.mode === 'other' ? 'gives its bonus to the other creatures on its side' : a.mode === 'none' ? 'gives no bonus' : 'gives the bonus its text says'}.`);
       break;
     }
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;

@@ -35,14 +35,22 @@ export const step = a => dispatch(a, false);
 // After this player's action: cards that entered get the +1/+1 counters their text gives them, and creatures
 // left with 0 or less toughness die (rules.js settleBoard), in the same undo step. Only the player who sent the
 // action does this, so a room gets it once.
-function settle(r) {
+// A creature that dies can lower others (a lord), so this repeats until nothing more dies (at most 20 rounds).
+async function settle(r) {
   if (!r.before || !store.state) return r;
-  const { counters, die, unknown } = settleBoard(r.before, store.state, db);
-  for (const [id, n] of counters) apply({ t: 'COUNTER', ids: [id], d: n }, false);
-  if (die.length) apply({ t: 'SBA', ids: die }, false);
-  for (const id of unknown) {
-    const c = store.state.cards[id];
-    if (c) toast(`${c.name} enters with +1/+1 counters the table can't count: add them with + or its menu.`);
+  let before = r.before;
+  for (let round = 0; round < 20 && store.state; round++) {
+    const cur = store.state;
+    const { counters, die, unknown } = settleBoard(before, cur, db);
+    if (!round) for (const id of unknown) {
+      const c = cur.cards[id];
+      if (c) toast(`${c.name} enters with +1/+1 counters the table can't count: add them with + or its menu.`);
+    }
+    if (!counters.length && !die.length) break;
+    for (const [id, n] of counters) await apply({ t: 'COUNTER', ids: [id], d: n }, false);
+    if (die.length) await apply({ t: 'SBA', ids: die }, false);
+    if (store.state === cur) break;                    // nothing changed (a room refused it): don't loop
+    before = cur;
   }
   return r;
 }

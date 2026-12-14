@@ -2,7 +2,7 @@
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { KW_TOGGLES, isArea, kwName, seatOf, zoneOf } from '../game.js';
-import { attackTaps, autoLane, canTurnOver, defender, face, isFaceDown, isWalker, kwOn, kwState } from '../rules.js';
+import { attackTaps, autoLane, boostValues, boosts, canTurnOver, defender, describeBoost, face, isFaceDown, isWalker, kwOn, kwState, signedPT } from '../rules.js';
 import { $, wait } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch, step } from './dispatch.js';
@@ -140,6 +140,7 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
       out.push({ head: 'Abilities' });
       for (const kw of KW_TOGGLES) out.push(abilityItem(ids, kw));
     }
+    if (!many) out.push(boostItem(ids));
     out.push('sep');
     out.push(I(c.creature ? 'Destroy' : 'Destroy / sacrifice', mv('graveyard'), { danger: true, kbd: 'D' }));
     out.push(I('Exile', mv('exile'), { kbd: 'E' }));
@@ -203,6 +204,20 @@ function abilityItem(ids, kw) {
   const { on, from } = kwState(store.state, db, c, kw), auto = kwOn(store.state, db, { ...c, kw: undefined }, kw);
   return { label: kwName(kw), toggle: true, check: on, hint: `${on ? 'On' : 'Off'} · ${kwSource(store.state, c, from)}`,
     fn: k => dispatch({ t: 'KW', ids: ids.slice(0, k), kw, on: !on === auto ? null : !on }) };
+}
+// "Gives a bonus ›": what this card adds to creatures' power and toughness. Its text is read automatically (the
+// hint says what was understood); the other choices fix a misread or an unparsed card (BOOST, c.boost).
+function boostItem(ids) {
+  const c = store.state.cards[ids[0]], cur = c.boost || null;
+  const read = boosts(face(db, c).text).map(describeBoost).join(', ') || 'none';
+  const { p, t } = boostValues(db, c), pt = signedPT(p, t);
+  const pick = mode => k => dispatch({ t: 'BOOST', ids: ids.slice(0, k), mode });
+  return { label: 'Gives a bonus', hint: cur ? { all: 'all', other: 'others', none: 'nothing' }[cur] : read === 'none' ? '' : 'text', sub: () => ({ title: `${c.name}: gives a bonus`, items: [
+    { label: 'From its text', hint: read, check: !cur, fn: pick(null) },
+    { label: c.owner ? `${pt} to all your creatures` : `${pt} to all Horde creatures`, check: cur === 'all', fn: pick('all') },
+    { label: c.owner ? `${pt} to your other creatures` : `${pt} to other Horde creatures`, check: cur === 'other', fn: pick('other') },
+    { label: 'Nothing', check: cur === 'none', fn: pick('none') },
+  ] }) };
 }
 /** Where a card's ability comes from, for the card menu and the hover preview. */
 export function kwSource(s, c, from) {

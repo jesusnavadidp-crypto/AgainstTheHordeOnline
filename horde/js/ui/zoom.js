@@ -2,7 +2,7 @@
 import { db } from '../scryfall.js';
 import { KW_TOGGLES, canAttack, kwName, survivorSick, zoneOf } from '../game.js';
 import { esc } from '../view.js';
-import { defender, face, hasKw, isFaceDown, isWalker, kwState, peekFace, power } from '../rules.js';
+import { bonusParts, defender, describeBoost, face, givenBy, hasKw, isFaceDown, isWalker, kwState, peekFace, power, signedPT } from '../rules.js';
 import { kwSource } from './cards.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
@@ -37,6 +37,7 @@ export function showZoom(t) {
   if (c.creature && zone === 'battlefield') {
     const { p, t: tt } = power(store.state, db, c);
     tags.push(`<span class="tag hot">${p}/${tt}</span>`);
+    for (const b of bonusParts(store.state, db, c)) tags.push(`<span class="tag">${signedPT(b.p, b.t)} ${esc(b.label)}</span>`);
     if (c.owner) { if (survivorSick(store.state, c) && !hasKw(db, c, 'haste')) tags.push('<span class="tag">Summoning sick</span>'); }
     else if (defender(store.state, db, c)) tags.push('<span class="tag">Doesn\'t attack</span>');
     else if (!canAttack(store.state, { ...c, tapped: false })) tags.push('<span class="tag">Summoning sick</span>');
@@ -50,6 +51,7 @@ export function showZoom(t) {
       else if (from !== 'text' && hasKw(db, c, kw)) tags.push(`<span class="tag kw off">No ${kw} · ${esc(kwSource(store.state, c, from))}</span>`);
     }
   }
+  if (zone === 'battlefield') for (const b of givenBy(db, c)) tags.push(`<span class="tag">Gives ${esc(describeBoost(b))}</span>`);
   if (c.flashback) tags.push('<span class="tag">Recast from graveyard</span>');
   if (db[c.ref]?.back) tags.push(`<span class="tag hot">Double-faced · F to transform${c.flipped ? ' back' : ''}</span>`);
   else if (down) tags.push('<span class="tag hot">Face down: plays as a 2/2 with no name or abilities · F to turn face up</span>');
