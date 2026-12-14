@@ -105,6 +105,7 @@ export function initState({ deck, entries, opts }) {
     todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
     log: [], nextId: 1, startSize: entries.length,
   };
+  if (opts.haste) s.sideKw = { haste: true };        // the Horde's Haste starts Active (the Abilities tab changes it)
   for (const e of entries) { const id = s.nextId++; s.cards[id] = mkCard(id, e); s.zones.library.push(id); }
   log(s, `Game started: ${deck.name} Horde (${entries.length} cards), Survivors at ${s.life} life.`);
   return s;

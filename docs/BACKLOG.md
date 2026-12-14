@@ -188,7 +188,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Damage one by one: blocked attackers strike each blocker, with the damage both take, and the Survivors' attackers strike the Horde in turn and come back.
 - [x] To do opens as soon as a Horde spell is on the stack, with its text and Resolved / Countered. From 900 to 1280 px, where it covers the board, it waits for the spells and for combat to end; smaller screens keep the badge.
 - [x] "Look at the top N": a card put on the bottom leaves the box, and a shuffle closes it.
-- [ ] Owner to decide: the Horde's haste at the start of a game (now each deck's own rule: all creatures, or only tokens).
+- [x] Every new game starts with the Horde's Haste on Active, also for the decks whose own rule gives it only to tokens (Eldrazi, Nature). Auto in the Abilities tab goes back to the deck's rule.
 
 ## Noticed, not yet planned
 

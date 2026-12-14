@@ -119,3 +119,12 @@ test('"whenever another creature enters" doesn\'t reach a Horde creature that wa
   s = castTop(s, 1);
   assert.equal(hasteFrom(s, db, s.cards[s.zones.battlefield[2]]), 'driver', 'the bear came in after it');
 });
+
+test('a new game can start with the Horde\'s Haste active, whatever its deck\'s rule; Auto goes back to that rule', () => {
+  let s = castTop(run(skipSetup(game([card('Bear', { creature: true })], { haste: true }, { haste: 'tokens' })), { t: 'START_HORDE_TURN' }), 1);
+  const c = () => s.cards[s.zones.battlefield[0]], data = { bear: { type: 'Creature — Bear', text: '' } };
+  assert.deepEqual(kwState(s, data, c(), 'haste'), { on: true, from: 'side' });
+  s = run(s, { t: 'SIDE_KW', kw: 'haste', v: null });
+  assert.equal(kwState(s, data, c(), 'haste').on, false);
+  assert.equal(kwState(game([card('Bear')]), data, c(), 'haste').on, true, 'without the option: the deck\'s rule');
+});
