@@ -20,6 +20,7 @@ import { areaTargets, attachable } from './droprules.js';
 import { runPlan } from './drag.js';
 import { selIds } from './select.js';
 import { handCardFor } from './handhover.js';
+import { group, tidy } from './menurules.js';
 
 /* =================== card actions =================== */
 // `undoable` false: part of an undo step already begun (a drag's later steps).
@@ -92,7 +93,8 @@ document.addEventListener('click', e => {
 
 // `pile`: how many of `ids` are the clicked pile; the rest are its other copies ("Apply to all").
 // `many`: `ids` are a box selection (several different cards), so items for one card only are left out.
-export function itemsFor(ids, zone, pile = ids.length, many = false) {
+export function itemsFor(ids, zone, pile = ids.length, many = false) { return tidy(buildItems(ids, zone, pile, many)); }
+function buildItems(ids, zone, pile, many) {
   const c = store.state.cards[ids[0]];
   const I = (label, fn, extra = {}) => ({ label, fn, ...extra });
   const mv = (to, pos) => k => dispatch({ t: 'MOVE', ids: ids.slice(0, k), to, pos });
@@ -103,33 +105,9 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
   if (many) { /* one card's face: F on it, or its own menu */ }
   else if (d?.back) out.push(I(`Transform to ${c.flipped ? d.name.split(' // ')[0] : d.back.name}`, () => flipCard(c.id), { kbd: 'F' }));
   else if (canTurnOver(db, c, zone)) out.push(I(c.flipped ? 'Turn face up' : 'Turn face down', () => flipCard(c.id), { kbd: 'F' }));
-  if (c.commander && zone !== 'command' && !many) out.push(I('Return to command zone', mv('command')));
-  if (zone === 'battlefield' && ids.length) {
-    if (!c.owner && store.state.seats?.[mySeat()]) out.push(I(c.orig === mySeat() ? 'Take it back' : 'Gain control of it', k => dispatch({ t: 'TAKE', ids: ids.slice(0, k), seat: mySeat(), to: 'battlefield' })));
-    else if (c.owner && c.orig !== undefined) out.push(I('Give it back', k => dispatch({ t: 'TAKE', ids: ids.slice(0, k), seat: c.orig || undefined, to: 'battlefield' })));
-  }
-  if (zone === 'battlefield' && c.owner) {
-    const cur = c.lane || autoLane(db, c);
-    for (const [ln, label] of [['cre', 'Creatures'], ['land', 'Lands'], ['oth', 'Other permanents']])
-      if (ln !== cur) out.push(I(`Move to the ${label} lane`, k => dispatch({ t: 'LANE', ids: ids.slice(0, k), lane: ln === autoLane(db, c) ? null : ln })));
-  }
-  if (zone === 'battlefield' && pile === 1) {
-    if (c.attachedTo) out.push(I(`Unattach from ${store.state.cards[c.attachedTo]?.name || 'it'}`, () => dispatch({ t: 'ATTACH', id: c.id, host: null })));
-    else if (!c.creature || isAttachable(c)) out.push(I('Attach to…', () => chooseHost(c.id), { hint: 'Aura, Equipment' }));
-  }
+  const toCommand = c.commander && zone !== 'command' && !many ? I('Return to command zone', mv('command')) : null;
+  const counter = (label, d, kind, extra) => I(label, k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d, kind }), extra);
   if (zone === 'battlefield') {
-    out.push(I(c.tapped ? 'Untap' : 'Tap', k => dispatch({ t: 'TAP', ids: ids.slice(0, k), v: !c.tapped }), { kbd: 'T' }));
-    if (c.creature) {
-      out.push(I('Add +1/+1 counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1 })));
-      if (c.counters) out.push(I(c.counters > 0 ? 'Remove +1/+1 counter' : 'Remove −1/−1 counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: c.counters > 0 ? -1 : 1 })));
-      else out.push(I('Add −1/−1 counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1 })));
-    }
-    if (isWalker(db, c)) {
-      out.push(I('+1 loyalty', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1, kind: 'loyalty' }), { kbd: '+' }));
-      out.push(I('−1 loyalty', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1, kind: 'loyalty' }), { kbd: '−' }));
-    }
-    out.push(I('Add a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1, kind: 'generic' }), { hint: c.marks ? '◆ ' + c.marks : 'any kind' }));
-    if (c.marks) out.push(I('Remove a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1, kind: 'generic' })));
     if (c.owner && c.creature && store.state.phase === 'survivors' && (c.attacking || !defender(store.state, db, c)))
       out.push(I(c.attacking ? 'Stop attacking' : 'Attack the Horde', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: !c.attacking }, false)));
     if (store.state.phase === 'combat' && c.creature && !c.owner) {
@@ -139,22 +117,52 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
       if (c.attacking) out.push(I(c.blocked ? 'Unblock' : 'Block', k => dispatch({ t: 'BLOCK', ids: ids.slice(0, k), v: !c.blocked })));
       if (c.attacking && c.blockedBy != null && !many) out.push(I('Add a blocker…', () => chooseBlocker(c.id, ...store.lastMenuAt, { add: true }), { hint: blockersOf(c).length + ' now' }));
     }
-    if (c.creature) {
-      out.push({ head: 'Abilities' });
-      for (const kw of KW_TOGGLES) if (kwForSide(kw, c.owner)) out.push(abilityItem(ids, kw));
+    out.push(I(c.tapped ? 'Untap' : 'Tap', k => dispatch({ t: 'TAP', ids: ids.slice(0, k), v: !c.tapped }), { kbd: 'T' }));
+    if (isWalker(db, c)) {
+      out.push(counter('+1 loyalty', 1, 'loyalty', { kbd: '+' }));
+      out.push(counter('−1 loyalty', -1, 'loyalty', { kbd: '−' }));
     }
-    if (!many) out.push(boostItem(ids));
+    if (pile === 1) {
+      if (c.attachedTo) out.push(I(`Unattach from ${store.state.cards[c.attachedTo]?.name || 'it'}`, () => dispatch({ t: 'ATTACH', id: c.id, host: null })));
+      else if (!c.creature || isAttachable(c)) out.push(I('Attach to…', () => chooseHost(c.id), { hint: 'Aura, Equipment' }));
+    }
+    if (toCommand) out.push(toCommand);
+    const counters = [];
+    if (c.creature) {
+      counters.push(I('Add a +1/+1 counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1 })));
+      if (c.counters) counters.push(I(c.counters > 0 ? 'Remove a +1/+1 counter' : 'Remove a −1/−1 counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: c.counters > 0 ? -1 : 1 })));
+      else counters.push(I('Add a −1/−1 counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1 })));
+    }
+    counters.push(counter('Add a counter', 1, 'generic', { hint: 'any kind' }));
+    if (c.marks) counters.push(counter('Remove a counter', -1, 'generic'));
+    out.push(...group('Counters', 'Counters', counters, { hint: countersHint(c) }));
+    const abilities = [];
+    if (c.creature) for (const kw of KW_TOGGLES) if (kwForSide(kw, c.owner)) abilities.push(abilityItem(ids, kw));
+    if (!many) abilities.push(boostItem(ids));
+    out.push(...group('Abilities and bonus', 'Abilities and bonus', abilities));
     out.push('sep');
     out.push(I(c.creature ? 'Destroy' : 'Destroy / sacrifice', mv('graveyard'), { danger: true, kbd: 'D' }));
     out.push(I('Exile', mv('exile'), { kbd: 'E' }));
-    out.push(areaItem(ids));
-    out.push(c.owner ? I('Return to hand', mv('hand')) : I('Return to Horde hand', mv('hand'), { hint: 'recast next turn' }));
-    out.push(I('Put on top of library', mv('library', 'top')));
-    out.push(I('Put on bottom of library', mv('library', 'bottom')));
-    if (!many && !isFaceDown(db, c)) { out.push('sep'); out.push(cloneItem(c)); }
-    if (c.copy && !many) out.push(I(`Stop being a copy (${c.copy.name})`, () => dispatch({ t: 'COPY', id: c.id, of: null })));
-    if (c.token && !many) { out.push(I('Create more of this token', k => dispatch({ t: 'CREATE', ref: c.ref, name: c.name, creature: c.creature, n: k, owner: c.owner }))); }
+    const move = [c.owner ? I('Return to hand', mv('hand')) : I('Return to Horde hand', mv('hand'), { hint: 'recast next turn' }),
+      I('Top of library', mv('library', 'top')), I('Bottom of library', mv('library', 'bottom')), 'sep'];
+    if (c.owner) {
+      const cur = c.lane || autoLane(db, c);
+      for (const [ln, label] of [['cre', 'Creatures'], ['land', 'Lands'], ['oth', 'Other permanents']])
+        if (ln !== cur) move.push(I(`${label} lane`, k => dispatch({ t: 'LANE', ids: ids.slice(0, k), lane: ln === autoLane(db, c) ? null : ln })));
+    }
+    move.push(areaItem(ids));
+    if (!c.owner && store.state.seats?.[mySeat()]) move.push(I(c.orig === mySeat() ? 'Take it back' : 'Gain control of it', k => dispatch({ t: 'TAKE', ids: ids.slice(0, k), seat: mySeat(), to: 'battlefield' })));
+    else if (c.owner && c.orig !== undefined) move.push(I('Give it back', k => dispatch({ t: 'TAKE', ids: ids.slice(0, k), seat: c.orig || undefined, to: 'battlefield' })));
+    out.push(...group('Move to', 'Move to', move));
+    // Token and copy options live in the Clone submenu; without it (face down) they stand alone.
+    const more = [];
+    if (c.token && !many) more.push(I('Create more of this token', n => dispatch({ t: 'CREATE', ref: c.ref, name: c.name, creature: c.creature, n, owner: c.owner })));
+    const unCopy = c.copy && !many ? I(`Stop being a copy (${c.copy.name})`, () => dispatch({ t: 'COPY', id: c.id, of: null })) : null;
+    out.push('sep');
+    if (!many && !isFaceDown(db, c)) out.push(cloneItem(c, more, unCopy));
+    else { out.push(...more); if (unCopy) out.push(unCopy); }
   } else if (zone === 'stack') {
+    if (toCommand) out.push(toCommand);
     out.push(I('Resolved', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id }).then(afterResolve); }));
     out.push(I('Countered', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id, countered: true }).then(afterResolve); }));
     out.push(I('Exile it', () => { dispatch({ t: 'MOVE', ids: [c.id], to: 'exile' }).then(afterResolve); }));
@@ -163,27 +171,31 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
   } else {
     // hand, graveyard, exile, library, an area (any card in an area can be played from it, face up,
     // transformed or face down: playChoices)
+    if (toCommand) out.push(toCommand);
     if (isArea(zone)) out.push(...playItems(c, k => ids.slice(0, k)));
     else out.push(I(c.owner ? (isSpell(c) ? 'Cast it' : ['hand', 'command', 'library'].includes(zone) ? 'Play it' : 'Put onto the battlefield')
       : isSpell(c) ? 'Cast it now' : 'Put onto the battlefield', k => castIds(ids.slice(0, k))));
     if (zone !== 'hand') out.push(I(c.owner ? 'Put into hand' : "Put into Horde's hand", mv('hand')));
     if (zone !== 'graveyard') out.push(I(zone === 'hand' ? 'Discard' : 'Put into graveyard', mv('graveyard'), { danger: zone === 'hand' }));
     if (zone !== 'exile') out.push(I('Exile', mv('exile')));
-    out.push(areaItem(ids));
     if (zone === 'exile' || isArea(zone)) {        // suspend, time counters, adventures…
-      out.push(I('Add a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: 1, kind: 'generic' }), { hint: c.marks ? '◆ ' + c.marks : '' }));
-      if (c.marks) out.push(I('Remove a counter', k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d: -1, kind: 'generic' })));
+      const counters = [counter('Add a counter', 1, 'generic', { hint: 'any kind' })];
+      if (c.marks) counters.push(counter('Remove a counter', -1, 'generic'));
+      out.push(...group('Counters', 'Counters', counters, { hint: countersHint(c) }));
     }
-    out.push(I('Put on top of library', mv('library', 'top')));
-    out.push(I('Put on bottom of library', mv('library', 'bottom')));
+    out.push(...group('Move to', 'Move to', [I('Top of library', mv('library', 'top')), I('Bottom of library', mv('library', 'bottom')), areaItem(ids)]));
   }
   if (!many && !isFaceDown(db, c)) { out.push('sep'); out.push(I('Show full screen', () => showCard(c.id), { hint: 'double click' })); }
   return out;
 }
+// What a card has now, for the "Counters ›" line: its +1/+1 or −1/−1 total, then any-kind counters ("+2 ◆ 3").
+function countersHint(c) {
+  return [c.counters ? (c.counters > 0 ? '+' : '−') + Math.abs(c.counters) : '', c.marks ? '◆ ' + c.marks : ''].filter(Boolean).join(' ');
+}
 
 // "Clone ›": token copies of a card on your board or the Horde's (its own amount, starting at the menu's), or the card
 // becoming a copy of another one.
-function cloneItem(c) {
+function cloneItem(c, more = [], unCopy = null) {
   const dfc = !!db[c.ref]?.back;
   const make = (n, owner) => {
     const go = () => dispatch({ t: 'CLONE', id: c.id, n, owner, dfc });
@@ -192,8 +204,10 @@ function cloneItem(c) {
   return { label: 'Clone', sub: k => ({ title: `Clone ${c.name}`, max: 100, amt: Math.min(k, 100), all: false, items: [
     { label: 'Token copy on my board', fn: n => make(n, mySeat()) },
     { label: "Token copy on the Horde's board", fn: n => make(n, undefined) },
+    ...more,                                    // "Create more of this token": this submenu's amount
     'sep',
     { label: 'Become a copy of…', fn: () => chooseCopy(c.id) },
+    ...(unCopy ? [unCopy] : []),
   ] }) };
 }
 // The card becomes a copy of another card on a battlefield: pick it from a list grouped like "Attach to…".
@@ -251,13 +265,15 @@ function boostItem(ids) {
   const c = store.state.cards[ids[0]], cur = c.boost || null;
   const read = boosts(face(db, c).text).map(describeBoost).join(', ') || 'none';
   const { p, t } = boostValues(db, c), pt = signedPT(p, t);
-  const pick = mode => k => dispatch({ t: 'BOOST', ids: ids.slice(0, k), mode });
-  return { label: 'Gives a bonus', hint: cur ? { all: 'all', other: 'others', none: 'nothing' }[cur] : read === 'none' ? '' : 'text', sub: () => ({ title: `${c.name}: gives a bonus`, items: [
+  return { label: 'Gives a bonus', hint: cur ? { all: 'all', other: 'others', none: 'nothing' }[cur] : read === 'none' ? '' : 'text', sub: k => {
+    const pick = mode => () => dispatch({ t: 'BOOST', ids: ids.slice(0, k), mode });        // k: the menu's amount
+    return { title: `${c.name}: gives a bonus`, items: [
     { label: 'From its text', hint: read, check: !cur, fn: pick(null) },
     { label: c.owner ? `${pt} to all your creatures` : `${pt} to all Horde creatures`, check: cur === 'all', fn: pick('all') },
     { label: c.owner ? `${pt} to your other creatures` : `${pt} to other Horde creatures`, check: cur === 'other', fn: pick('other') },
     { label: 'Nothing', check: cur === 'none', fn: pick('none') },
-  ] }) };
+    ] };
+  } };
 }
 /** Where a card's ability comes from, for the card menu and the hover preview. */
 export function kwSource(s, c, from) {
@@ -369,7 +385,7 @@ function libraryMenu(x, y) {
       } },
       'sep',
       { label: k => `Look at the top ${k > 1 ? k + ' cards' : 'card'}`, fn: k => lookAtTop(null, k) },
-      { label: 'Search the library', fn: () => openViewer('library') },
+      { label: 'Search the library', fn: () => openViewer('library', { search: true }) },
       { label: 'Shuffle', fn: () => dispatch({ t: 'SHUFFLE', order: shuffle(store.state.zones.library) }) },
     ],
   });

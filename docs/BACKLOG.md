@@ -34,6 +34,8 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
   - From card text: static bonuses apply on their own, "Creatures you control…" (all) and "Other Zombies you control…" (others), by type, color, token or side (`boosts`, `textBonus`). Text with a condition, a duration, X or "for each", and Auras and Equipment, isn't read: never guess. Don't add those bonuses by hand too.
   - A card's menu, "Gives a bonus ›", shows what was read and can override it: from its text, all your creatures, your other creatures, or nothing (`BOOST`, until it changes zone).
   - The hover preview says where each bonus comes from.
+- **Card menus stay short.** The usual actions are on the first level (turn over, combat, tap, Destroy, Exile, play, full screen), with their keys; the rest are in "Counters ›", "Abilities and bonus ›", "Move to ›" and "Clone ›". A group with one option shows it directly (`ui/menurules.js`, tested). New options go in a group unless they're used every turn.
+- **Searching a pile.** The viewer has a search box: every word must be in the card's name, type or text (accents and case don't matter; both faces of a double-faced card). A face-down card is found only by the label it shows. "Search the library" puts the cursor in it, except on touch. Esc clears it, then closes (`ui/viewersearch.js`, tested).
 - **Your library's top.** Its menu plays the top card, looks at the top N (only on your screen) and can keep the top card revealed to everyone (`SEAT_TOP`). Nothing shuffles unless you press Shuffle.
 - **Playing a card puts it in its own lane** (creatures, lands, other), wherever on your board it's dropped; after that, drag it to any lane.
 - **Your hand.** The big card is picked from the pointer's position over the cards' resting places (`ui/handrules.js`, tested), not `:hover`, so the next card is always the next one.
@@ -148,6 +150,9 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Menace, with several blockers per attacker.
 - [x] +1/+1 from card text (all or other creatures).
 - [x] Phase bar for the Horde's and the Survivors' turns.
+- [x] Search box in the pile viewer (libraries, graveyards, exile, areas).
+- [x] Card menus grouped into submenus.
+- [x] Bug: rows of cards overlapped in the pile viewer when there were many.
 
 ## Noticed, not yet planned
 

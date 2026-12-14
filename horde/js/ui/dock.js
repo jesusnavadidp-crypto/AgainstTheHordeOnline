@@ -140,7 +140,7 @@ function libraryMenu(x, y, seatId) {
     { label: 'Mill', fn: k => dispatch({ t: 'MOVE', ids: store.state.seats[seatId].zones.library.slice(0, k), to: 'graveyard' }) },
     { label: 'Exile from the top', fn: k => dispatch({ t: 'MOVE', ids: store.state.seats[seatId].zones.library.slice(0, k), to: 'exile' }) },
     'sep',
-    { label: 'Search your library', fn: () => openViewer({ seat: seatId, zone: 'library' }) },
+    { label: 'Search your library', fn: () => openViewer({ seat: seatId, zone: 'library' }, { search: true }) },
     { label: 'Shuffle', fn: () => dispatch({ t: 'SEAT_SHUFFLE', seat: seatId, order: shuffle(store.state.seats[seatId].zones.library) }) },
   ] });
 }
