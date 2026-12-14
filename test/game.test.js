@@ -501,6 +501,22 @@ test('mulligan, then keep with cards on the bottom', () => {
   assert.equal(seat().zones.library.at(-1), bottom);
 });
 
+test('SEAT_TOP: a seat reveals its top card on and off; a new deck, a bad value or an unknown seat change nothing', () => {
+  let s = withSeat(game([zombie]), 0);
+  assert.ok(!s.seats.s1.topUp);                                        // old and new states: off
+  s = run(s, { t: 'SEAT_TOP', seat: 's1', on: true });
+  assert.equal(s.seats.s1.topUp, true);
+  assert.match(s.log.at(-1).msg, /top card of their library revealed/);
+  const logged = s.log.length;
+  assert.equal(run(s, { t: 'SEAT_TOP', seat: 's1', on: true }).log.length, logged);    // no change, no log line
+  assert.deepEqual(run(s, { t: 'SEAT_TOP', seat: 's1', on: 'yes' }), s);
+  assert.deepEqual(run(s, { t: 'SEAT_TOP', seat: 'nobody', on: false }), s);
+  assert.equal(run(s, { t: 'SEAT_TOP', seat: 's1', on: false }).seats.s1.topUp, false);
+  // bringing a deck (a rematch too) starts with it off
+  s = run(s, { t: 'SEAT_DECK', seat: 's1', entries: [{ ref: 'c', name: 'C' }], order: [0], hand: 0 });
+  assert.equal(s.seats.s1.topUp, false);
+});
+
 test('a mulligan with a stale library order is ignored', () => {
   const s = withSeat(game([zombie]), 0);
   assert.deepEqual(run(s, { t: 'SEAT_MULLIGAN', seat: 's1', order: [1, 2, 3] }), s);

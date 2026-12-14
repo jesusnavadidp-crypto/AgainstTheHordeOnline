@@ -8,7 +8,7 @@ import { KW_TOGGLES, areaOf, areaKey } from './game.js';
 export const ACTIONS = new Set(['MOVE', 'REVEAL', 'REVEAL_OK', 'DRAW', 'GATHER_CASTS', 'CAST_REVEALED', 'RESOLVE_STACK', 'START_HORDE_TURN', 'PHASE',
   'BEGIN_COMBAT', 'ATTACK', 'BLOCK', 'END_COMBAT', 'END_SURVIVOR_TURN', 'LIFE', 'POISON', 'HORDE_LIFE', 'MILL', 'DAMAGE_HORDE',
   'TAP', 'COUNTER', 'SBA', 'CREATE', 'SHUFFLE', 'ANTHEM', 'NOTE',
-  'SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SURVIVOR_ATTACK', 'GY_TO_LIBRARY', 'SET_OPT', 'ATTACH', 'FLIP', 'CMD_DEATH', 'SEAT_KEEP', 'LANE', 'ORDER', 'TAKE', 'KW', 'SIDE_KW', 'AREA', 'AREA_NAME']);
+  'SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_TOP', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SURVIVOR_ATTACK', 'GY_TO_LIBRARY', 'SET_OPT', 'ATTACH', 'FLIP', 'CMD_DEATH', 'SEAT_KEEP', 'LANE', 'ORDER', 'TAKE', 'KW', 'SIDE_KW', 'AREA', 'AREA_NAME']);
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const num = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e6;
 const str = (v, max = 500) => typeof v === 'string' && v.length <= max;
@@ -35,6 +35,7 @@ export function validAction(a) {
   if (a.t === 'CMD_DEATH' && !int(Math.abs(a.d), 1, 10)) return false;
   if (a.t === 'SET_OPT' && !(a.k === 'tokensPersist' && typeof a.v === 'boolean')) return false;
   if (a.t === 'KW' && !(KW_TOGGLES.includes(a.kw) && (a.on === null || typeof a.on === 'boolean'))) return false;
+  if (a.t === 'SEAT_TOP' && typeof a.on !== 'boolean') return false;
   if (a.t === 'REVEAL_OK' && !int(a.n, 1, 500)) return false;
   if (a.t === 'SIDE_KW' && !((a.v === null || typeof a.v === 'boolean') && KW_TOGGLES.includes(a.kw))) return false;   // v null: Auto
   if ('area' in a && !(a.t === 'AREA' && a.area === null) && !int(a.area, 1, 1e7)) return false;
@@ -51,7 +52,7 @@ export function validAction(a) {
 }
 
 // Actions that change one Survivor's seat: a player may only send them for their own seat.
-export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP']);
+export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_TOP', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP']);
 
 /** Why a room refuses action `a` from player `me` on state `s` (null: it doesn't). A Survivor's areas are
  * theirs: only they put cards into them or rename them; anyone manages the Horde's. */
