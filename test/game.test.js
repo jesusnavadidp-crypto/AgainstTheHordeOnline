@@ -837,3 +837,13 @@ test('a copy token of a copy shows what the copied card shows', () => {
   assert.equal(s.cards[id].ref, s.cards[t].ref);
   assert.equal(s.cards[id].copy, undefined);
 });
+
+test('a creature and the Aura token on it can be destroyed together', () => {
+  let s = run(game([card('Bear', { creature: true })]), { t: 'MOVE', ids: [1], to: 'battlefield' }, { t: 'CREATE', ref: 'role', name: 'Role', n: 1, creature: false });
+  const [bear, role] = s.zones.battlefield;
+  s = run(s, { t: 'ATTACH', id: role, host: bear, aura: true });
+  for (const a of [{ t: 'MOVE', ids: [bear, role], to: 'graveyard' }, { t: 'SBA', ids: [bear, role] }]) {
+    const r = run(s, a);
+    assert.deepEqual([r.zones.battlefield, r.zones.graveyard, r.cards[role]], [[], [bear], undefined]);
+  }
+});

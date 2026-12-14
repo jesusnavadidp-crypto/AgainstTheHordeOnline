@@ -78,7 +78,7 @@ That runs the linter and every test, and GitHub runs the same check on each push
 ## Code layout
 
 - `horde/js/game.js` is a pure reducer. Every change is a serializable action; the room server runs the same reducer.
-- `horde/js/rules.js` holds card rules that need card data: faces, keywords, power/toughness and combat.
+- `horde/js/rules.js` holds card rules that need card data: faces, keywords, haste and power/toughness. `cardtext.js` reads bonuses from card text, and `combat.js` works out combat.
 - `horde/js/strikes.js` plans the Horde's strikes hit by hit (grouping, totals, timing) for the combat animation.
 - `horde/js/actions.js` lists every action and the checks the server runs on them.
 - `test/` tests the reducer, the combat rules and the action list (`node --test`).

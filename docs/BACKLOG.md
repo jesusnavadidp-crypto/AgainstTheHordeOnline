@@ -25,7 +25,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
   - Per side: side panel → Abilities has, for the Horde (anyone can change it) and for each Survivor (only that player), one Auto / Active / Inactive control per ability. Auto (the default): each card follows its text. Active: every creature on that side has it. Inactive: none has it. It's a standing rule, so creatures entering later are covered. Changing it (back to Auto too) clears the card switches for that ability on that side's battlefield. A rematch starts every side on Auto.
   - Per card: the right-click menu shows each ability as an On/Off switch with where it comes from ("card text", "the Horde's setting" / "<name>'s setting", "set by hand"); a click flips it for that card only, overriding its side. Landing back on what the side and text give unsets it. A card switch lasts while the card stays on the battlefield. The hover preview lists the abilities on with the same notes; no badges on the card.
   - Vigilance: attacking doesn't tap. Defender: left out of the Horde's automatic attack, "All attack" and the Survivor's Attack button; a defender switched off (by its side or by hand) joins all of them.
-- **Haste and summoning sickness.** Haste is an ability like Vigilance (per side Auto / Active / Inactive, per card On / Off). On Auto it comes from the card's text, the Horde deck's rule (all creatures, or tokens) or another card in play: "Creatures you control have haste", by type, color or token, Equipment and Auras, and "whenever a creature enters, it gains haste" for the ones that enter after it (`hasteGrants`, `hasteFrom` in `rules.js`). Conditional, activated and one-shot text isn't read: use the switches.
+- **Haste and summoning sickness.** Haste is an ability like Vigilance (per side Auto / Active / Inactive, per card On / Off). On Auto it comes from the card's text, the Horde deck's rule (all creatures, or tokens) or another card in play: "Creatures you control have haste", by type, color or token, Equipment and Auras, and "whenever a creature enters, it gains haste" for the ones that enter after it (`hasteGrants` in `cardtext.js`, `hasteFrom` in `rules.js`). Conditional, activated and one-shot text isn't read: use the switches.
   - A creature that came in this turn without haste is greyed out under a mist with a slow spiral, and its colour comes back when it can attack. It shows only on its own side's turn (a sick creature can still block), and not on defenders. Sick and ready tokens stack apart (`showsSick`).
 - **Turn phases.** A phase bar in the footer shows the turn step by step (red for the Horde: Untap, Reveal, Spells, Main, Combat, End; gold for the Survivors: Untap, Draw, Main 1, Combat, Main 2, End; the three setup turns have the same steps: they're full turns, and Survivors may attack in them, owner's decision). A marker slides through every step it passes, so an automatic stretch is still seen; big jumps (undo, rejoin) go straight there. It's only a view: it never holds up play. Click a step to go to it: on the Survivors' turn any of theirs (End ends the turn), on the Horde's only the next one.
   - The Survivors' step is `s.step` (`main1` | `combat` | `main2`, action `STEP { step, from }`; not an undo step, like attack marks). Untap and draw stay automatic. Marking an attacker moves to Combat, attacking moves to Main 2, and going back to Combat (extra combats) is allowed. Leaving Combat unmarks attackers. The main button walks the steps; with no Survivor creature on the table (paper cards) it ends the turn at once. `ui/phaserules.js` (pure, tested), `ui/phasebar.js`.
@@ -46,7 +46,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 ## Wave 0: foundation (no visible change)
 
 - [x] Split `horde/js/app.js` into modules by area, so several changes can be made in parallel without colliding.
-- [x] Bug: combat reads keywords from a card's front face, so a transformed card's back-face keywords (e.g. trample) are ignored. `keywords()` in `rules.js` should use `face()`.
+- [x] Bug: combat reads keywords from a card's front face, so a transformed card's back-face keywords (e.g. trample) are ignored. `keywords()` (now in `combat.js`) should use `face()`.
 
 ## Wave 1: quick wins
 
@@ -152,6 +152,9 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Menace, with several blockers per attacker.
 - [x] +1/+1 from card text (all or other creatures).
 - [x] Phase bar for the Horde's and the Survivors' turns.
+- [x] Code split for growth: `cardtext.js` and `combat.js` out of `rules.js`, `cardmenu.js` and `pilemenus.js` out of `cards.js`, one line per action in `actions.js`.
+- [x] Bug: a Horde creature already in play got haste from a card that only gives it to creatures entering later.
+- [x] Bug: destroying a creature together with an Aura token on it failed.
 - [x] Graveyard menu: exile its top N cards (or all), with the menu's amount.
 - [x] Bonuses per counter from card text (Joraga Warcaller, Kangee, Door of Destinies).
 - [x] Summoning sickness shown on creatures; Haste from the side's setting and from other cards counts.

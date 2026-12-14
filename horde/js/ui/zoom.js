@@ -1,9 +1,10 @@
 // The zoomed card preview shown on hover.
 import { db } from '../scryfall.js';
-import { KW_TOGGLES, kwForSide, kwName, zoneOf } from '../game.js';
+import { KW_TOGGLES, kwForSide, kwName, zoneOf, signedPT } from '../game.js';
 import { esc } from '../view.js';
-import { bonusParts, defender, describeBoost, face, givenBy, hasKw, isFaceDown, isWalker, kwState, peekFace, power, showsSick, signedPT } from '../rules.js';
-import { kwSource } from './cards.js';
+import { bonusParts, defender, face, givenBy, hasKw, isFaceDown, isWalker, kwState, peekFace, power, showsSick } from '../rules.js';
+import { describeBoost } from '../cardtext.js';
+import { kwSource } from './cardmenu.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
 

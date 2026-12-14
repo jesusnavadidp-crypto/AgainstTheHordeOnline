@@ -1,7 +1,8 @@
 // Haste (the card's, its side's setting, the Horde's rule, other cards) and summoning sickness (rules.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attackTaps, hasteFrom, hasteGrants, hordeAttackers, kwState, showsSick, summoningSick, survivorCanAttack } from '../horde/js/rules.js';
+import { attackTaps, hasteFrom, hordeAttackers, kwState, showsSick, summoningSick, survivorCanAttack } from '../horde/js/rules.js';
+import { hasteGrants } from '../horde/js/cardtext.js';
 import { allCopies, stackKey } from '../horde/js/copies.js';
 import { card, game, run, skipSetup, castTop } from './helpers.js';
 
@@ -107,4 +108,14 @@ test('sick tokens stack apart from the ones that can attack', () => {
   const [old, a, b] = s.seats.s1.zones.battlefield;
   assert.notEqual(stackKey(db, s.cards[old], 's1', s), stackKey(db, s.cards[a], 's1', s));
   assert.deepEqual(allCopies(s, db, a), [a, b]);
+});
+
+test('"whenever another creature enters" doesn\'t reach a Horde creature that was already there', () => {
+  let s = skipSetup(game([card('driver', { ref: 'driver', creature: true }), card('bear', { ref: 'bear', creature: true })]));
+  s = run(s, { t: 'START_HORDE_TURN' }, { t: 'CREATE', ref: 'token', name: 'token', n: 1, creature: true });
+  const [tok] = s.zones.battlefield;
+  s = castTop(s, 1);
+  assert.equal(hasteFrom(s, db, s.cards[tok]), null, 'the token came in before the Ogre');
+  s = castTop(s, 1);
+  assert.equal(hasteFrom(s, db, s.cards[s.zones.battlefield[2]]), 'driver', 'the bear came in after it');
 });

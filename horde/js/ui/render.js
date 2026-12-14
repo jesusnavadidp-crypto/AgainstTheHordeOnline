@@ -2,7 +2,8 @@
 import { db } from '../scryfall.js';
 import { status, survivorsTurn } from '../game.js';
 import { render, stalePlan } from '../view.js';
-import { allAttackers, attackTaps, combatHits as computeCombat } from '../rules.js';
+import { allAttackers, attackTaps } from '../rules.js';
+import { combatHits as computeCombat } from '../combat.js';
 import { $, $$ } from './dom.js';
 import { mySeat, SAVE, store } from './store.js';
 import { showSetup } from './setup.js';

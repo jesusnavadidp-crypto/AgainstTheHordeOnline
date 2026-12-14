@@ -1,7 +1,8 @@
 // Card rules and combat (horde/js/rules.js), with a fake Scryfall `db`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combatHits, combatStrikes, keywords, power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, kwState, peekFace, entryCounters, settleBoard } from '../horde/js/rules.js';
+import { power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, kwState, peekFace, entryCounters, settleBoard } from '../horde/js/rules.js';
+import { combatHits, combatStrikes, keywords } from '../horde/js/combat.js';
 import { card, game, run, skipSetup, castTop, zoneOf } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });

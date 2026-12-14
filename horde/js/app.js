@@ -6,6 +6,8 @@ import './ui/render.js';
 import './ui/fx.js';
 import './ui/turn.js';
 import './ui/cards.js';
+import './ui/cardmenu.js';
+import './ui/pilemenus.js';
 import './ui/menu.js';
 import './ui/panels.js';
 import './ui/sidepanel.js';

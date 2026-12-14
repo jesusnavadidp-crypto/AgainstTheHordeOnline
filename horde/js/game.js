@@ -8,6 +8,8 @@ export const KW_TOGGLES = ['vigilance', 'haste', 'defender', 'menace'];
 export const kwForSide = (kw, owner) => kw !== 'menace' || !owner;
 /** The creatures blocking attacker `c`, in order: `blockedBy` first, then `blockedAlso` (absent in old states). */
 export const blockersOf = c => [c.blockedBy, ...(c.blockedAlso || [])].filter(x => x != null);
+/** A bonus as written on a card: "+1/+1", "-2/+0". */
+export const signedPT = (p, t) => `${p < 0 ? '-' : '+'}${Math.abs(p)}/${t < 0 ? '-' : '+'}${Math.abs(t)}`;
 export const kwName = kw => kw[0].toUpperCase() + kw.slice(1);
 // Each Survivor ("seat") has their own zones. Their cards carry `owner: seatId`.
 export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command'];
@@ -46,10 +48,21 @@ export const cleanAreaName = v => String(v ?? '').replace(/\s+/g, ' ').trim().sl
 
 /* Saved games and rooms outlive code changes: bring an old state up to date (mutates it). */
 function migrate(s) {
+  s.seats ||= {};                      // games saved before Survivor decks existed
+  s.sTurn ||= 1;
   s.areas ||= {};
   s.nextArea ||= 1;
+  for (const o of [s, ...Object.values(s.seats)]) {
+    delete o.autoKw;                   // old "apply abilities from card text" switches: text always counts now
+    if (o.allKw) {                     // old "every creature has it" switches: Active now
+      const v = { ...o.sideKw };
+      for (const kw in o.allKw) if (o.allKw[kw] === true && KW_TOGGLES.includes(kw)) v[kw] ??= true;
+      if (Object.keys(v).length) o.sideKw = v;
+      delete o.allKw;
+    }
+  }
   // The old "Exiled by you" row of each Survivor becomes an area of that name.
-  for (const k in s.seats || {}) {
+  for (const k in s.seats) {
     const zs = s.seats[k].zones;
     if (!zs || !('stolen' in zs)) continue;
     const ids = zs.stolen;
@@ -173,6 +186,9 @@ function names(s, ids) {
   return [...m].map(([n, k]) => (k > 1 ? `${k}× ${n}` : n)).join(', ');
 }
 
+// A card came under its side's control now: the Horde's turn and the Survivors' turn, for summoning sickness and haste.
+const arrive = (s, c) => { c.enteredTurn = s.turn; c.enteredS = s.sTurn; };
+
 // Zones a card is played or cast from.
 const PLAY_FROM = ['hand', 'command', 'reveal', 'stack'];
 const playFrom = z => PLAY_FROM.includes(z) || isArea(z);
@@ -183,6 +199,7 @@ const staysBorrowed = z => z === 'battlefield' || isArea(z);
 /** Move one card. Returns 'vanish' if a token ceased to exist. */
 function put(s, id, to, pos) {
   const c = s.cards[id];
+  if (!c) return 'vanish';                          // an Aura token already gone with the creature it was on
   const from = detach(s, id);
   if (from !== to) {
     c.loy = 0; c.marks = 0; c.lane = null; delete c.kw; delete c.boost;
@@ -220,7 +237,7 @@ function put(s, id, to, pos) {
   }
   const zs = homeOf(s, c);
   if (!zs[to]) to = 'graveyard';                    // e.g. a Survivor card sent to the Horde's stack
-  if (to === 'battlefield' && from !== 'battlefield') { c.enteredTurn = s.turn; c.enteredS = s.sTurn; }
+  if (to === 'battlefield' && from !== 'battlefield') arrive(s, c);
   if (to === 'library') pos === 'bottom' ? zs.library.push(id) : zs.library.unshift(id);
   else zs[to].push(id);
   return from;
@@ -273,17 +290,6 @@ export function status(s) {
 
 export function reduce(s0, a) {
   const s = migrate(structuredClone(s0));
-  s.seats ||= {};                      // games saved before Survivor decks existed
-  s.sTurn ||= 1;
-  for (const o of [s, ...Object.values(s.seats)]) {
-    delete o.autoKw;                   // old "apply abilities from card text" switches: text always counts now
-    if (o.allKw) {                     // old "every creature has it" switches: Active now
-      const v = { ...o.sideKw };
-      for (const kw in o.allKw) if (o.allKw[kw] === true && KW_TOGGLES.includes(kw)) v[kw] ??= true;
-      if (Object.keys(v).length) o.sideKw = v;
-      delete o.allKw;
-    }
-  }
   const z = s.zones;
   switch (a.t) {
     case 'MOVE': {
@@ -295,11 +301,11 @@ export function reduce(s0, a) {
       const label = hiddenMove ? `${ids.length} card${ids.length > 1 ? 's' : ''}` : names(s, ids);
       let gone = 0;
       for (const id of ids) if (put(s, id, a.to, a.pos) === 'vanish') gone++;
-      const own = s.cards[ids[0]]?.owner;
+      const owner = s.cards[ids[0]]?.owner;
       let where = a.to === 'library' ? `the ${a.pos === 'bottom' ? 'bottom' : 'top'} of the library` : ZONE_LABEL[a.to];
       if (!where) where = a.to;
-      if (own) where = a.to === 'library' ? `the ${a.pos === 'bottom' ? 'bottom' : 'top'} of ${seatName(s, own)}'s library`
-        : a.to === 'battlefield' ? 'the battlefield' : `${seatName(s, own)}'s ${a.to === 'command' ? 'command zone' : a.to}`;
+      if (owner) where = a.to === 'library' ? `the ${a.pos === 'bottom' ? 'bottom' : 'top'} of ${seatName(s, owner)}'s library`
+        : a.to === 'battlefield' ? 'the battlefield' : `${seatName(s, owner)}'s ${a.to === 'command' ? 'command zone' : a.to}`;
       log(s, gone === ids.length && ids.length
         ? `${label} left the battlefield (token${gone > 1 ? 's' : ''} cease to exist).`
         : `${label} → ${where}.`);
@@ -337,7 +343,7 @@ export function reduce(s0, a) {
         const c = s.cards[id];
         detach(s, id);
         if (c.spell) z.stack.push(id);
-        else { z.battlefield.push(id); c.enteredTurn = s.turn; }
+        else { z.battlefield.push(id); arrive(s, c); }
       }
       s.lastCast = [...(s.lastCast || []), ...ids];
       // Name flashback casts apart, so the log says which cards came back from the graveyard.
@@ -538,7 +544,7 @@ export function reduce(s0, a) {
           freeBlockers(s, c);
           c.attacking = false; c.blocked = false; c.blocking = null; c.lane = null;
           homeOf(s, c).battlefield.push(id);
-          c.enteredTurn = s.turn; c.enteredS = s.sTurn;
+          arrive(s, c);
         } else put(s, id, a.to);
       }
       const who = side ? seatName(s, side) : 'The Horde';
@@ -596,7 +602,7 @@ export function reduce(s0, a) {
       for (let i = 0; i < a.n; i++) {
         const id = s.nextId++;
         s.cards[id] = mkCard(id, { ref: a.ref, name: a.name, type: 'token', creature: a.creature }, owner);
-        s.cards[id].enteredTurn = s.turn; s.cards[id].enteredS = s.sTurn;
+        arrive(s, s.cards[id]);
         bf.push(id);
       }
       log(s, `Created ${a.n}× ${a.name} for ${owner ? seatName(s, owner) : 'the Horde'}.`);
@@ -612,7 +618,7 @@ export function reduce(s0, a) {
         const id = s.nextId++;
         const c = s.cards[id] = mkCard(id, { ref: src.ref, name: src.name, type: 'token', creature: src.creature, cantAttack: src.cantAttack }, owner);
         if (a.dfc && src.flipped) c.flipped = true;
-        c.enteredTurn = s.turn; c.enteredS = s.sTurn;
+        arrive(s, c);
         bf.push(id);
       }
       log(s, `Cloned ${a.n}× ${src.name} for ${owner ? seatName(s, owner) : 'the Horde'}.`);
@@ -766,8 +772,7 @@ export function reduce(s0, a) {
     }
     case 'SHUFFLE': {
       // Only accept a reordering of the current library (it may have changed while the shuffle was in flight).
-      const key = l => [...l].sort((x, y) => x - y).join();
-      if (!Array.isArray(a.order) || key(a.order) !== key(z.library)) break;
+      if (!samePerm(a.order, z.library)) break;
       z.library = [...a.order]; log(s, 'Horde library shuffled.');
       break;
     }
@@ -813,8 +818,7 @@ export function reduce(s0, a) {
       const add = (v, d) => Math.max(-99, Math.min(99, v + (Number.isInteger(d) ? d : 0)));
       const was = { p: seat.mod?.p || 0, t: seat.mod?.t || 0 }, now = { p: add(was.p, a.dp), t: add(was.t, a.dt) };
       if (now.p || now.t) seat.mod = now; else delete seat.mod;
-      const f = m => `${m.p < 0 ? '-' : '+'}${Math.abs(m.p)}/${m.t < 0 ? '-' : '+'}${Math.abs(m.t)}`;
-      logTotal(s, 'mod:' + a.seat, `${seat.name}'s creature bonus`, f(was), f(now));
+      logTotal(s, 'mod:' + a.seat, `${seat.name}'s creature bonus`, signedPT(was.p, was.t), signedPT(now.p, now.t));
       break;
     }
     case 'BOOST': {

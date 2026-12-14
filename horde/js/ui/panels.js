@@ -5,7 +5,7 @@ import { $, $$ } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { showSetup } from './setup.js';
 import { dispatch, undo } from './dispatch.js';
-import { itemsFor } from './cards.js';
+import { itemsFor } from './cardmenu.js';
 import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
 import { face, sideKw } from '../rules.js';

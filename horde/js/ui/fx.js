@@ -2,7 +2,7 @@
 import { $, wait } from './dom.js';
 import { store } from './store.js';
 import { db } from '../scryfall.js';
-import { combatStrikes } from '../rules.js';
+import { combatStrikes } from '../combat.js';
 import { floatTone } from '../counts.js';
 import { fitStrikes, groupStrikes, HIT_AT, strikePlan } from '../strikes.js';
 

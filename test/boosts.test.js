@@ -1,7 +1,9 @@
 // Standing +N/+N: lords and anthems read from card text, the Survivor's own modifier, and the BOOST setting.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boosts, textBonus, power, ptBonus, bonusParts, givenBy, describeBoost, settleBoard, combatHits, singular } from '../horde/js/rules.js';
+import { textBonus, power, ptBonus, bonusParts, givenBy, settleBoard } from '../horde/js/rules.js';
+import { boosts, describeBoost, singular } from '../horde/js/cardtext.js';
+import { combatHits } from '../horde/js/combat.js';
 import { reduce } from '../horde/js/game.js';
 import { validAction, SEAT_ACTIONS } from '../horde/js/actions.js';
 import { stackKey } from '../horde/js/copies.js';

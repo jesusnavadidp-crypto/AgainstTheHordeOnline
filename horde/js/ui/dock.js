@@ -9,9 +9,10 @@ import { mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
 import { banner, survivorStrike, toast } from './fx.js';
-import { castIds, graveyardMenu, itemsFor } from './cards.js';
+import { itemsFor } from './cardmenu.js';
+import { graveyardMenu, seatLibraryMenu } from './pilemenus.js';
 import { openMenu } from './menu.js';
-import { lookAtTop, openViewer } from './panels.js';
+import { openViewer } from './panels.js';
 import { cardClick } from './showcard.js';
 import { mulligan, openDeckDrawer, renderCmdDeaths, renderMull } from './mydeck.js';
 import { editNumber } from './numedit.js';
@@ -126,25 +127,8 @@ $('#dock-piles').addEventListener('click', e => {
   if (zone !== 'library') { act(() => openViewer({ seat: seatId, zone })); return; }
   if (!mine) { if (showId != null) cardClick(showId, x, y, null); return; }      // someone else's library stays private
   if (!seat.zones.library.length) return;
-  act(() => store.state && libraryMenu(x, y, seatId));
+  act(() => store.state && seatLibraryMenu(x, y, seatId));
 });
-function libraryMenu(x, y, seatId) {
-  const seat = store.state.seats?.[seatId], n = seat?.zones.library.length;
-  if (!n) return;
-  openMenu(x, y, { title: 'Your library', max: n, items: [
-    { label: 'Draw', fn: k => dispatch({ t: 'SEAT_DRAW', seat: seatId, n: k }), kbd: 'D' },
-    { label: 'Play the top card', fn: () => { const id = store.state.seats[seatId].zones.library[0]; if (id != null) castIds([id]); }, hint: 'no shuffle' },
-    { label: k => `Look at the top ${k > 1 ? k + ' cards' : 'card'}`, fn: k => lookAtTop(seatId, k) },
-    { label: seat.topUp ? 'Stop revealing the top card' : 'Keep the top card revealed', toggle: true, check: !!seat.topUp,
-      fn: () => dispatch({ t: 'SEAT_TOP', seat: seatId, on: !store.state.seats[seatId].topUp }) },
-    { label: 'Mill', fn: k => dispatch({ t: 'MOVE', ids: store.state.seats[seatId].zones.library.slice(0, k), to: 'graveyard' }) },
-    { label: 'Exile from the top', fn: k => dispatch({ t: 'MOVE', ids: store.state.seats[seatId].zones.library.slice(0, k), to: 'exile' }) },
-    'sep',
-    { label: 'Search your library', fn: () => openViewer({ seat: seatId, zone: 'library' }, { search: true }) },
-    { label: 'Shuffle', fn: () => dispatch({ t: 'SEAT_SHUFFLE', seat: seatId, order: shuffle(store.state.seats[seatId].zones.library) }) },
-  ] });
-}
-
 // "Block" on a Horde attacker: pick which of your creatures blocks it. An attacker with Menace needs two
 // (the first pick opens a second menu), and `add` puts one more blocker on an attacker already blocked by a creature.
 // `first`: the creature already picked for a Menace block.
