@@ -1,8 +1,9 @@
 // The phase bar's rules (pure, tested): which steps a turn has, where the marker walks, what a player can click.
+import { survivorsTurn } from '../game.js';
 const HORDE = [['untap', 'Untap'], ['reveal', 'Reveal'], ['spells', 'Spells'], ['main', 'Main'], ['combat', 'Combat'], ['end', 'End']];
 const SURVIVORS = [['untap', 'Untap'], ['draw', 'Draw'], ['main1', 'Main 1'], ['combat', 'Combat'], ['main2', 'Main 2'], ['end', 'End']];
-const SETUP = [['untap', 'Untap'], ['draw', 'Draw'], ['main', 'Main'], ['end', 'End']];
-const KINDS = { horde: HORDE, survivors: SURVIVORS, setup: SETUP };
+const KINDS = { horde: HORDE, survivors: SURVIVORS, setup: SURVIVORS };     // setup turns are full turns
+const SETUP_STOPS = 3 * SURVIVORS.length;
 const mk = kind => KINDS[kind].map(([id, label]) => ({ id, label }));
 export const stepsOf = mk;
 export const titleOf = (kind, turn) => kind === 'setup' ? `Setup turn ${turn} of 3` : kind === 'horde' ? `Horde turn ${turn}` : `Survivors turn ${turn}`;
@@ -12,7 +13,7 @@ const HORDE_AT = { 'horde-ready': 'untap', horde: 'reveal', resolve: 'spells', m
 export function track(s) {
   if (s.phase === 'setup') {
     const n = 4 - s.setupLeft;
-    return { kind: 'setup', side: 'survivors', turn: n, title: titleOf('setup', n), steps: mk('setup'), at: 'main' };
+    return { kind: 'setup', side: 'survivors', turn: n, title: titleOf('setup', n), steps: mk('setup'), at: s.step || 'main1' };
   }
   if (s.phase === 'survivors') {
     return { kind: 'survivors', side: 'survivors', turn: s.turn, title: titleOf('survivors', s.turn), steps: mk('survivors'), at: s.step || 'main1' };
@@ -24,11 +25,11 @@ export function track(s) {
 // One straight line through the whole game: setup turns, then Horde turn 1, Survivors turn 1, Horde turn 2…
 const pos = t => {
   const i = KINDS[t.kind].findIndex(([id]) => id === t.at);
-  return t.kind === 'setup' ? (t.turn - 1) * 4 + i : 12 + (t.turn - 1) * 12 + (t.kind === 'horde' ? 0 : 6) + i;
+  return t.kind === 'setup' ? (t.turn - 1) * 6 + i : SETUP_STOPS + (t.turn - 1) * 12 + (t.kind === 'horde' ? 0 : 6) + i;
 };
 const stopAt = p => {
-  if (p < 12) return { kind: 'setup', side: 'survivors', turn: Math.floor(p / 4) + 1, at: SETUP[p % 4][0] };
-  const q = p - 12, r = q % 12, kind = r < 6 ? 'horde' : 'survivors';
+  if (p < SETUP_STOPS) return { kind: 'setup', side: 'survivors', turn: Math.floor(p / 6) + 1, at: SURVIVORS[p % 6][0] };
+  const q = p - SETUP_STOPS, r = q % 12, kind = r < 6 ? 'horde' : 'survivors';
   return { kind, side: kind, turn: Math.floor(q / 12) + 1, at: KINDS[kind][r % 6][0] };
 };
 const MAX_WALK = 8;
@@ -50,8 +51,7 @@ export function path(prev, next) {
 export function clickable(s, busy = false, reveal = false) {
   const out = new Set();
   if (busy || reveal || !s) return out;
-  if (s.phase === 'setup') out.add('end');
-  else if (s.phase === 'survivors') for (const id of ['main1', 'combat', 'main2', 'end']) { if (id !== (s.step || 'main1')) out.add(id); }
+  if (survivorsTurn(s)) for (const id of ['main1', 'combat', 'main2', 'end']) { if (id !== (s.step || 'main1')) out.add(id); }
   else if (s.phase === 'horde-ready') out.add('reveal');
   else if (s.phase === 'resolve') { if (!s.zones.stack.length) out.add('main'); }
   else if (s.phase === 'main') out.add('combat');

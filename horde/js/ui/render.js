@@ -1,6 +1,6 @@
 // Drawing the table after every change (life totals, phase, the primary button), the result screen and the HUD buttons.
 import { db } from '../scryfall.js';
-import { status } from '../game.js';
+import { status, survivorsTurn } from '../game.js';
 import { render, stalePlan } from '../view.js';
 import { allAttackers, attackTaps, combatHits as computeCombat } from '../rules.js';
 import { $, $$ } from './dom.js';
@@ -94,7 +94,6 @@ export function renderAll(prev) {
     btn.textContent = 'The Horde is playing…'; btn.disabled = true;
     if (!store.busy && s.phase === 'horde') stallTimer = setTimeout(() => store.state && renderAll(store.state), 1500);
   }
-  else if (s.phase === 'setup') btn.textContent = s.setupLeft > 1 ? `End setup turn ${4 - s.setupLeft}` : 'End setup — the Horde awakens';
   else if (s.phase === 'resolve') { btn.textContent = 'Resolve the spells to continue'; btn.disabled = s.zones.stack.length > 0; if (!s.zones.stack.length) btn.textContent = 'Continue'; }
   else if (s.phase === 'main') btn.textContent = 'To combat ⚔';
   else if (s.phase === 'combat') {
@@ -104,9 +103,10 @@ export function renderAll(prev) {
     btn.textContent = !atk ? 'No attackers — your turn' : parts ? `Take ${parts}` : 'All blocked — your turn';
     if (parts) btn.classList.add('danger');
   }
-  else if (s.phase === 'survivors') {
+  else if (survivorsTurn(s)) {
     const k = survivorPrimary(s.step, survivorAttackers().length, survivorHasCreature());
-    btn.textContent = k === 'attack' ? `Attack the Horde (${survivorAttackDamage()} damage)` : SURVIVOR_PRIMARY_TEXT[k];
+    btn.textContent = k === 'attack' ? `Attack the Horde (${survivorAttackDamage()} damage)`
+      : k === 'end' && s.phase === 'setup' ? (s.setupLeft > 1 ? `End setup turn ${4 - s.setupLeft}` : 'End setup — the Horde awakens') : SURVIVOR_PRIMARY_TEXT[k];
   }
   else if (s.phase === 'horde-ready') btn.textContent = 'Start Horde turn';
 

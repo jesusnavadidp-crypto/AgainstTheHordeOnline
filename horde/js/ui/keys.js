@@ -1,6 +1,6 @@
 // Keyboard shortcuts.
 import { db } from '../scryfall.js';
-import { zoneOf } from '../game.js';
+import { survivorsTurn, zoneOf } from '../game.js';
 import { canTurnOver, isWalker, survivorCanAttack } from '../rules.js';
 import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
@@ -92,7 +92,7 @@ function letterKey(k) {
         if (clickAction(zone, c, store.state.phase) === 'choose') { const r = el.getBoundingClientRect(); playChooser(id, r.left + r.width / 2, r.top + r.height / 2); }
         else castIds([id]);
         return true;
-      case 'a': if (c.owner && c.creature && zone === 'battlefield' && store.state.phase === 'survivors' && (c.attacking || survivorCanAttack(store.state, db, c))) {
+      case 'a': if (c.owner && c.creature && zone === 'battlefield' && survivorsTurn(store.state) && (c.attacking || survivorCanAttack(store.state, db, c))) {
         // The selected creatures that can join (or leave) the attack as this one does.
         const go = ids.filter(i => { const x = store.state.cards[i]; return x.creature && !x.attacking === !c.attacking && (c.attacking || survivorCanAttack(store.state, db, x)); });
         dispatch({ t: 'ATTACK', ids: go, v: !c.attacking }, false); return true;

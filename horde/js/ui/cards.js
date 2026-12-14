@@ -1,7 +1,7 @@
 // What can be done with a card: its buttons, its menu, attaching, and the Horde's library and graveyard menus.
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
-import { KW_TOGGLES, blockersOf, isArea, kwForSide, kwName, seatOf, zoneOf } from '../game.js';
+import { KW_TOGGLES, blockersOf, isArea, kwForSide, kwName, seatOf, survivorsTurn, zoneOf } from '../game.js';
 import { attackTaps, autoLane, boostValues, boosts, canTurnOver, defender, describeBoost, face, isFaceDown, isWalker, kwOn, kwState, signedPT } from '../rules.js';
 import { $, wait } from './dom.js';
 import { myDisplayName, mySeat, store } from './store.js';
@@ -108,7 +108,7 @@ function buildItems(ids, zone, pile, many) {
   const toCommand = c.commander && zone !== 'command' && !many ? I('Return to command zone', mv('command')) : null;
   const counter = (label, d, kind, extra) => I(label, k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d, kind }), extra);
   if (zone === 'battlefield') {
-    if (c.owner && c.creature && store.state.phase === 'survivors' && (c.attacking || !defender(store.state, db, c)))
+    if (c.owner && c.creature && survivorsTurn(store.state) && (c.attacking || !defender(store.state, db, c)))
       out.push(I(c.attacking ? 'Stop attacking' : 'Attack the Horde', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: !c.attacking }, false)));
     if (store.state.phase === 'combat' && c.creature && !c.owner) {
       out.push(c.attacking

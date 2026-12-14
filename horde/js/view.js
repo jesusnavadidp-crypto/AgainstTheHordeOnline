@@ -1,6 +1,6 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
-import { PILES, areasOf, boardZones, canAttack, survivorSick } from './game.js';
+import { PILES, areasOf, boardZones, canAttack, survivorSick, survivorsTurn } from './game.js';
 import { defender, face, hasKw, autoLane, isFaceDown, isWalker, kwOn, power, ptBonus, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
 import { stackKey } from './copies.js';
@@ -181,7 +181,7 @@ function update(el, e, s, db) {
     acts += `<button class="act danger" data-act="kill">${n > 1 ? 'Kill 1' : 'Kill'}</button>`;
   } else if (e.cont === 'stack-lane') {
     acts = `<button class="act primary" data-act="resolve">Resolved</button><button class="act" data-act="counter">Countered</button>`;
-  } else if (seatBoard && c.creature && c.owner === view.me && s.phase === 'survivors') {
+  } else if (seatBoard && c.creature && c.owner === view.me && survivorsTurn(s)) {
     const ready = survivorCanAttack(s, db, c);
     if (c.attacking) acts = `<button class="act danger" data-act="s-attack">Attacking ✕</button>`;
     else if (ready) acts = `<button class="act" data-act="s-attack">${n > 1 ? 'Attack 1' : 'Attack'}</button>`;

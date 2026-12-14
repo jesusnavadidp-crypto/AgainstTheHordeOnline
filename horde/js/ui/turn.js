@@ -1,5 +1,6 @@
 // The Horde's turn sequence, combat and the primary button.
 import { db } from '../scryfall.js';
+import { survivorsTurn } from '../game.js';
 import { attackTaps, hordeAttackers } from '../rules.js';
 import { $, wait } from './dom.js';
 import { store } from './store.js';
@@ -95,8 +96,8 @@ async function endTurn() {
 export async function goStep(id) {
   const s = store.state;
   if (!s || !clickable(s, store.busy, revealPending(s)).has(id)) return;
-  if (id === 'end' && (s.phase === 'survivors' || s.phase === 'setup')) await endTurn();
-  else if (s.phase === 'survivors') await step({ t: 'STEP', step: id, from: s.step || 'main1' });
+  if (id === 'end' && survivorsTurn(s)) await endTurn();
+  else if (survivorsTurn(s)) await step({ t: 'STEP', step: id, from: s.step || 'main1' });
   else await primary();
 }
 
@@ -104,15 +105,14 @@ export async function primary() {
   if (revealPending()) { continueReveal(); return; }
   if (store.busy || !store.state) return;
   const p = store.state.phase;
-  if (p === 'survivors') {
+  if (survivorsTurn(store.state)) {
     const k = survivorPrimary(store.state.step, survivorAttackers().length, survivorHasCreature());
     if (k === 'attack') await survivorAttack();
     else if (k === 'end') await endTurn();
     else await step({ t: 'STEP', step: k, from: store.state.step || 'main1' });
     return;
   }
-  if (p === 'setup') await endTurn();
-  else if (p === 'horde-ready') hordeTurn();
+  if (p === 'horde-ready') hordeTurn();
   else if (p === 'horde' && hordeStalled()) hordeTurn(true);
   else if (p === 'resolve' && !store.state.zones.stack.length) enterMain('resolve');
   else if (p === 'main') { closeAutoPanel(); beginCombat(); }

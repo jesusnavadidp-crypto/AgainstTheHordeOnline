@@ -1,7 +1,7 @@
 // The Survivors' turn steps (STEP and what moves them) and the phase bar's rules (ui/phaserules.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reduce } from '../horde/js/game.js';
+import { reduce, status } from '../horde/js/game.js';
 import { validAction } from '../horde/js/actions.js';
 import { clickable, path, survivorPrimary, track } from '../horde/js/ui/phaserules.js';
 import { card, token, game, run, skipSetup } from './helpers.js';
@@ -47,8 +47,6 @@ test('STEP moves through the steps, backwards too, and ignores a stale or wrong 
 test('STEP does nothing outside the Survivors\' turn', () => {
   const s = skipSetup(game([titan]));
   assert.equal(run(s, { t: 'STEP', step: 'combat', from: 'main1' }).step, undefined);
-  const setup = game([titan]);
-  assert.equal(run(setup, { t: 'STEP', step: 'combat', from: 'main1' }).step, undefined);
 });
 
 test('marking a Survivor attacker moves to combat; leaving combat takes attackers back out', () => {
@@ -93,8 +91,8 @@ test('track: the steps of every phase', () => {
   const ids = t => t.steps.map(x => x.id);
   const setup = track(game([titan]));
   assert.equal(setup.title, 'Setup turn 1 of 3');
-  assert.deepEqual(ids(setup), ['untap', 'draw', 'main', 'end']);
-  assert.equal(setup.at, 'main');
+  assert.deepEqual(ids(setup), ['untap', 'draw', 'main1', 'combat', 'main2', 'end']);
+  assert.equal(setup.at, 'main1');
   assert.equal(track(reduce(game([titan]), { t: 'END_SURVIVOR_TURN', setupLeft: 3 })).title, 'Setup turn 2 of 3');
   const hordeAt = (phase, extra = {}) => track({ ...g, phase, ...extra });
   assert.deepEqual(ids(hordeAt('horde-ready')), ['untap', 'reveal', 'spells', 'main', 'combat', 'end']);
@@ -110,7 +108,7 @@ test('track: the steps of every phase', () => {
 
 const T = (kind, turn, at) => track(kind === 'horde'
   ? { phase: { untap: 'horde-ready', reveal: 'horde', spells: 'resolve', main: 'main', combat: 'combat' }[at], turn: at === 'untap' ? turn - 1 : turn }
-  : kind === 'setup' ? { phase: 'setup', setupLeft: 4 - turn } : { phase: 'survivors', turn, step: at });
+  : kind === 'setup' ? { phase: 'setup', setupLeft: 4 - turn, step: at } : { phase: 'survivors', turn, step: at });
 const stops = (a, b) => path(a, b).map(x => `${x.kind}:${x.at}`);
 
 test('path: small moves walk stop by stop, across sides too', () => {
@@ -120,21 +118,21 @@ test('path: small moves walk stop by stop, across sides too', () => {
   assert.deepEqual(stops(T('survivors', 2, 'main2'), T('horde', 3, 'untap')), ['survivors:end', 'horde:untap']);
   assert.deepEqual(stops(T('survivors', 2, 'main1'), T('survivors', 2, 'main2')), ['survivors:combat', 'survivors:main2']);
   assert.deepEqual(stops(T('horde', 2, 'main'), T('horde', 2, 'spells')), ['horde:spells'], 'backwards walks back');
-  assert.deepEqual(stops(T('setup', 1, 'main'), T('setup', 2, 'main')), ['setup:end', 'setup:untap', 'setup:draw', 'setup:main']);
-  assert.deepEqual(stops(T('setup', 3, 'main'), T('horde', 1, 'untap')), ['setup:end', 'horde:untap']);
+  assert.deepEqual(stops(T('setup', 1, 'main2'), T('setup', 2, 'main1')), ['setup:end', 'setup:untap', 'setup:draw', 'setup:main1']);
+  assert.deepEqual(stops(T('setup', 3, 'main2'), T('horde', 1, 'untap')), ['setup:end', 'horde:untap']);
   assert.equal(path(T('horde', 2, 'main'), T('horde', 2, 'main')).length, 0);
 });
 
 test('path: a big jump, or no earlier bar, goes straight there', () => {
   assert.deepEqual(stops(null, T('horde', 5, 'main')), ['horde:main']);
-  assert.deepEqual(stops(T('horde', 5, 'main'), T('setup', 1, 'main')), ['setup:main']);
+  assert.deepEqual(stops(T('horde', 5, 'main'), T('setup', 1, 'main1')), ['setup:main1']);
   assert.deepEqual(stops(T('horde', 2, 'main'), T('horde', 6, 'reveal')), ['horde:reveal']);
 });
 
 test('clickable: which steps a player may click', () => {
   const g = skipSetup(game([titan, zombie]));
   const can = (phase, extra, busy, reveal) => [...clickable({ ...g, phase, ...extra }, busy, reveal)].sort();
-  assert.deepEqual(can('setup'), ['end']);
+  assert.deepEqual(can('setup'), ['combat', 'end', 'main2']);
   assert.deepEqual(can('survivors', { step: 'main1' }), ['combat', 'end', 'main2']);
   assert.deepEqual(can('survivors', { step: 'combat' }), ['end', 'main1', 'main2']);
   assert.deepEqual(can('survivors', {}), ['combat', 'end', 'main2'], 'old state: main 1');
@@ -155,4 +153,32 @@ test('survivorPrimary: the main button follows the steps', () => {
   assert.equal(survivorPrimary('main2', 0, true), 'end');
   for (const st of ['main1', 'combat', 'main2']) assert.equal(survivorPrimary(st, 2, true), 'attack', 'attackers: attack from any step');
   for (const st of ['main1', 'combat', 'main2']) assert.equal(survivorPrimary(st, 0, false), 'end', 'no creatures: just end');
+});
+
+test('setup turns are full turns: Survivors can attack, and each one starts again in main 1', () => {
+  let s = withWall(game([titan, zombie, zombie]));
+  const wall = s.seats.s1.zones.battlefield[0], lib = s.zones.library.length;
+  s = run(s, { t: 'STEP', step: 'combat', from: 'main1' });
+  assert.equal(s.step, 'combat');
+  s = run(s, { t: 'STEP', step: 'main1', from: 'combat' }, { t: 'ATTACK', ids: [wall], v: true });
+  assert.equal(s.step, 'combat', 'marking an attacker moves to combat');
+  s = run(s, { t: 'SURVIVOR_ATTACK', ids: [wall], tap: [wall], damage: 2 });
+  assert.equal(s.step, 'main2');
+  assert.equal(s.zones.library.length, lib - 2, 'the damage mills the Horde');
+  s = run(s, { t: 'END_SURVIVOR_TURN', setupLeft: 3 });
+  assert.equal(s.phase, 'setup');
+  assert.equal(s.step, 'main1');
+  assert.ok(!s.cards[wall].tapped, 'untaps for the next turn');
+});
+
+test('ending a turn takes marked attackers back out; milling the whole Horde in setup wins', () => {
+  let s = withWall(game([titan, zombie]));
+  const wall = s.seats.s1.zones.battlefield[0];
+  assert.equal(status(s), null);
+  let t = { ...s, setupLeft: 1 };
+  t = run(t, { t: 'ATTACK', ids: [wall], v: true }, { t: 'END_SURVIVOR_TURN', setupLeft: 1 });
+  assert.equal(t.phase, 'horde-ready');
+  assert.ok(!t.cards[wall].attacking);
+  s = run(s, { t: 'ATTACK', ids: [wall], v: true }, { t: 'SURVIVOR_ATTACK', ids: [wall], tap: [wall], damage: 9 });
+  assert.equal(status(s), 'win');
 });
