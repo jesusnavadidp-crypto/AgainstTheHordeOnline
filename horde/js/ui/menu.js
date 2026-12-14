@@ -7,6 +7,7 @@ import { editNumber } from './numedit.js';
 /* =================== menus =================== */
 // `max`: how many cards the items can reach. `pile`: how many of them are the clicked pile, when a stack
 // is drawn as several piles; then "This pile" picks the pile and "All N" every copy. `amt`: the starting amount.
+// `all: false`: no "All" button (the amount is how many to make, not how many there are).
 // An item with `sub: k => ({ title, items })` opens a submenu in its place (with ‹ back to this one); `back`
 // is the menu a submenu came from.
 export function openMenu(x, y, opts) {
@@ -20,7 +21,7 @@ export function openMenu(x, y, opts) {
     const chips = pile < max
       ? (pile > 1 ? `<button class="chip${on(pile)}" data-amt="pile" title="Only the cards in the pile you clicked">This pile</button>` : '') +
         `<button class="chip${on(max)}" data-amt="all" title="Every copy on this battlefield">All ${max}</button>`
-      : '<button class="chip" data-amt="all">All</button>';
+      : opts.all === false ? '' : '<button class="chip" data-amt="all">All</button>';
     m.innerHTML = `<h5>${back ? '<button class="mback" data-back title="Back" aria-label="Back">‹</button>' : ''}<span>${esc(title)}</span>${max > 1 ? `<span>×${pile < max ? `${pile} of ${max}` : max}</span>` : ''}</h5>` +
       (max > 1 ? `<div class="amt">Apply to <button class="step sm" data-amt="-1">−</button><b class="num-edit" data-amt-edit title="Click to type a number">${store.menuState.amt}</b><button class="step sm" data-amt="1">+</button>${chips}</div>` : '') +
       items.map((it, i) => it === 'sep' ? '<div class="sep"></div>'

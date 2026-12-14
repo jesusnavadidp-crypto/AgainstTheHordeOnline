@@ -188,7 +188,7 @@ function cloneItem(c) {
     const go = () => dispatch({ t: 'CLONE', id: c.id, n, owner, dfc });
     if (owner && !store.state.seats?.[owner]) dispatch({ t: 'SEAT', seat: owner, name: myDisplayName() }, false).then(go); else go();
   };
-  return { label: 'Clone', sub: k => ({ title: `Clone ${c.name}`, max: 100, amt: Math.min(k, 100), items: [
+  return { label: 'Clone', sub: k => ({ title: `Clone ${c.name}`, max: 100, amt: Math.min(k, 100), all: false, items: [
     { label: 'Token copy on my board', fn: n => make(n, mySeat()) },
     { label: "Token copy on the Horde's board", fn: n => make(n, undefined) },
     'sep',

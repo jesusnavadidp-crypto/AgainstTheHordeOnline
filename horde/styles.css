@@ -236,20 +236,22 @@ body.in-room .rs-room { display: inline; }
 .hud-center { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 300px; }
 .phase { font-family: Cinzel, serif; font-size: 11px; letter-spacing: .08em; color: var(--ink3); text-transform: uppercase; }
 .phase:empty { display: none; }
+/* hint, combat tools and the main button share one line, so the footer leaves its height to the board */
+.hud-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; max-width: 100%; }
 /* Phase bar: the turn's steps on a line, a glowing marker slides to the current one. Blood red for the Horde, gold for the Survivors. */
-.phasebar { --pb: var(--gold2); --pb2: var(--gold); display: flex; align-items: center; gap: 12px; max-width: 100%; padding: 4px 14px 4px 12px;
+.phasebar { --pb: var(--gold2); --pb2: var(--gold); display: flex; align-items: center; gap: 12px; max-width: 100%; padding: 4px 16px 4px 14px;
   border-radius: 999px; background: color-mix(in srgb, var(--pb2) 8%, var(--bg1)); border: 1px solid color-mix(in srgb, var(--pb2) 35%, transparent);
   transition: background .3s, border-color .3s; }
 .phasebar[data-side="horde"] { --pb: var(--blood2); --pb2: var(--blood); }
 .phasebar.pb-in { animation: pb-in .28s var(--ease); }
 @keyframes pb-in { from { opacity: 0; transform: translateY(4px); } }
-.pb-title { font-family: Cinzel, serif; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--pb); white-space: nowrap; }
+.pb-title { font-family: Cinzel, serif; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--pb); white-space: nowrap; }
 .pb-steps { position: relative; display: flex; align-items: center; margin: 0; padding: 0; list-style: none; }
 .pb-steps li:not(.pb-marker) { display: flex; align-items: center; }
-.pb-steps li:not(.pb-marker):not(:last-child)::after { content: ''; width: 14px; height: 2px; margin: 0 2px; background: var(--line); border-radius: 2px; }
+.pb-steps li:not(.pb-marker):not(:last-child)::after { content: ''; width: 22px; height: 2px; margin: 0 2px; background: var(--line); border-radius: 2px; }
 .pb-steps li:has(.done)::after { background: color-mix(in srgb, var(--pb2) 55%, transparent); }
 .pb-step { display: flex; align-items: center; gap: 5px; padding: 3px 5px; border: 0; border-radius: 999px; background: none; color: var(--ink3);
-  font-size: 11px; letter-spacing: .03em; cursor: default; transition: color .2s, background .2s; }
+  font-size: 12.5px; letter-spacing: .03em; cursor: default; transition: color .2s, background .2s; }
 .pb-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); border: 1px solid color-mix(in srgb, var(--pb2) 30%, transparent); transition: background .25s; }
 .pb-step.done { color: var(--ink2); }
 .pb-step.done .pb-dot { background: color-mix(in srgb, var(--pb2) 55%, transparent); }
@@ -455,6 +457,7 @@ body.boxing, body.boxing * { cursor: crosshair !important; }
   .hud { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 10px 16px; }
   .hud-center { width: 100%; order: -1; min-width: 0; }
   .phase { font-size: 11px; text-align: center; }
+  .hud-row { width: 100%; }
   .phasebar { gap: 8px; padding: 3px 10px; }
   .pb-title { font-size: 11px; }
   .pb-step { padding: 3px 2px; }
