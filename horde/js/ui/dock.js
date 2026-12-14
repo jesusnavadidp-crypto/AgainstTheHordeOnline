@@ -113,6 +113,7 @@ export function survivorAttackers() {
   for (const k in store.state?.seats || {}) for (const id of store.state.seats[k].zones.battlefield) if (store.state.cards[id].attacking) out.push(id);
   return out;
 }
+export const survivorHasCreature = () => Object.values(store.state?.seats || {}).some(sd => sd.zones.battlefield.some(id => store.state.cards[id].creature));
 export function survivorAttackDamage() {
   return survivorAttackers().reduce((n, id) => { const c = store.state.cards[id]; return n + Math.max(0, power(store.state, db, c).p) * (hasKw(db, c, 'double strike') ? 2 : 1); }, 0);
 }

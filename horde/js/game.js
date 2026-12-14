@@ -117,6 +117,13 @@ function seatDraw(s, seat, n) {
   zs.hand.push(...ids);
   return ids.length;
 }
+export const SURVIVOR_STEPS = ['main1', 'combat', 'main2'];
+// Leaving combat: Survivor creatures marked to attack are taken back out (a mark doesn't tap; the attack does).
+function unmarkSurvivorAttackers(s) {
+  for (const k in s.seats || {}) for (const id of s.seats[k].zones.battlefield) {
+    s.cards[id].attacking = false;
+  }
+}
 // Start of a Survivor turn: everyone untaps and draws a card.
 function survivorsUpkeep(s) {
   s.sTurn = (s.sTurn || 1) + 1;
@@ -345,6 +352,13 @@ export function reduce(s0, a) {
       break;
     }
     case 'PHASE': if (a.from && s.phase !== a.from) break; s.phase = a.phase; break;
+    case 'STEP': {
+      // The Survivors' turn: main 1, combat, main 2. `from` stops two players pressing at once from skipping a step.
+      if (s.phase !== 'survivors' || !SURVIVOR_STEPS.includes(a.step) || (s.step || 'main1') !== a.from) break;
+      if (a.from === 'combat' && a.step !== 'combat') unmarkSurvivorAttackers(s);
+      s.step = a.step;
+      break;
+    }
     case 'BEGIN_COMBAT': {
       if (s.phase === 'combat') break;
       for (const id of a.ids) if (s.cards[id]) s.cards[id].attacking = true;
@@ -362,6 +376,7 @@ export function reduce(s0, a) {
         if (!a.v && c.atkTapped) { c.tapped = false; delete c.atkTapped; }       // taken back out: it untaps again
       }
       if (a.v) attackTap(s, a.ids || [], a.tap);
+      if (a.v && s.phase === 'survivors' && (a.ids || []).some(id => s.cards[id]?.owner)) s.step = 'combat';
       const joined = (a.ids || []).filter(id => s.cards[id] && !s.cards[id].owner);
       if (a.v && s.phase === 'combat' && joined.length) log(s, `${names(s, joined)} join${joined.length > 1 ? '' : 's'} the attack.`);
       break;
@@ -397,7 +412,7 @@ export function reduce(s0, a) {
           (s.deck.poison ? ` Each Survivor exiles the top ${pz} card${pz > 1 ? 's' : ''} of their library face down.` : ''));
       }
       for (const id of z.battlefield) { const c = s.cards[id]; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.atkTapped; }
-      s.phase = 'survivors';
+      s.phase = 'survivors'; s.step = 'main1';
       log(s, `Survivors take ${a.damage} combat damage (life ${s.life}).`);
       survivorsUpkeep(s);
       break;
@@ -410,7 +425,7 @@ export function reduce(s0, a) {
         log(s, `Survivors end setup turn ${3 - s.setupLeft}.`);
         if (s.setupLeft > 0) { survivorsUpkeep(s); break; }
       } else log(s, 'Survivors end their turn.');
-      s.phase = 'horde-ready';
+      s.phase = 'horde-ready'; delete s.step;
       break;
     }
     case 'LIFE': { const was = s.life; s.life += a.d; logTotal(s, 'life', "Survivors' life", was, s.life); break; }
@@ -642,6 +657,7 @@ export function reduce(s0, a) {
       const ids = (a.ids || []).filter(id => s.cards[id]?.owner && zoneOf(s, id) === 'battlefield');
       for (const id of ids) s.cards[id].attacking = false;
       for (const id of a.tap || []) if (s.cards[id]?.owner) s.cards[id].tapped = true;
+      if (s.phase === 'survivors') s.step = 'main2';
       if (ids.length) log(s, `Survivors attack the Horde with ${names(s, ids)} for ${a.damage}.`);
       return reduce(s, { t: 'DAMAGE_HORDE', n: Math.max(0, a.damage | 0) });
     }

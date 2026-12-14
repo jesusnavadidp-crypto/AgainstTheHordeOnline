@@ -97,6 +97,7 @@ async function handleNet(m) {
 // What a player sees when someone else drives the game.
 function cueRemote(a, prev) {
   if (a.t === 'START_HORDE_TURN' && prev.phase === 'horde-ready') banner(`HORDE TURN ${store.state.turn}`);
+  if (a.t === 'END_COMBAT' && prev.phase === 'combat' && store.state.phase === 'survivors') banner("SURVIVORS' TURN");
   if (a.t === 'BEGIN_COMBAT') closeAutoPanel();
   if (a.t === 'BEGIN_COMBAT' && a.ids.length && prev.phase !== 'combat') banner('THE HORDE ATTACKS');
   else if (a.t === 'END_SURVIVOR_TURN' && store.state.phase === 'setup') banner(`SETUP TURN ${4 - store.state.setupLeft}`);

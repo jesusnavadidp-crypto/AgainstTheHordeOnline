@@ -8,7 +8,8 @@ import { combatHits, hordeStalled, renderAll } from './render.js';
 import { banner, strikeAnimation } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
 import { closeAutoPanel } from './sidepanel.js';
-import { survivorAttack, survivorAttackers } from './dock.js';
+import { survivorAttack, survivorAttackers, survivorHasCreature } from './dock.js';
+import { clickable, survivorPrimary } from './phaserules.js';
 import { afterContinue, continueReveal, revealAck, revealPending } from './reveal.js';
 
 /* =================== the Horde's turn =================== */
@@ -78,19 +79,39 @@ async function beginCombat() {
   if (ids.length && r.before?.phase !== 'combat') banner('THE HORDE ATTACKS');
 }
 
+// End the Survivors' turn (or a setup turn), from any step, attackers marked or not.
+async function endTurn() {
+  if (store.busy) return;
+  const p = store.state.phase;
+  store.busy = true;
+  let r;
+  try { r = await dispatch({ t: 'END_SURVIVOR_TURN', setupLeft: store.state.setupLeft }); } finally { store.busy = false; renderAll(store.state); }
+  if (r.before?.phase !== p || r.before.setupLeft !== store.state.setupLeft + (p === 'setup' ? 1 : 0)) return; // someone else pressed it first
+  if (store.state.phase === 'horde-ready') hordeTurn();
+  else banner(`SETUP TURN ${4 - store.state.setupLeft}`);
+}
+
+// A click on a step of the phase bar: the Horde's steps and End do what the primary button does now.
+export async function goStep(id) {
+  const s = store.state;
+  if (!s || !clickable(s, store.busy, revealPending(s)).has(id)) return;
+  if (id === 'end' && (s.phase === 'survivors' || s.phase === 'setup')) await endTurn();
+  else if (s.phase === 'survivors') await step({ t: 'STEP', step: id, from: s.step || 'main1' });
+  else await primary();
+}
+
 export async function primary() {
   if (revealPending()) { continueReveal(); return; }
   if (store.busy || !store.state) return;
   const p = store.state.phase;
-  if (p === 'survivors' && survivorAttackers().length) { await survivorAttack(); return; }
-  if (p === 'setup' || p === 'survivors') {
-    store.busy = true;
-    let r;
-    try { r = await dispatch({ t: 'END_SURVIVOR_TURN', setupLeft: store.state.setupLeft }); } finally { store.busy = false; renderAll(store.state); }
-    if (r.before?.phase !== p || r.before.setupLeft !== store.state.setupLeft + (p === 'setup' ? 1 : 0)) return; // someone else pressed it first
-    if (store.state.phase === 'horde-ready') hordeTurn();
-    else banner(`SETUP TURN ${4 - store.state.setupLeft}`);
+  if (p === 'survivors') {
+    const k = survivorPrimary(store.state.step, survivorAttackers().length, survivorHasCreature());
+    if (k === 'attack') await survivorAttack();
+    else if (k === 'end') await endTurn();
+    else await step({ t: 'STEP', step: k, from: store.state.step || 'main1' });
+    return;
   }
+  if (p === 'setup') await endTurn();
   else if (p === 'horde-ready') hordeTurn();
   else if (p === 'horde' && hordeStalled()) hordeTurn(true);
   else if (p === 'resolve' && !store.state.zones.stack.length) enterMain('resolve');
@@ -108,5 +129,6 @@ async function resolveCombat() {
   try {
     await strikeAnimation(hits);
     await dispatch({ t: 'END_COMBAT', damage: hits.damage, poison: hits.poison, kill: hits.kill, counters: hits.counters });
+    if (store.state.phase === 'survivors') banner("SURVIVORS' TURN");
   } finally { store.busy = false; store.counting = null; renderAll(store.state); }
 }

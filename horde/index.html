@@ -123,7 +123,8 @@
 <footer class="hud">
   <div class="hud-life"></div>
   <div class="hud-center">
-    <div class="phase" id="phase"></div>
+    <nav class="phasebar" id="phasebar" aria-label="Turn phases"></nav>
+    <div class="phase" id="phase" aria-live="polite"></div>
     <div class="combat-tools" id="combat-tools">
       <span>Horde bonus</span>
       <button class="step sm" data-anthem="-1">−</button><b id="anthem-num">+0</b><button class="step sm" data-anthem="1">+</button>
@@ -159,7 +160,7 @@
   <section class="sp-tab" data-tab="keys">
     <div class="keys-grid">
       <h4>Anywhere</h4>
-      <p><kbd>Space</kbd> / <kbd>Enter</kbd><span>Main button (next step, take damage, end turn), or Continue on a revealed card</span></p>
+      <p><kbd>Space</kbd> / <kbd>Enter</kbd><span>Main button (next step, take damage, end turn). Or click a step on the phase bar to go to it, or Continue on a revealed card</span></p>
       <p><kbd>Ctrl/⌘ Z</kbd><span>Undo</span></p>
       <p><kbd>Esc</kbd><span>Close menus and panels, or clear the selection</span></p>
       <p><kbd>N</kbd><span>Draw a card (your deck)</span></p>

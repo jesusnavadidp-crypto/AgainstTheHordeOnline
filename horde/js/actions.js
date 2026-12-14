@@ -5,7 +5,7 @@
 // reducer disagree.
 import { KW_TOGGLES, areaOf, areaKey } from './game.js';
 
-export const ACTIONS = new Set(['MOVE', 'REVEAL', 'REVEAL_OK', 'DRAW', 'GATHER_CASTS', 'CAST_REVEALED', 'RESOLVE_STACK', 'START_HORDE_TURN', 'PHASE',
+export const ACTIONS = new Set(['MOVE', 'REVEAL', 'REVEAL_OK', 'DRAW', 'GATHER_CASTS', 'CAST_REVEALED', 'RESOLVE_STACK', 'START_HORDE_TURN', 'PHASE', 'STEP',
   'BEGIN_COMBAT', 'ATTACK', 'BLOCK', 'END_COMBAT', 'END_SURVIVOR_TURN', 'LIFE', 'POISON', 'HORDE_LIFE', 'MILL', 'DAMAGE_HORDE',
   'TAP', 'COUNTER', 'SBA', 'CREATE', 'SHUFFLE', 'ANTHEM', 'NOTE',
   'SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SURVIVOR_ATTACK', 'GY_TO_LIBRARY', 'SET_OPT', 'ATTACH', 'FLIP', 'CMD_DEATH', 'SEAT_KEEP', 'LANE', 'ORDER', 'TAKE', 'KW', 'SIDE_KW', 'AREA', 'AREA_NAME']);
@@ -27,6 +27,7 @@ export function validAction(a) {
   if ('aura' in a && typeof a.aura !== 'boolean') return false;
   if ('after' in a && typeof a.after !== 'boolean') return false;
   if ('dfc' in a && typeof a.dfc !== 'boolean') return false;
+  if (a.t === 'STEP' && !(['main1', 'combat', 'main2'].includes(a.step) && ['main1', 'combat', 'main2'].includes(a.from))) return false;
   if (a.t === 'ORDER' && !int(a.target, 0, 1e7)) return false;
   if (['ATTACH', 'CMD_DEATH'].includes(a.t) && !int(a.id, 0, 1e7)) return false;
   if ('lane' in a && a.lane !== null && !['cre', 'oth', 'land'].includes(a.lane)) return false;
