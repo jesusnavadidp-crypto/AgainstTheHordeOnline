@@ -9,6 +9,7 @@ import { combatHits, hordeStalled, renderAll } from './render.js';
 import { banner, strikeAnimation } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
 import { closeAutoPanel } from './sidepanel.js';
+import { todoCount } from './todo.js';
 import { survivorAttack, survivorAttackers, survivorHasCreature } from './dock.js';
 import { clickable, survivorPrimary } from './phaserules.js';
 import { afterContinue, continueReveal, revealAck, revealPending } from './reveal.js';
@@ -71,7 +72,7 @@ async function hordeTurn(resume = false) {
 // (tokens, counters, anthems) before the Horde attacks.
 export async function enterMain(from = store.state.phase) {
   const r = await step({ t: 'PHASE', phase: 'main', from });
-  if (r.before?.phase === from && madeTokenRefs().length) openTokens('horde', 'auto');
+  if (r.before?.phase === from && madeTokenRefs().length && !todoCount()) openTokens('horde', 'auto');
 }
 
 async function beginCombat() {

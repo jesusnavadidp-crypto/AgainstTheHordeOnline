@@ -226,7 +226,7 @@ async function buildGame(def, text, o) {
   const tokenRefs = [...new Set([...sec.main, ...sec.tokens].filter(e => e.type === 'token' && db[e.ref]?.token !== false).map(e => e.ref))];
   // A custom list keeps its text, so a rematch can build it again.
   const deck = { key: def.key, name: def.name, rules: def.rules, haste: def.haste, poison: !!def.poison, tokenRefs, ...(DECKS.includes(def) ? {} : { text }) };
-  const s = initState({ deck, entries, opts: o });
+  const s = initState({ deck, entries, opts: { ...o, haste: true } });      // whatever the deck's own rule (owner's playtest)
   if (missing.length) s.log.push({ turn: 0, msg: `Could not find: ${missing.join(', ')}` });
   return s;
 }

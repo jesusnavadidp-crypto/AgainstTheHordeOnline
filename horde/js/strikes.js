@@ -31,6 +31,18 @@ export function fitStrikes(hits, damage, poison) {
   return [{ ids, n: ids.length, damage, poison }];
 }
 
+/** The whole volley in the order it plays: every hit on the Survivors (`hits`, from fitStrikes) and every blow of a block
+ * (`clashes`, from combatClashes: one per blocker), by the attacker's place on screen; a blocked attacker's blows come
+ * before what tramples through. A blow is { ids: [attacker], on: blocker, dealt, taken }. */
+export function volleyOrder(hits, clashes, groups) {
+  const at = id => { const i = groups.findIndex(g => g.includes(id)); return i < 0 ? groups.length : i; };
+  const blows = clashes.flatMap(c => c.by.map(b => ({ ids: [c.id], on: b.id, dealt: b.dealt, taken: b.taken })));
+  return [...blows, ...hits].map((h, i) => ({ h, i, at: at(h.ids[0]) })).sort((a, b) => a.at - b.at || a.i - b.i).map(x => x.h);
+}
+
+/** One of the Survivors' hits on the Horde: how much its Horde life takes (first), and how much its library. */
+export const splitHit = (damage, hordeLife) => { const life = Math.min(Math.max(0, hordeLife || 0), damage); return { life, cards: damage - life }; };
+
 /** When each hit flies: [{ at, dur }] in ms; it lands at at + dur * HIT_AT. The first few hits
  * get room to read one by one, then they speed up, and the whole volley ends within `cap`. */
 export const HIT_AT = 0.5;

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { power, face, autoLane, hasKw, isWalker, kwOn, vigilant, defender, hordeAttackers, attackTaps, allAttackers, survivorCanAttack, isFaceDown, canTurnOver, CARD_BACK, sideKw, kwState, peekFace, entryCounters, settleBoard } from '../horde/js/rules.js';
-import { combatHits, combatStrikes, keywords } from '../horde/js/combat.js';
+import { combatClashes, combatHits, combatStrikes, survivorStrikes, keywords } from '../horde/js/combat.js';
 import { card, game, run, skipSetup, castTop, zoneOf } from './helpers.js';
 
 const cr = (p, t, text = '') => ({ type: 'Creature — Zombie', power: String(p), toughness: String(t), text });
@@ -462,4 +462,22 @@ test('a blocker that left the table is skipped; the rest still fight', () => {
   assert.deepEqual(combatHits(t, db).kill, [b[1]]);
   t = run(t, { t: 'MOVE', ids: [b[1]], to: 'graveyard' });
   assert.deepEqual(combatHits(t, db), { damage: 0, poison: 0, kill: [], counters: [] });   // still blocked, deals nothing
+});
+
+test('each block\'s blows, for the animation: what the attacker deals to each blocker and takes back', () => {
+  const { s, a, b } = fight(['titan'], ['bear', 'elf', 'bear']);
+  const t = run(s, { t: 'BLOCK', ids: [a[0]], v: true, by: b[0], also: [b[1]] });
+  const [c] = combatClashes(t, db), hits = combatHits(t, db);
+  assert.equal(c.id, a[0]);
+  assert.deepEqual(c.by.map(x => x.id), [b[0], b[1]]);
+  assert.equal(c.by.reduce((n, x) => n + x.dealt, 0), 6);
+  assert.deepEqual(c.by.map(x => x.taken), [2, 1]);
+  assert.deepEqual(hits.kill.sort(), [b[0], b[1]].sort());
+  assert.deepEqual(Object.keys(hits).sort(), ['counters', 'damage', 'kill', 'poison'], 'not sent to the room');
+  assert.deepEqual(combatClashes(s, db), []);
+});
+
+test('the Survivors\' strikes: one per creature that deals damage, double strike twice', () => {
+  const { s, b } = fight(['zombie'], ['bear', 'barrier', 'striker']);
+  assert.deepEqual(survivorStrikes(s, db, b), [{ id: b[0], damage: 2, poison: 0 }, { id: b[2], damage: 4, poison: 0 }]);
 });

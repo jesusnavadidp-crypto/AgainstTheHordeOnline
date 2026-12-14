@@ -87,9 +87,10 @@ test('which zones each card key acts in', () => {
 });
 
 test('during the Horde\'s turn K and L still open the side panel, and F/R still turn cards over; other board keys wait', () => {
+  assert.equal(panelKeyTab('j'), 'todo');
   assert.equal(panelKeyTab('k'), 'tokens');
   assert.equal(panelKeyTab('l'), 'log');
   assert.equal(panelKeyTab('t'), null);
-  for (const k of ['k', 'l', 'f', 'r']) assert.equal(worksWhileHordePlays(k), true, k);
+  for (const k of ['j', 'k', 'l', 'f', 'r']) assert.equal(worksWhileHordePlays(k), true, k);
   for (const k of ['t', 'd', 'e', 'n', 'u', 'p', 'm']) assert.equal(worksWhileHordePlays(k), false, k);
 });

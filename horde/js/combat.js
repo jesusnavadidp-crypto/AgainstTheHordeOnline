@@ -1,11 +1,12 @@
 // Combat: what the Horde's attack and its blocks do, worked out from the cards' power, toughness and keywords. Pure.
 import { blockersOf, zoneOf } from './game.js';
-import { face, power } from './rules.js';
+import { face, hasKw, power } from './rules.js';
 
 // Combat keywords read from the card's own keyword line in its rules text.
 export function keywords(db, c) {
   const t = face(db, c).text || '';
-  const line = name => new RegExp(`^(?:[\\w' -]+, )*${name}\\b`, 'im');
+  const own = name => new RegExp(`^(?:[\\w' -]+, )*${name}\\b`, 'im');
+  const line = name => ({ test: x => own(name).test(x) || !!c?.eot?.kw?.includes(name) });      // or until end of turn (PUMP)
   return {
     wither: line('wither').test(t), deathtouch: line('deathtouch').test(t), trample: line('trample').test(t),
     firstStrike: line('first strike').test(t) || line('double strike').test(t), double: line('double strike').test(t),
@@ -27,10 +28,16 @@ export function combatHits(s, db) {
 /** What each attacker deals to the Survivors, in battlefield order: [{ id, damage, poison }]
  * (unblocked attackers, and trample going through a block). Sums to combatHits' totals. */
 export const combatStrikes = (s, db) => combat(s, db).strikes;
+/** Each block, in battlefield order: [{ id: attacker, by: [{ id: blocker, dealt, taken }] }], the damage the attacker
+ * deals to that blocker and takes from it. For the animation only. */
+export const combatClashes = (s, db) => combat(s, db).clashes;
+/** What each of these Survivor creatures deals to the Horde: [{ id, damage, poison: 0 }], without those that deal none. */
+export const survivorStrikes = (s, db, ids) => ids.map(id => s.cards[id]).filter(Boolean)
+  .map(c => ({ id: c.id, damage: Math.max(0, power(s, db, c).p) * (hasKw(db, c, 'double strike') ? 2 : 1), poison: 0 })).filter(x => x.damage > 0);
 
 function combat(s, db) {
   let damage = 0, poison = 0;
-  const kill = new Set(), counters = [], strikes = [];
+  const kill = new Set(), counters = [], strikes = [], clashes = [];
   const hit = (id, d, pz) => { damage += d; poison += pz; if (d || pz) strikes.push({ id, damage: d, poison: pz }); };
   const P = c => power(s, db, c);
   const onField = c => zoneOf(s, c.id) === 'battlefield';
@@ -49,6 +56,8 @@ function combat(s, db) {
     // Blocked: a first-strike damage step, then the regular one (double strike deals in both).
     const side = (c, k, p) => ({ c, k, p, t: P(c).t, dmg: 0, minus: 0, dead: false });
     const A = side(a, ka, pa), Bs = bs.map(b => side(b, keywords(db, b), Math.max(0, P(b).p)));
+    const by = new Map(Bs.map(B => [B, { id: B.c.id, dealt: 0, taken: 0 }]));
+    clashes.push({ id: a.id, by: [...by.values()] });
     // `src` deals its power among `dsts` in order: lethal damage to each (1 with deathtouch) and the rest to the last.
     const deal = (src, dsts) => {
       if (src.dead || src.p <= 0) return;
@@ -59,6 +68,7 @@ function combat(s, db) {
         const n = i === to.length - 1 ? rest : Math.min(rest, lethal);
         rest -= n;
         if (n <= 0) return;
+        if (src === A) by.get(dst).dealt += n; else by.get(src).taken += n;
         if (src.k.infect || src.k.wither) dst.minus += n; else dst.dmg += n;
         if (src.k.deathtouch && !dst.k.indestructible) dst.deathtouched = true;
       });
@@ -80,5 +90,5 @@ function combat(s, db) {
       if (excess > 0) { const extra = ka.toxic + ka.poisonous; if (ka.infect) hit(a.id, 0, excess + extra); else hit(a.id, excess, extra); }
     }
   }
-  return { damage, poison, kill: [...kill], counters, strikes };
+  return { damage, poison, kill: [...kill], counters, strikes, clashes };
 }

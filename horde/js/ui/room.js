@@ -12,6 +12,7 @@ import { renderAll } from './render.js';
 import { banner, strikeAnimation, survivorStrike, toast } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
 import { closeAutoPanel } from './sidepanel.js';
+import { todoCount } from './todo.js';
 
 const history_ = window.history;  // the browser's, since `history` is our undo stack
 
@@ -21,7 +22,7 @@ export const pending = new Map();
 let inbox = Promise.resolve();
 let resync = false;         // a gap in seq: ignore updates until the fresh `joined`
 // Settle every in-flight action as "lost" so awaiting code (the Horde turn) stops instead of hanging.
-function dropPending() { for (const res of pending.values()) res({ before: null }); pending.clear(); }
+function dropPending() { for (const res of pending.values()) res({ before: null, after: null }); pending.clear(); }
 
 function myName() { return ($('#net-name').value.trim() || 'Survivor').slice(0, 24); }
 function ensureNet() {
@@ -65,7 +66,7 @@ async function handleNet(m) {
       store.state = stampLog(reduce(store.state, m.a), m.by.name);
       renderAll(prev);
       if (!mine) cueRemote(m.a, prev);
-      if (mine) { pending.get(m.nonce)({ before: prev }); pending.delete(m.nonce); }
+      if (mine) { pending.get(m.nonce)({ before: prev, after: store.state }); pending.delete(m.nonce); }
       break;
     }
     case 'state': {
@@ -85,7 +86,7 @@ async function handleNet(m) {
       } else if (m.code === 'room-full') setNetMsg('That room is full.');
       else if (m.code === 'no-undo') toast('Nothing to undo.');
       else if (m.code === 'busy') toast(m.msg);
-      else if (m.code === 'bad-action') { if (pending.has(m.nonce)) { pending.get(m.nonce)({ before: null }); pending.delete(m.nonce); } else dropPending(); console.warn('server rejected an action:', m.msg); }
+      else if (m.code === 'bad-action') { if (pending.has(m.nonce)) { pending.get(m.nonce)({ before: null, after: null }); pending.delete(m.nonce); } else dropPending(); console.warn('server rejected an action:', m.msg); }
       else if (m.code === 'not-in-room') dropPending();
       else if (m.code === 'outdated') { store.net.close(); store.net = null; store.online = null; dropPending(); renderRoom(); showUpdateBar(); }
       else if (m.code === 'replaced') { store.net.close(); store.net = null; store.online = null; dropPending(); renderRoom(); showSetup(); setNetMsg('This game was opened in another tab.'); }
@@ -101,7 +102,7 @@ function cueRemote(a, prev) {
   if (a.t === 'BEGIN_COMBAT') closeAutoPanel();
   if (a.t === 'BEGIN_COMBAT' && a.ids.length && prev.phase !== 'combat') banner('THE HORDE ATTACKS');
   else if (a.t === 'END_SURVIVOR_TURN' && store.state.phase === 'setup') banner(`SETUP TURN ${4 - store.state.setupLeft}`);
-  else if (a.t === 'PHASE' && a.phase === 'main' && madeTokenRefs().length) openTokens('horde', 'auto');
+  else if (a.t === 'PHASE' && a.phase === 'main' && madeTokenRefs().length && !todoCount()) openTokens('horde', 'auto');
 }
 
 // The server runs newer code than this tab: reloading picks it up (and rejoins the room from the link).

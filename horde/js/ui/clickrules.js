@@ -4,12 +4,14 @@ import { isArea } from '../game.js';
 
 // A left click on a card: its main action. `zone` as zoneOf names it, `c` the card (the top of its pile),
 // `phase` the game's phase. Returns 'tap', 'play', 'choose' (ask how to play it: playChoices), 'block' or
-// 'menu' (open the full menu, as right click).
-export function clickAction(zone, c, phase) {
+// 'menu' (open the full menu, as right click). `attack`: one of your creatures that can join or leave the attack now,
+// in the combat step ('attack').
+export function clickAction(zone, c, phase, { attack = false } = {}) {
   if (!c) return null;
   if (zone === 'battlefield') {
-    // A Horde attacker: pick which of your creatures blocks it. Once blocked, the menu (Unblock, Kill…).
-    if (!c.owner && c.attacking && phase === 'combat') return c.blocked ? 'menu' : 'block';
+    // A Horde attacker: pick which of your creatures block it, or change them. Just marked as blocked: the menu (Unblock, Kill…).
+    if (!c.owner && c.attacking && phase === 'combat') return c.blocked && c.blockedBy == null ? 'menu' : 'block';
+    if (attack) return 'attack';
     return 'tap';
   }
   if (zone === 'hand') return 'play';

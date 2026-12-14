@@ -43,14 +43,21 @@ export function cardAbilityItems(c, zone) {
   return group('Use its ability', 'Use its ability', items);
 }
 
+/** The token card named `name` (and, when given, with power p and toughness t): from the loaded cards, else a Scryfall search; null if none. */
+export async function findToken(name, p, t) {
+  const pt = x => (p == null || String(x.power) === String(p)) && (t == null || String(x.toughness) === String(t));
+  let d = Object.values(db).find(x => (x.name === name && /Token/.test(x.type || '') || x.name === name + ' Token') && pt(x));
+  if (!d) d = (await searchTokens(`!"${name}"`).catch(() => [])).find(x => x.name === name && pt(x));
+  return d || null;
+}
+
 export async function runAbility(key, n, seat) {
   const a = abilityByKey(key);
   if (!a) return;
   if (a.does === 'dig') { openDig(seat, a.title(n), a.dig(n, !seat)); return; }
   if (a.does !== 'token') return;
   const name = a.token.name;
-  let d = Object.values(db).find(x => x.name === name && /Token/.test(x.type || '') || x.name === name + ' Token');
-  if (!d) d = (await searchTokens(`!"${name}"`).catch(() => [])).find(x => x.name === name);
+  const d = await findToken(name);
   if (!d) { toast(`Couldn't load the ${name} token: check the connection.`); return; }
   const go = () => dispatch({ t: 'CREATE', ref: d.id, name: d.name.replace(/ Token$/, ''), creature: /Creature/.test(d.type), n, owner: seat || undefined });
   if (seat && !store.state.seats?.[seat]) dispatch({ t: 'SEAT', seat, name: myDisplayName() }, false).then(go); else go();

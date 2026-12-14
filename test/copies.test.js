@@ -49,3 +49,17 @@ test('anything else still groups as before: kinds together, tapped ones apart', 
   const t = tokens('zombie', 'zombie', 'zombie'), [x, y, z] = t.zones.battlefield;
   assert.deepEqual(lane(run(t, { t: 'TAP', ids: [y], v: true })), [[x], [z], [y]]);
 });
+
+test('sending one of your identical tokens to attack or block doesn\'t move it; tapped ones still go apart', () => {
+  const db = { bear: { type: 'Token Creature — Bear' } }, c = { ref: 'bear', token: true, creature: true, counters: 0, tapped: false, attacking: false, owner: 's1' };
+  const fam = x => familyKey(db, { ...c, ...x }, 's1');
+  assert.equal(fam({ attacking: true }), fam({}));
+  assert.equal(fam({ blocking: 4 }), fam({}));
+  assert.notEqual(fam({ tapped: true }), fam({}));
+  assert.notEqual(stackKey(db, { ...c, attacking: true }, 's1'), stackKey(db, c, 's1'));
+});
+test('a Horde token blocked by a creature is its own pile, so its blockers are plain to see', () => {
+  const db = { zombie: { type: 'Token Creature — Zombie' } }, z = { ref: 'zombie', token: true, counters: 0, tapped: true, attacking: true, blocked: true };
+  assert.equal(stackKey(db, { ...z, blockedBy: 3 }, null), null);
+  assert.ok(stackKey(db, z, null));
+});

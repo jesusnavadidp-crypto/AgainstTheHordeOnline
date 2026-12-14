@@ -6,10 +6,10 @@ import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch, undo } from './dispatch.js';
 import { primary } from './turn.js';
-import { afterResolve, castIds, flipCard, playChooser } from './cards.js';
+import { afterResolve, attackWith, castIds, flipCard, playChooser } from './cards.js';
 import { closeMenu, menuBack } from './menu.js';
 import { closePanel, togglePanel } from './sidepanel.js';
-import { chooseBlocker } from './dock.js';
+import { choosingBlock, chooseBlocker, stopBlocking } from './blocking.js';
 import { hideZoom } from './zoom.js';
 import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, panelKeyTab, pileKeyAction, shortcutKey, worksWhileHordePlays } from './keyrules.js';
 import { hideCard, showingCard } from './showcard.js';
@@ -94,10 +94,9 @@ function letterKey(k) {
         return true;
       case 'a': if (c.owner && c.creature && zone === 'battlefield' && survivorsTurn(store.state) && (c.attacking || survivorCanAttack(store.state, db, c))) {
         // The selected creatures that can join (or leave) the attack as this one does.
-        const go = ids.filter(i => { const x = store.state.cards[i]; return x.creature && !x.attacking === !c.attacking && (c.attacking || survivorCanAttack(store.state, db, x)); });
-        dispatch({ t: 'ATTACK', ids: go, v: !c.attacking }, false); return true;
+        dispatch({ t: 'ATTACK', ids: attackWith(ids, c), v: !c.attacking }, false); return true;
       } break;
-      case 'b': if (!c.owner && c.attacking && store.state.phase === 'combat') { const r = el.getBoundingClientRect(); chooseBlocker(id, r.left + r.width / 2, r.top + r.height / 2); return true; } break;
+      case 'b': if (!c.owner && c.attacking && store.state.phase === 'combat') { chooseBlocker(id); return true; } break;
       case '+': case '=': case '-': {
         if (!ok) break;
         const d = k === '-' ? -1 : 1;
@@ -131,6 +130,7 @@ document.addEventListener('keydown', e => {
   if (showingCard()) { if (closesShownCard(e.key)) { e.preventDefault(); hideCard(); } return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.key === 'Escape' && $('#dig.on')) return;      // dig.js closes it (capture phase)
+  if (e.key === 'Escape' && !store.menuState && choosingBlock()) { stopBlocking(); return; }
   if (e.key === 'Escape') { if (!store.menuState) clearSel(); closeMenu(); hideZoom(); closePanel(); $$('.drawer.on, #viewer.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
   // Backspace or ← in a submenu goes back to the menu it came from.
   if ((e.key === 'Backspace' || e.key === 'ArrowLeft') && store.menuState && menuBack()) { e.preventDefault(); return; }

@@ -62,11 +62,11 @@ export function pileKeyAction(k, pile) {
 export const isFlipKey = k => k === 'f' || k === 'r';
 
 // Keys that still work while the Horde plays its turn (the board's other keys wait): F/R turn a revealed card
-// over, K and L open the side panel's Tokens and Game log, also over the big reveal (Space/Enter still continue).
-const WHILE_BUSY = new Set(['f', 'r', 'k', 'l']);
+// over, J, K and L open the side panel's To do, Tokens and Game log, also over the big reveal (Space/Enter still continue).
+const WHILE_BUSY = new Set(['f', 'r', 'j', 'k', 'l']);
 export const worksWhileHordePlays = k => WHILE_BUSY.has(k);
-// The side panel tab a key opens: K tokens, L the game log.
-export const panelKeyTab = k => ({ k: 'tokens', l: 'log' })[k] || null;
+// The side panel tab a key opens: J to do, K tokens, L the game log.
+export const panelKeyTab = k => ({ j: 'todo', k: 'tokens', l: 'log' })[k] || null;
 
 // While a card is shown full screen (double click), these keys close it; any other key does nothing.
 export function closesShownCard(key) {

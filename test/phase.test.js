@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reduce, status } from '../horde/js/game.js';
 import { validAction } from '../horde/js/actions.js';
-import { clickable, path, survivorPrimary, track } from '../horde/js/ui/phaserules.js';
+import { combatStep, clickable, path, survivorPrimary, track } from '../horde/js/ui/phaserules.js';
 import { card, token, game, run, skipSetup } from './helpers.js';
 
 const zombie = token('Zombie');
@@ -181,4 +181,13 @@ test('ending a turn takes marked attackers back out; milling the whole Horde in 
   assert.ok(!t.cards[wall].attacking);
   s = run(s, { t: 'ATTACK', ids: [wall], v: true }, { t: 'SURVIVOR_ATTACK', ids: [wall], tap: [wall], damage: 9 });
   assert.equal(status(s), 'win');
+});
+
+test('combat has its own steps: attackers, blockers, damage', () => {
+  assert.equal(combatStep({ phase: 'combat' }), 'blockers');
+  assert.equal(combatStep({ phase: 'combat' }, true), 'damage');
+  assert.equal(combatStep({ phase: 'survivors', step: 'combat' }), 'attackers');
+  assert.equal(combatStep({ phase: 'setup', step: 'main1' }, true), 'damage');         // attacking straight from a main phase
+  assert.equal(combatStep({ phase: 'survivors', step: 'main1' }), null);
+  assert.equal(combatStep({ phase: 'main' }), null);
 });

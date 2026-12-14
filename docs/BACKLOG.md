@@ -4,7 +4,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 ## Decisions
 
-- **Click model (Arena-style).** Left click does a card's main action: a battlefield card taps or untaps, a hand card is played, an attacker during combat opens Block. Right click (long press on touch) opens the full menu. Undo fixes misclicks.
+- **Click model (Arena-style).** Left click does a card's main action: a battlefield card taps or untaps, a hand card is played, an attacker during combat asks for its blockers, your creature in your combat step attacks (Wave 7). Right click (long press on touch) opens the full menu. Undo fixes misclicks.
   - Choices made (`ui/clickrules.js`, tested): "Block" is the card's Block button (choose which of your creatures blocks); a Horde attacker already blocked opens the menu (Unblock, Kill…) instead. Your commander plays on a left click, like P; a card in a drop area asks how (see Drop areas). The reveal, the stack (its Resolved / Countered buttons stay on the card), pile viewers and the other piles have no single obvious action, so a left click opens the menu or pile as before (graveyard: its menu; exile and Survivor piles: the viewer; your library: its menu). The Horde library opens its menu on a click too (owner, 2026-11-29: a click milling was too easy to hit; M mills one).
   - Shift-click taps or untaps the whole pile (as shift-drag moves it); Ctrl/⌘ click opens the menu like right click. (Since box selection, Shift and Ctrl/⌘ click on a battlefield card select it instead: see Box selection.) A long press (500 ms, held still) now opens the menu instead of the hover preview; double tap shows the card full screen.
 - **Drag model (drag anything anywhere).** Every table card, every pile (the Horde's library, graveyard and exile, a Survivor's library, graveyard, exile and command zone) and every card in a pile viewer can be dragged; a press that moves less than 5 px is still a click. What a drop does lives in `ui/droprules.js` (pure, tested) and reuses existing actions, as one undo step:
@@ -43,6 +43,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
   - One dialog for all of them: two groups (found / the rest), a click moves a card to the other one, and each group has its own destination (top, bottom, bottom in random order, hand, play, graveyard, exile). Nothing is shuffled unless "random order" is picked. One undo step (`DIG`).
   - Cascade and discover skip a Horde library's tokens: a token can't be cast. "Reveal until" counts them.
   - In a room only the player who opened it sees the dialog; the others read the result in the log, which never names hidden cards (scry, surveil).
+- **To do tab (triggers and spells).** When a card's text reacts to something that just happened (it enters, attacks, dies, a spell resolves, an upkeep…), a line appears in the side panel's To do tab (J): the card, its text, and Apply for the part the table understands, with numbers you can change, or Skip. On a screen at least 1280 px wide it opens by itself beside the board when the Horde's cards trigger (after the spells step) and closes when nothing is left; on smaller ones only the badge counts. It never takes over a tab you're using, and never holds up play. What isn't certain (a condition, a target, "may") says "Check the card". Lines left over go when the turn ends. Each player can turn off reminders for the Horde's cards or their own (Abilities tab). How it reads cards: `docs/ABILITIES.md`.
 - **Playing a card puts it in its own lane** (creatures, lands, other), wherever on your board it's dropped; after that, drag it to any lane.
 - **Your hand.** The big card is picked from the pointer's position over the cards' resting places (`ui/handrules.js`, tested), not `:hover`, so the next card is always the next one.
 - **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
@@ -173,7 +174,21 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Cascade, discover, scry, surveil and investigate, from the library menu and from the card's own menu.
 - [x] One list of abilities, so more can be added one by one (`docs/ABILITIES.md`).
 - [x] Bug: adding a counter to one of several identical tokens or lands moved it behind the others.
-- [ ] Go through the abilities the Horde decks use, most common first (counts and a suggested order in `docs/ABILITIES.md`).
+- [x] Triggered abilities and spells: the To do tab reminds of them and applies what it understands (tokens, life, counters, bonuses, mass removal…).
+- [x] Bonuses "until end of turn" end by themselves.
+- [x] Sacrifice and discard (annihilator), targets, fights, ingest and "that many": the To do line shows the cards that qualify and a player clicks them. Each Survivor chooses a discard on their own screen.
+- [ ] Next abilities: "choose one", creature types, returning cards from a graveyard, activated abilities (order in `docs/ABILITIES.md`).
+
+## Wave 7: combat playtest (2026-12-14)
+
+- [x] Several blockers: click an attacker (or Block), then each creature that blocks it, again to take it back; the free ones glow and the footer says who blocks what (`ui/blocking.js`, rules in `blockrules.js`). Replaces the blocker menu.
+- [x] A tapped creature can't be picked as a blocker, and the server refuses it too (one already blocking may tap later).
+- [x] Attack by clicking the creature in the Survivors' combat step (in other steps a click still taps; T always does).
+- [x] Combat's own steps on the phase bar: Attackers, Blockers, Damage (worked out from the game, `combatStep`; nothing new in the state).
+- [x] Damage one by one: blocked attackers strike each blocker, with the damage both take, and the Survivors' attackers strike the Horde in turn and come back.
+- [x] To do opens as soon as a Horde spell is on the stack, with its text and Resolved / Countered. From 900 to 1280 px, where it covers the board, it waits for the spells and for combat to end; smaller screens keep the badge.
+- [x] "Look at the top N": a card put on the bottom leaves the box, and a shuffle closes it.
+- [x] Every new game starts with the Horde's Haste on Active, also for the decks whose own rule gives it only to tokens (Eldrazi, Nature). Auto in the Abilities tab goes back to the deck's rule.
 
 ## Noticed, not yet planned
 

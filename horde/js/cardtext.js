@@ -6,7 +6,7 @@ import { signedPT } from './game.js';
 // boosts(text) lists the bonuses a card's text gives while it's on the battlefield:
 // [{ p, t, other, who: 'you'|'all'|'opp', filter }]. `other`: not itself. `filter`: null (any creature) or a list
 // of alternatives, each a list of atoms that must all hold: ['sub', typed, singular], ['token'], ['nontoken'],
-// ['color', 'W'], ['type', 'artifact'], ['super', 'legendary']. Only plain, permanent statements count: anything
+// ['color', 'W'] ('': colorless), ['type', 'artifact'], ['super', 'legendary']. Only plain, permanent statements count: anything
 // conditional, timed, triggered or activated, or about a qualifier it doesn't understand is skipped, and so is
 // anything counted, except counters on the card or the creature ("for each +1/+1 counter on it": see splitPer).
 export const NO_BOOSTS = Object.freeze([]);
@@ -30,6 +30,7 @@ function parseFilter(np) {
       else if (w === 'nontoken') atoms.push(['nontoken']);
       else if (w === 'legendary') atoms.push(['super', 'legendary']);
       else if (w === 'artifact' || w === 'enchantment') atoms.push(['type', w]);
+      else if (w === 'colorless') atoms.push(['color', '']);
       else if (COLOR_LETTER[w]) atoms.push(['color', COLOR_LETTER[w]]);
       else if (!/^[a-z]+$/.test(w) || NOT_TYPE.has(w) || w.startsWith('non')) return null;
       else atoms.push(['sub', w, singular(w)]);
@@ -40,7 +41,7 @@ function parseFilter(np) {
   return alts.some(a => !a.length) ? undefined : alts;       // undefined: any creature
 }
 // One subject ("other zombie creatures you control") → { other, who, filter }, or null.
-function parseSubject(h) {
+export function parseSubject(h) {
   let other = false;
   const q = h.match(/^(each other|all other|other|all|each)\s+/);
   if (q) { other = /other/.test(q[1]); h = h.slice(q[0].length); }
@@ -100,7 +101,7 @@ export function boosts(text, name = '') {
 const cap = w => w[0].toUpperCase() + w.slice(1);
 /** A bonus in words: "+1/+1 to other Zombies you control". */
 export function describeBoost(b) {
-  const atom = a => a[0] === 'sub' ? cap(a[1]) : a[0] === 'token' ? 'tokens' : a[0] === 'nontoken' ? 'nontoken creatures' : a[0] === 'color' ? Object.keys(COLOR_LETTER).find(k => COLOR_LETTER[k] === a[1]) : a[1];
+  const atom = a => a[0] === 'sub' ? cap(a[1]) : a[0] === 'token' ? 'tokens' : a[0] === 'nontoken' ? 'nontoken creatures' : a[0] === 'color' ? !a[1] ? 'colorless' : Object.keys(COLOR_LETTER).find(k => COLOR_LETTER[k] === a[1]) : a[1];
   const per = b.n !== undefined ? ` (${b.n} counter${b.n === 1 ? '' : 's'})`
     : b.per ? ` for each ${{ plus: '+1/+1 counter', minus: '−1/−1 counter' }[b.per] || 'counter'} on it` : '';
   if (b.self) return `${signedPT(b.p, b.t)} to itself${per}`;

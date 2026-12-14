@@ -8,16 +8,18 @@ import { SAVE, store } from './store.js';
 import { pending } from './room.js';
 import { renderAll } from './render.js';
 import { revealPending } from './reveal.js';
+import { noteTriggers } from './todo.js';
 
 /* =================== state plumbing =================== */
 let nonceN = 0;
 // Apply an action. Offline it applies at once; in a room it goes to the server,
-// which sends it back to everyone. Resolves with { before } = the state it was applied to.
+// which sends it back to everyone. Resolves with { before, after }: the state it was applied to and the state it made
+// (both null if it was lost).
 export function dispatch(a, undoable = true) {
-  return apply(a, undoable).then(settle);
+  return apply(a, undoable).then(r => settle(r, a));
 }
 function apply(a, undoable) {
-  if (!store.state) return Promise.resolve({ before: null });
+  if (!store.state) return Promise.resolve({ before: null, after: null });
   if (store.online) {
     const nonce = `${store.online.me.id}:${++nonceN}`;
     return new Promise(res => { pending.set(nonce, res); store.net.send({ t: 'act', a, checkpoint: undoable, nonce }); });
@@ -29,15 +31,18 @@ function apply(a, undoable) {
   store.state = reduce(store.state, a);
   try { localStorage.setItem(SAVE, JSON.stringify(store.state)); } catch {}
   renderAll(prev);
-  return Promise.resolve({ before: prev });
+  return Promise.resolve({ before: prev, after: store.state });
 }
 export const step = a => dispatch(a, false);
 // After this player's action: cards that entered get the +1/+1 counters their text gives them, and creatures
 // left with 0 or less toughness die (rules.js settleBoard), in the same undo step. Only the player who sent the
 // action does this, so a room gets it once.
 // A creature that dies can lower others (a lord), so this repeats until nothing more dies (at most 20 rounds).
-async function settle(r) {
+// Then every step it took (the action and these) goes to noteTriggers, which adds what they set off to the To do tab.
+async function settle(r, a) {
   if (!r.before || !store.state) return r;
+  const steps = [{ before: r.before, after: r.after, a }];
+  const send = async x => { const y = await apply(x, false); if (y.before) steps.push({ before: y.before, after: y.after, a: x }); };
   let before = r.before;
   for (let round = 0; round < 20 && store.state; round++) {
     const cur = store.state;
@@ -48,11 +53,12 @@ async function settle(r) {
     }
     if (!die.length && (round || !counters.length)) break;
     // Entry counters only for this player's own action: a later round may see cards other players just played.
-    if (!round) for (const [id, n] of counters) await apply({ t: 'COUNTER', ids: [id], d: n }, false);
-    if (die.length) await apply({ t: 'SBA', ids: die }, false);
+    if (!round) for (const [id, n] of counters) await send({ t: 'COUNTER', ids: [id], d: n });
+    if (die.length) await send({ t: 'SBA', ids: die });
     if (store.state === cur) break;                    // nothing changed (a room refused it): don't loop
     before = cur;
   }
+  await noteTriggers(steps);
   return r;
 }
 export function undo() {

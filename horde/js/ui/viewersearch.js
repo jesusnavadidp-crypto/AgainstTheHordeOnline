@@ -6,6 +6,16 @@ const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').repla
 
 const bits = f => [f?.name, f?.type, f?.text];
 
+/** "Look at the top N": of the cards looked at (`top`), those still above the rest of the library (`rest`, as it was then),
+ * in library order; a card put on the bottom is no longer among them. null once the library was shuffled: nobody knows
+ * where they are now. */
+export function stillOnTop(top, rest, lib) {
+  const below = new Set(rest), now = lib.filter(id => below.has(id)), here = new Set(lib);
+  if (rest.filter(id => here.has(id)).some((id, i) => id !== now[i])) return null;
+  const end = now.length ? lib.indexOf(now[0]) : lib.length, looked = new Set(top);
+  return lib.slice(0, end).filter(id => looked.has(id));
+}
+
 /** Whether card `c` matches `query` (blank matches everything). A face-down card matches only on the label shown. */
 export function matchesSearch(db, c, query) {
   const words = norm(query).trim().split(/\s+/).filter(Boolean);

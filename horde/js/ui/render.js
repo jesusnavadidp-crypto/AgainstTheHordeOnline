@@ -11,6 +11,7 @@ import { dispatch } from './dispatch.js';
 import { floatNum, toast } from './fx.js';
 import { renderViewer } from './panels.js';
 import { renderPanel } from './sidepanel.js';
+import { watchTodo } from './todo.js';
 import { fitBoards, layoutTable, planStacks } from './layout.js';
 import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers, survivorHasCreature } from './dock.js';
@@ -19,16 +20,17 @@ import { SURVIVOR_PRIMARY_TEXT, survivorPrimary } from './phaserules.js';
 import { pruneAreas, renderAreas } from './areas.js';
 import { renderReveal, revealPending } from './reveal.js';
 import { renderDig } from './dig.js';
-import { renderHordeLife } from './hordelife.js';
+import { lifeStruck, renderHordeLife } from './hordelife.js';
 import { refreshZoom } from './zoom.js';
 import { paintSel } from './select.js';
+import { paintPicks } from './blocking.js';
 
 /* =================== rendering =================== */
 // The small hint under the phase bar (the bar itself says whose turn it is and the step).
 const PHASE_HINT = {
   resolve: 'Resolve the spells',
   main: 'Add tokens and effects, then attack',
-  combat: 'Declare blockers',
+  combat: 'Click an attacker, then your blockers',
 };
 
 // What combat does (see rules.js): the END_COMBAT payload for the current state.
@@ -53,6 +55,7 @@ export function renderAll(prev) {
   layoutTable();
   render(s, db, { me: mySeat(), seat: store.viewSeat || mySeat(), plan: planStacks, beforeMeasure: () => { pruneAreas(); fitBoards(); } });
   paintSel();
+  paintPicks();
   refreshZoom();
   // Some sizes (the hand row, fonts) settle only after the first paint: fit once more then.
   // If the space changed enough to split stacks differently, draw again (once).
@@ -60,10 +63,6 @@ export function renderAll(prev) {
   refitRaf = setTimeout(() => { if (!settling && stalePlan()) { settling = true; renderAll(store.state); } else { settling = false; fitBoards(); } }, 80);
   for (const el of $$('#seat-hand .card')) el.classList.toggle('picked', !!store.mullPick?.has(el._ids[0]));
   document.body.classList.toggle('mull-picking', !!store.mullPick);
-  store.strikeAnims = store.strikeAnims.filter(({ el, anim }) => {
-    if (anim.playState !== 'finished') return true;   // still flying: leave it
-    anim.cancel(); el.style.zIndex = ''; return false;
-  });
 
   // life. While the Horde's strikes land one by one (fx.js), the counters show the countdown; the
   // state change that ends it (END_COMBAT) was already shown hit by hit, so it gets no extra float.
@@ -80,12 +79,12 @@ export function renderAll(prev) {
 
   renderHordeLife(s, !!prev);
   $('#hlife-num').textContent = s.hordeLife ?? '';
-  if (prev && prev.hordeLife != null && s.hordeLife != null && prev.hordeLife !== s.hordeLife) floatNum($('#hlife-num'), s.hordeLife - prev.hordeLife, 'signed');
+  if (prev && prev.hordeLife != null && s.hordeLife != null && prev.hordeLife !== s.hordeLife && !lifeStruck(prev, s)) floatNum($('#hlife-num'), s.hordeLife - prev.hordeLife, 'signed');
   $('#anthem-num').textContent = (s.anthem >= 0 ? '+' : '') + s.anthem;
   $('#dmg-sub').textContent = s.hordeLife ? `Hits Horde life first (${s.hordeLife})` : `Mills 1 card per damage · ${s.zones.library.length} left`;
 
   // phase + primary button
-  $('#phase').textContent = PHASE_HINT[s.phase] || '';
+  $('#phase').textContent = survivorsTurn(s) && s.step === 'combat' && survivorHasCreature() ? 'Click your creatures to attack' : PHASE_HINT[s.phase] || '';
   const btn = $('#btn-primary');
   btn.classList.remove('danger');
   btn.disabled = false;
@@ -118,6 +117,7 @@ export function renderAll(prev) {
   renderReveal();
 
   renderPanel();
+  watchTodo(prev);
   if ($('#viewer').classList.contains('on')) renderViewer();
   renderDig();
   $('#btn-undo').disabled = (store.busy && !(revealPending() && !store.online)) || (store.online ? !store.online.canUndo || s.phase === 'horde' : !store.history.length);

@@ -8,7 +8,8 @@ import { dispatch } from './dispatch.js';
 import { enterMain } from './turn.js';
 import { openMenu } from './menu.js';
 import { openCardMenu, playItems } from './cardmenu.js';
-import { chooseBlocker } from './dock.js';
+import { attackClicks, blockClick, chooseBlocker } from './blocking.js';
+import { survivorCanAttack } from '../rules.js';
 import { clickAction, toTurn } from './clickrules.js';
 import { attachable } from './droprules.js';
 import { selIds } from './select.js';
@@ -66,7 +67,7 @@ document.addEventListener('click', e => {
   const ids = card._ids;
   const c = store.state.cards[ids[0]];
   switch (b.dataset.act) {
-    case 'block': chooseBlocker(ids[0], e.clientX, e.clientY); break;
+    case 'block': chooseBlocker(ids[0]); break;
     case 's-attack': {
       const id = c.attacking ? ids.find(i => store.state.cards[i].attacking) : ids.find(i => !store.state.cards[i].attacking);
       if (id != null) dispatch({ t: 'ATTACK', ids: [id], v: !c.attacking }, false);
@@ -79,17 +80,25 @@ document.addEventListener('click', e => {
   }
 });
 
+/** Of the cards `ids`, the creatures that can join the attack (or leave it) as `c` does. */
+export const attackWith = (ids, c) => ids.filter(i => {
+  const x = store.state.cards[i];
+  return x.creature && !x.attacking === !c.attacking && (c.attacking || survivorCanAttack(store.state, db, x));
+});
+
 // A left click on a card (after the double-click window): its main action (see clickAction).
 // On a selected card, tapping reaches the whole selection (the clicked card says tap or untap).
 export function cardMainAction(card, x, y) {
   if (!card.isConnected || store.busy || !store.state) return;
   const sel = selIds(card._ids), id = sel[0], c = store.state.cards[id];
   if (!c) return;
-  switch (clickAction(zoneOf(store.state, id), c, store.state.phase)) {
+  if (blockClick(card._ids)) return;
+  switch (clickAction(zoneOf(store.state, id), c, store.state.phase, { attack: attackClicks(c) })) {
     case 'tap': dispatch({ t: 'TAP', ids: sel === card._ids ? [id] : sel, v: !c.tapped }); break;
     case 'play': castIds([id]); break;
     case 'choose': playChooser(id, x, y); break;
-    case 'block': chooseBlocker(id, x, y); break;
+    case 'block': chooseBlocker(id); break;
+    case 'attack': dispatch({ t: 'ATTACK', ids: sel === card._ids ? [id] : attackWith(sel, c), v: !c.attacking }, false); break;
     case 'menu': openCardMenu(card, x, y); break;
   }
 }
