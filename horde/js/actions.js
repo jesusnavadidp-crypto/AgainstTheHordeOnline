@@ -13,6 +13,12 @@ const idOrNull = v => v === null || cardId(v);
 const idList = v => Array.isArray(v) && v.length <= 5000 && v.every(cardId);
 // Seat ids are client ids (UUIDs, or 'local'): never anything like __proto__.
 const seatId = v => v === undefined || (typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(v));
+const DIG_TO = ['library', 'hand', 'battlefield', 'stack', 'graveyard', 'exile'];
+const plain = o => o && typeof o === 'object' && (Object.getPrototypeOf(o) === Object.prototype || Object.getPrototypeOf(o) === null);
+// One pile of a DIG: only these keys, and a `pos` exactly when it goes to the library.
+const pile = p => plain(p) && Object.keys(p).every(k => ['ids', 'to', 'pos'].includes(k)) && idList(p.ids) && p.ids.length >= 1
+  && DIG_TO.includes(p.to) && (p.to === 'library' ? p.pos === 'top' || p.pos === 'bottom' : p.pos === undefined);
+const piles = v => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(pile) && v.reduce((n, p) => n + p.ids.length, 0) <= 5000;
 const SECTIONS = new Set(['commander', 'main', 'side', 'maybe']);
 const entry = e => e && typeof e === 'object' && str(e.ref, 64) && str(e.name, 200) && (e.section === undefined || SECTIONS.has(e.section))
   && (e.type === undefined || str(e.type, 20));
@@ -31,6 +37,7 @@ const FIELDS = {
   lane: v => [null, 'cre', 'oth', 'land'].includes(v), kind: v => ['loyalty', 'generic'].includes(v),
   to: v => str(v), pos: v => str(v), phase: v => str(v), from: v => str(v), ref: v => str(v), name: v => str(v), msg: v => str(v), deckName: v => str(v),
   seat: seatId, owner: seatId,
+  piles, title: v => str(v, 60), open: bool,
   entries: v => Array.isArray(v) && v.length <= 400 && v.every(entry),
   counters: v => Array.isArray(v) && v.length <= 200 && v.every(x => Array.isArray(x) && cardId(x[0]) && num(x[1])),
 };
@@ -52,7 +59,7 @@ const RULES = {
   // The Horde's turn and combat
   REVEAL: any, REVEAL_OK: a => int(a.n, 1, 500), DRAW: any, GATHER_CASTS: any, CAST_REVEALED: any, RESOLVE_STACK: any,
   START_HORDE_TURN: any, PHASE: any, BEGIN_COMBAT: cards, ATTACK: cards, BLOCK: cards, END_COMBAT: hits,
-  MILL: any, DAMAGE_HORDE: any, SHUFFLE: any,
+  MILL: any, DIG: a => Array.isArray(a.piles), DAMAGE_HORDE: any, SHUFFLE: any,
   // The Survivors' turn
   STEP: a => SURVIVOR_STEPS.includes(a.step) && SURVIVOR_STEPS.includes(a.from), SURVIVOR_ATTACK: hits, END_SURVIVOR_TURN: any,
   // Totals and settings
@@ -77,6 +84,7 @@ export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHU
 /** Why a room refuses action `a` from player `me` on state `s` (null: it doesn't). A Survivor's areas are
  * theirs: only they put cards into them or rename them; anyone manages the Horde's. */
 export function refusal(s, a, me) {
+  if (a.t === 'DIG' && a.seat && a.seat !== me) return 'That is another player\'s library';
   let side;
   if (a.t === 'AREA') side = a.area != null ? areaOf(s, areaKey(a.area))?.side : a.seat;
   else if (a.t === 'AREA_NAME') side = areaOf(s, areaKey(a.area))?.side;

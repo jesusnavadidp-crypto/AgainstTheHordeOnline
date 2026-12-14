@@ -11,6 +11,7 @@ import { afterContinue, revealAck } from './reveal.js';
 import { pileClickAction } from './clickrules.js';
 import { castIds } from './cards.js';
 import { areaItems } from './cardmenu.js';
+import { libraryItems } from './abilitymenu.js';
 
 // The Horde's library: a click, right click or long press (drag.js) opens its menu (M over it mills one).
 // Pressing and dragging any pile drags its top cards instead (drag.js).
@@ -47,6 +48,8 @@ function libraryMenu(x, y) {
       } },
       'sep',
       { label: k => `Look at the top ${k > 1 ? k + ' cards' : 'card'}`, fn: k => lookAtTop(null, k) },
+      ...libraryItems(null),
+      'sep',
       { label: 'Search the library', fn: () => openViewer('library', { search: true }) },
       { label: 'Shuffle', fn: () => dispatch({ t: 'SHUFFLE', order: shuffle(store.state.zones.library) }) },
     ],
@@ -57,14 +60,17 @@ function libraryMenu(x, y) {
 export function seatLibraryMenu(x, y, seatId) {
   const seat = store.state.seats?.[seatId], n = seat?.zones.library.length;
   if (!n) return;
+  // Same order as the Horde's: taking cards, then looking and revealing, then the whole library.
   openMenu(x, y, { title: 'Your library', max: n, items: [
     { label: 'Draw', fn: k => dispatch({ t: 'SEAT_DRAW', seat: seatId, n: k }), kbd: 'D' },
-    { label: 'Play the top card', fn: () => { const id = store.state.seats[seatId].zones.library[0]; if (id != null) castIds([id]); }, hint: 'no shuffle' },
-    { label: k => `Look at the top ${k > 1 ? k + ' cards' : 'card'}`, fn: k => lookAtTop(seatId, k) },
-    { label: seat.topUp ? 'Stop revealing the top card' : 'Keep the top card revealed', toggle: true, check: !!seat.topUp,
-      fn: () => dispatch({ t: 'SEAT_TOP', seat: seatId, on: !store.state.seats[seatId].topUp }) },
     { label: 'Mill', fn: k => dispatch({ t: 'MOVE', ids: store.state.seats[seatId].zones.library.slice(0, k), to: 'graveyard' }) },
     { label: 'Exile from the top', fn: k => dispatch({ t: 'MOVE', ids: store.state.seats[seatId].zones.library.slice(0, k), to: 'exile' }) },
+    { label: 'Play the top card', fn: () => { const id = store.state.seats[seatId].zones.library[0]; if (id != null) castIds([id]); }, hint: 'no shuffle' },
+    'sep',
+    { label: k => `Look at the top ${k > 1 ? k + ' cards' : 'card'}`, fn: k => lookAtTop(seatId, k) },
+    ...libraryItems(seatId),
+    { label: seat.topUp ? 'Stop revealing the top card' : 'Keep the top card revealed', toggle: true, check: !!seat.topUp,
+      fn: () => dispatch({ t: 'SEAT_TOP', seat: seatId, on: !store.state.seats[seatId].topUp }) },
     'sep',
     { label: 'Search your library', fn: () => openViewer({ seat: seatId, zone: 'library' }, { search: true }) },
     { label: 'Shuffle', fn: () => dispatch({ t: 'SEAT_SHUFFLE', seat: seatId, order: shuffle(store.state.seats[seatId].zones.library) }) },

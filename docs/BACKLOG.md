@@ -19,7 +19,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
   - Permissions: anyone manages the Horde's areas; only a Survivor puts cards into or renames their own (refused with the reason in drag and drop, and by the room server: `refusal` in actions.js). Taking cards out follows the usual drop rules.
   - Old games: a seat's "Exiled by you" cards become an area named "Exiled by you" (`upgrade` / the reducer); an old client's `TAKE … to: 'stolen'` lands there too.
 - **Show a card to the table.** Double click a card to show it full screen with everything else blurred. Any click or Esc closes it. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice. (Playtest 2026-11-28: F goes back to Transform, since double click is enough for full screen.)
-- **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen.
+- **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen. Changing a card's counters never moves it: copies that differ only in counters keep their battlefield order (`inPlace` in `copies.js`, tested); tapped ones still group apart.
 - **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (per side, one Auto / Active / Inactive control per ability), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
 - **Keyword abilities (Vigilance, Defender, more later).** A card has or lacks an ability by its text (the face that's up; a face-down card has none). Two levels of settings on top, and the last change wins:
   - Per side: side panel → Abilities has, for the Horde (anyone can change it) and for each Survivor (only that player), one Auto / Active / Inactive control per ability. Auto (the default): each card follows its text. Active: every creature on that side has it. Inactive: none has it. It's a standing rule, so creatures entering later are covered. Changing it (back to Auto too) clears the card switches for that ability on that side's battlefield. A rematch starts every side on Auto.
@@ -39,6 +39,10 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - **Card menus stay short.** The usual actions are on the first level (turn over, combat, tap, Destroy, Exile, play, full screen), with their keys; the rest are in "Counters ›", "Abilities and bonus ›", "Move to ›" and "Clone ›". A group with one option shows it directly (`ui/menurules.js`, tested). New options go in a group unless they're used every turn.
 - **Searching a pile.** The viewer has a search box: every word must be in the card's name, type or text (accents and case don't matter; both faces of a double-faced card). A face-down card is found only by the label it shows. "Search the library" puts the cursor in it, except on touch. Esc clears it, then closes (`ui/viewersearch.js`, tested).
 - **Your library's top.** Its menu plays the top card, looks at the top N (only on your screen) and can keep the top card revealed to everyone (`SEAT_TOP`). Nothing shuffles unless you press Shuffle.
+- **Revealing cards and library abilities.** A library's menu has "Reveal until ›" (the top N cards, or the first land, creature, instant…) and "Abilities ›" (scry, surveil, cascade, discover, investigate, with a number). A card in play or on the stack offers what its own text says ("Cascade", "Scry 2", "Investigate"). Assisted, not automatic: the table finds the cards, the player decides. How it's built and how to add an ability: `docs/ABILITIES.md`.
+  - One dialog for all of them: two groups (found / the rest), a click moves a card to the other one, and each group has its own destination (top, bottom, bottom in random order, hand, play, graveyard, exile). Nothing is shuffled unless "random order" is picked. One undo step (`DIG`).
+  - Cascade and discover skip a Horde library's tokens: a token can't be cast. "Reveal until" counts them.
+  - In a room only the player who opened it sees the dialog; the others read the result in the log, which never names hidden cards (scry, surveil).
 - **Playing a card puts it in its own lane** (creatures, lands, other), wherever on your board it's dropped; after that, drag it to any lane.
 - **Your hand.** The big card is picked from the pointer's position over the cards' resting places (`ui/handrules.js`, tested), not `:hover`, so the next card is always the next one.
 - **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
@@ -162,6 +166,14 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Search box in the pile viewer (libraries, graveyards, exile, areas).
 - [x] Card menus grouped into submenus.
 - [x] Bug: rows of cards overlapped in the pile viewer when there were many.
+
+## Wave 6: card abilities (owner's list, 2026-12-14)
+
+- [x] Reveal until: a number of cards, or the first land, creature, sorcery…; choose where the found cards and the rest go.
+- [x] Cascade, discover, scry, surveil and investigate, from the library menu and from the card's own menu.
+- [x] One list of abilities, so more can be added one by one (`docs/ABILITIES.md`).
+- [x] Bug: adding a counter to one of several identical tokens or lands moved it behind the others.
+- [ ] Go through the abilities the Horde decks use, most common first (counts and a suggested order in `docs/ABILITIES.md`).
 
 ## Noticed, not yet planned
 

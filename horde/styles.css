@@ -1296,3 +1296,68 @@ body:has(#setup:not(.off)) .sp-handle { display: none; }
   body.sp-open .sp-handle { right: 0; opacity: 0; pointer-events: none; }
 }
 @media (prefers-reduced-motion: reduce) { .side-panel, .sp-handle, .sp-chev, .sp-tab.on { transition: none; animation: none; } }
+
+/* ---------- reveal dialog (dig.js) ---------- */
+/* Two groups of cards, found first and bigger. Header and footer stay put; only .dig-body scrolls. */
+#dig { --dig-gap: 10px; }
+#dig .dig-card { width: min(1100px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); gap: 10px; }
+#dig .dig-note { margin: 0; color: var(--ink2); font-size: 12.5px; }
+.dig-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 2px; }
+.dig-group { --w: clamp(96px, 12vw, 160px); display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.dig-group[data-g="rest"] { --w: clamp(60px, 7vw, 92px); background: transparent; padding-top: 4px; }
+.dig-gh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.dig-gt { display: flex; align-items: baseline; gap: 8px; }
+.dig-label { font-family: Cinzel, serif; letter-spacing: .05em; font-size: 14px; }
+.dig-group[data-g="rest"] .dig-label { color: var(--ink2); }
+.dig-count { color: var(--ink3); font-size: 12px; }
+.dig-dest { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.dig-cap { color: var(--ink3); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
+.dig-one { color: var(--ink); font-size: 13px; font-weight: 600; }
+.dig-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.dig-chip { border: 0; border-radius: 999px; padding: 4px 11px; font-size: 12px; color: var(--ink2);
+  background: color-mix(in srgb, var(--ink) 7%, transparent); transition: background .15s, color .15s; }
+.dig-chip:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 13%, transparent); }
+.dig-chip.on { background: var(--gold); color: var(--bg0); font-weight: 700; }
+.dig-chip:focus-visible, .dig-nb:focus-visible { outline: 2px solid var(--gold2); outline-offset: 1px; }
+.dig-order { margin: 0; color: var(--ink3); font-size: 11.5px; }
+.dig-cards { display: flex; flex-wrap: wrap; gap: var(--dig-gap); align-items: flex-start; }
+.dig-group[data-g="rest"] .dig-cards { gap: 6px; }
+.dig-empty { margin: 0; padding: 6px 0; color: var(--ink3); font-size: 12.5px; }
+.dig-c { position: relative; flex: none; width: var(--w); aspect-ratio: 63/88; border-radius: var(--radius); overflow: hidden; cursor: pointer;
+  background: var(--bg2); transition: transform .18s var(--ease), box-shadow .18s, opacity .18s; animation: dig-in .38s var(--ease) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms); }
+.dig-c:hover { transform: translateY(-3px); box-shadow: 0 8px 20px color-mix(in srgb, var(--bg0) 80%, transparent); }
+.dig-group[data-g="found"] .dig-c { box-shadow: 0 0 0 2px var(--gold); }
+.dig-group[data-g="found"] .dig-c:hover { box-shadow: 0 0 0 2px var(--gold2), 0 8px 20px color-mix(in srgb, var(--bg0) 80%, transparent); }
+.dig-group[data-g="rest"] .dig-c { opacity: .88; }
+.dig-group[data-g="rest"] .dig-c:hover { opacity: 1; }
+.dig-c img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.dig-c.noimg img { display: none; }
+.dig-name { display: none; position: absolute; inset: 0; padding: 8px 6px; font-size: 11.5px; font-weight: 600; text-align: center; overflow: hidden; }
+.dig-c.noimg .dig-name { display: block; }
+.dig-pos, .dig-nudges { display: none; }
+.dig-c.ord .dig-pos { display: grid; position: absolute; top: 4px; left: 4px; min-width: 20px; height: 20px; padding: 0 5px; place-items: center; border-radius: 999px;
+  font-size: 11px; font-weight: 700; color: var(--ink); background: color-mix(in srgb, var(--bg0) 78%, transparent); pointer-events: none; }
+.dig-c.ord .dig-nudges { display: flex; gap: 3px; position: absolute; left: 3px; right: 3px; bottom: 3px; }
+.dig-nb { flex: 1; height: 26px; border: 0; border-radius: 6px; padding: 0; font-size: 16px; line-height: 1; color: var(--ink);
+  background: color-mix(in srgb, var(--bg0) 78%, transparent); transition: background .15s; }
+.dig-nb:hover:not(:disabled) { background: var(--gold); color: var(--bg0); }
+.dig-nb:disabled { opacity: .3; cursor: default; }
+/* With a mouse the arrows wait for the pointer: on every card of a long list they'd be noise. */
+@media (hover: hover) { .dig-nudges { opacity: 0; transition: opacity .15s; } .dig-c:hover .dig-nudges, .dig-nudges:focus-within { opacity: 1; } }
+.dig-foot { display: flex; align-items: center; gap: 10px; }
+.dig-gap { flex: 1; }
+#dig .primary { min-width: 120px; padding: 11px 26px; }
+#dig .ghost-btn { padding: 11px 20px; }
+#dig .ghost-btn[hidden] { display: none; }
+@keyframes dig-in { from { opacity: 0; transform: perspective(600px) rotateY(-70deg) translateY(10px); } }
+@media (max-width: 600px) {
+  #dig { padding: 8px; }
+  #dig .dig-card { padding: 12px; max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
+  .dig-group { padding: 8px; }
+  #dig .primary, #dig .ghost-btn { min-width: 0; padding: 10px 14px; font-size: 14px; }
+  #dig .ghost-btn { flex: none; }
+  .dig-foot { gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { .dig-c { animation: none; transition: none; } .dig-chip { transition: none; } }

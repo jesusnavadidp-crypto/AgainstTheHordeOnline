@@ -43,7 +43,7 @@ function hoveredFlipId() {
   const card = hoveredCard();
   if (card) return card._ids[0];
   const el = pointer ? document.elementFromPoint(pointer[0], pointer[1]) : document.querySelector('.rs-card:hover, .vcard:hover');
-  const shown = el?.closest('#reveal-show.on .rs-card[data-id], #viewer.on .vcard[data-id]');
+  const shown = el?.closest('#reveal-show.on .rs-card[data-id], #viewer.on .vcard[data-id], #dig.on .vcard[data-id]');
   return shown ? +shown.dataset.id : null;
 }
 // F (or R): turn over the card under the mouse: a double-faced card transforms in any zone of the table
@@ -130,6 +130,7 @@ document.addEventListener('keydown', e => {
   }
   if (showingCard()) { if (closesShownCard(e.key)) { e.preventDefault(); hideCard(); } return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.key === 'Escape' && $('#dig.on')) return;      // dig.js closes it (capture phase)
   if (e.key === 'Escape') { if (!store.menuState) clearSel(); closeMenu(); hideZoom(); closePanel(); $$('.drawer.on, #viewer.on, #view-menu.on').forEach(x => x.classList.remove('on')); return; }
   // Backspace or ← in a submenu goes back to the menu it came from.
   if ((e.key === 'Backspace' || e.key === 'ArrowLeft') && store.menuState && menuBack()) { e.preventDefault(); return; }
