@@ -465,11 +465,12 @@ body.boxing, body.boxing * { cursor: crosshair !important; }
   .pb-step:not(.cur) .pb-label { display: none; }
   .pb-steps li:not(.pb-marker):not(:last-child)::after { width: 12px; }
   .combat-tools { flex-wrap: wrap; justify-content: center; }
+  #btn-block-none { display: none; }   /* each blocked attacker has Unblock: one line less for the board */
   .primary { min-width: 0; width: 100%; }
   .life { padding: 4px 8px; gap: 4px; }
   .life-label { font-size: 10px; letter-spacing: .06em; }
   .life-num { font-size: 26px; min-width: 40px; }
-  .hud-dmg { justify-self: auto; }
+  .hud-dmg { margin-inline: auto; }
   .hud-dmg .sub { display: none; }
   .dmg-row input { width: 44px; }
   .step { width: 28px; height: 28px; }
@@ -546,9 +547,11 @@ body.in-room .rules-chip { display: none; }
 .dock-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .dock-tools[hidden] { display: none; }
 /* The Survivor's standing +N/+N for all their creatures: fixed-width numbers, so a click never moves the buttons. */
-.my-mod { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; color: var(--ink2); padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.03); }
+.my-mod { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; color: var(--ink2); padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.03); }
 .my-mod[hidden] { display: none; }
 .my-mod .ml { margin-right: 2px; }
+/* narrower: the hint goes (the bar names the step) and the label too, so the main row stays on one line */
+@media (max-width: 1200px) { .my-mod .ml, .phase { display: none; } }
 .my-mod .mm { margin-left: 4px; cursor: default; }
 .my-mod b { min-width: 2.6em; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
 .my-mod.on { border-color: var(--gold); color: var(--gold2); }
@@ -702,7 +705,7 @@ body.zoom-l .zoom-info { font-size: 14px; }
 .top-dmg .sub { margin-left: 4px; }
 .top-dmg .mini.on { display: flex; margin-right: 10px; }
 .rules-chip { flex: 0 1 auto; }
-.hud-dmg:empty, .hud-life:empty { min-height: 1px; }
+.hud-life:empty { min-height: 1px; }
 
 /* your board: piles in a column on the left, lanes and hand on the right */
 .dock-body { grid-template-columns: auto minmax(0, 1fr); overflow: visible; }

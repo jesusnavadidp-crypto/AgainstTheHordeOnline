@@ -25,6 +25,18 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
   - Per side: side panel → Abilities has, for the Horde (anyone can change it) and for each Survivor (only that player), one Auto / Active / Inactive control per ability. Auto (the default): each card follows its text. Active: every creature on that side has it. Inactive: none has it. It's a standing rule, so creatures entering later are covered. Changing it (back to Auto too) clears the card switches for that ability on that side's battlefield. A rematch starts every side on Auto.
   - Per card: the right-click menu shows each ability as an On/Off switch with where it comes from ("card text", "the Horde's setting" / "<name>'s setting", "set by hand"); a click flips it for that card only, overriding its side. Landing back on what the side and text give unsets it. A card switch lasts while the card stays on the battlefield. The hover preview lists the abilities on with the same notes; no badges on the card.
   - Vigilance: attacking doesn't tap. Defender: left out of the Horde's automatic attack, "All attack" and the Survivor's Attack button; a defender switched off (by its side or by hand) joins all of them.
+- **Turn phases.** A phase bar in the footer shows the turn step by step (red for the Horde: Untap, Reveal, Spells, Main, Combat, End; gold for the Survivors: Untap, Draw, Main 1, Combat, Main 2, End; setup turns: Untap, Draw, Main, End). A marker slides through every step it passes, so an automatic stretch is still seen; big jumps (undo, rejoin) go straight there. It's only a view: it never holds up play. Click a step to go to it: on the Survivors' turn any of theirs (End ends the turn), on the Horde's only the next one.
+  - The Survivors' step is `s.step` (`main1` | `combat` | `main2`, action `STEP { step, from }`; not an undo step, like attack marks). Untap and draw stay automatic. Marking an attacker moves to Combat, attacking moves to Main 2, and going back to Combat (extra combats) is allowed. Leaving Combat unmarks attackers. The main button walks the steps; with no Survivor creature on the table (paper cards) it ends the turn at once. `ui/phaserules.js` (pure, tested), `ui/phasebar.js`.
+- **Several blockers, Menace.** An attacker can have several blockers (`blockedBy`, then `blockedAlso`; `BLOCK { by, also }`). One with Menace asks for two; "Just mark it blocked" stays for creatures off the table. Any blocked attacker's menu has "Add a blocker…". The attacker deals lethal damage to its blockers in order. Menace is an ability switch like Vigilance, shown only for the Horde (the Horde never blocks).
+- **Clone.** A battlefield card's menu has "Clone ›": token copies on your board or the Horde's (N of them), or "Become a copy of…" (Clone, Vesuva): the card shows and plays as the other one, keeps its counters, and is itself again when it leaves the battlefield or by "Stop being a copy". Actions `CLONE`, `COPY` (`c.copy` holds what it really is).
+- **Power and toughness bonuses.** Added to counters, in `power()` (`rules.js`):
+  - Yours: "My creatures ⚔ ± 🛡 ±" in the footer, power and toughness apart, for every creature you control until you change it (`SEAT_MOD`, `seat.mod`). Other players see it when it isn't +0/+0. The Horde keeps its single Horde bonus.
+  - From card text: static bonuses apply on their own, "Creatures you control…" (all) and "Other Zombies you control…" (others), by type, color, token or side (`boosts`, `textBonus`). Text with a condition, a duration, X or "for each", and Auras and Equipment, isn't read: never guess. Don't add those bonuses by hand too.
+  - A card's menu, "Gives a bonus ›", shows what was read and can override it: from its text, all your creatures, your other creatures, or nothing (`BOOST`, until it changes zone).
+  - The hover preview says where each bonus comes from.
+- **Your library's top.** Its menu plays the top card, looks at the top N (only on your screen) and can keep the top card revealed to everyone (`SEAT_TOP`). Nothing shuffles unless you press Shuffle.
+- **Playing a card puts it in its own lane** (creatures, lands, other), wherever on your board it's dropped; after that, drag it to any lane.
+- **Your hand.** The big card is picked from the pointer's position over the cards' resting places (`ui/handrules.js`, tested), not `:hover`, so the next card is always the next one.
 - **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
 
 ## Wave 0: foundation (no visible change)
@@ -124,6 +136,18 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Playing a card from a drop area asks how: Play, Play transformed (double-faced) or Play face down (see Decisions: drop areas).
 - [x] Bug: the Horde library's "Exile the top N to a new area of mine" is now "Exile the top N to ›", a submenu by board with each board's areas and "New area"; "Move to area ›" uses the same submenu. Menus support submenus (`sub`, with a back button).
 - [x] The Horde's hand row is always shown (slim when it holds no cards or areas), so its "+ New area" strip shows where the Horde's areas go.
+
+## Wave 5: game mechanics (owner's list, 2026-12-13)
+
+- [x] View the top card(s) of a library, play from the top without shuffling, keep the top card revealed.
+- [x] Playing from hand puts the card in its correct lane; drag it afterwards.
+- [x] Bug: the hand carousel always skipped the next card.
+- [x] The commander (and your graveyard and exile tops) shows on hover, and full screen on double click.
+- [x] Clone: token copies, and becoming a copy.
+- [x] Power / toughness modifier for all my creatures.
+- [x] Menace, with several blockers per attacker.
+- [x] +1/+1 from card text (all or other creatures).
+- [x] Phase bar for the Horde's and the Survivors' turns.
 
 ## Noticed, not yet planned
 
