@@ -18,6 +18,7 @@ import { allCopies } from '../copies.js';
 import { areaTargets, attachable } from './droprules.js';
 import { runPlan } from './drag.js';
 import { selIds } from './select.js';
+import { handCardFor } from './handhover.js';
 
 /* =================== card actions =================== */
 // `undoable` false: part of an undo step already begun (a drag's later steps).
@@ -270,7 +271,7 @@ export function cardMainAction(card, x, y) {
 
 // Right click (a long press on touch: drag.js): the card's full menu, at once.
 document.addEventListener('contextmenu', e => {
-  const card = e.target instanceof Element ? e.target.closest('.card') : null;
+  const card = e.target instanceof Element ? handCardFor(e.target) || e.target.closest('.card') : null;
   if (!card || card.classList.contains('ghost') || !card._ids || !store.state) return;
   e.preventDefault();
   // A Mac's Ctrl click also fires this as the button goes down: drag.js handles it when the button comes up.
