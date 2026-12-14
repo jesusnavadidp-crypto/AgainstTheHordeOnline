@@ -1,0 +1,57 @@
+// Library and card menu items for abilities (scry, cascade, "reveal until…"), built from ABILITIES (abilities.js).
+import { db, searchTokens } from '../scryfall.js';
+import { face } from '../rules.js';
+import { STOPS, libraryOf } from '../library.js';
+import { ABILITIES, abilityByKey, readAbilities, topDig, untilDig } from '../abilities.js';
+import { myDisplayName, mySeat, store } from './store.js';
+import { dispatch } from './dispatch.js';
+import { toast } from './fx.js';
+import { group } from './menurules.js';
+import { openDig } from './dig.js';
+
+const cards = k => (k > 1 ? `The top ${k} cards` : 'The top card');
+
+/** "Reveal until ›" and "Abilities ›" for a library menu. */
+export function libraryItems(seat) {
+  const left = () => libraryOf(store.state, seat).length;
+  return [
+    { label: 'Reveal until', sub: k => ({ title: 'Reveal from the top', max: Math.max(1, left()), amt: k, all: false, amtLabel: 'Cards', items: [
+      { label: cards, fn: n => { const d = topDig(n, !seat); openDig(seat, d.title, d.spec); } },
+      { head: 'Until the first' },
+      ...STOPS.map(st => ({ label: st.label, fn: () => { const d = untilDig(st.key, !seat); openDig(seat, d.title, d.spec); } })),
+    ] }) },
+    { label: 'Abilities', hint: 'scry, cascade…', sub: k => ({ title: 'Abilities', max: 20, amt: Math.min(k, 20), all: false, amtLabel: 'Number',
+      items: ABILITIES.filter(a => a.inMenu).map(a => ({ label: a.menuLabel, fn: n => runAbility(a.key, n, seat) })) }) },
+  ];
+}
+
+/** What a face-up card's own text offers, for its controller's library. */
+export function cardAbilityItems(c, zone) {
+  if (zone !== 'battlefield' && zone !== 'stack') return [];
+  const seat = c.owner || undefined;
+  if (store.online && seat && seat !== mySeat()) return [];
+  const f = face(db, c);
+  if (!f.text) return [];
+  const items = readAbilities(f.text, db[c.ref] || {}).map(({ key, n }) => {
+    const a = abilityByKey(key);
+    if (!a) return null;
+    // A direct item ignores the menu's "Apply to" amount: its fn gets that as an argument.
+    if (n != null) return { label: a.title(n), fn: () => runAbility(key, n, seat) };
+    return { label: a.name, sub: k => ({ title: a.name, max: 20, amt: Math.min(k, 20), all: false, amtLabel: 'Number',
+      items: [{ label: a.menuLabel, fn: x => runAbility(key, x, seat) }] }) };
+  }).filter(Boolean);
+  return group('Use its ability', 'Use its ability', items);
+}
+
+export async function runAbility(key, n, seat) {
+  const a = abilityByKey(key);
+  if (!a) return;
+  if (a.does === 'dig') { openDig(seat, a.title(n), a.dig(n, !seat)); return; }
+  if (a.does !== 'token') return;
+  const name = a.token.name;
+  let d = Object.values(db).find(x => x.name === name && /Token/.test(x.type || '') || x.name === name + ' Token');
+  if (!d) d = (await searchTokens(`!"${name}"`).catch(() => [])).find(x => x.name === name);
+  if (!d) { toast(`Couldn't load the ${name} token: check the connection.`); return; }
+  const go = () => dispatch({ t: 'CREATE', ref: d.id, name: d.name.replace(/ Token$/, ''), creature: /Creature/.test(d.type), n, owner: seat || undefined });
+  if (seat && !store.state.seats?.[seat]) dispatch({ t: 'SEAT', seat, name: myDisplayName() }, false).then(go); else go();
+}

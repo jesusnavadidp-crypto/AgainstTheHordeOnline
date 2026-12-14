@@ -10,6 +10,9 @@ export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-463
 // A face-down permanent is a 2/2 with no name, no text and no abilities.
 const FACE_DOWN = Object.freeze({ name: '', type: '', text: '', cost: '', power: '2', toughness: '2', img: CARD_BACK, large: CARD_BACK, faceDown: true });
 export const isFaceDown = (db, c) => !!c?.flipped && !db[c?.ref]?.back;
+/** An instant or sorcery, on the face it shows (the back of Agadeem's Awakening is a land). Face down, it's a permanent.
+ * Without card data it falls back to the card's own `spell` flag. */
+export const isSpellCard = (db, c) => !!c && !isFaceDown(db, c) && !!(db[c.ref]?.back ? /\b(Instant|Sorcery)\b/.test(face(db, c).type || '') : c.spell);
 /** Whether a card can be turned over in this zone: a double-faced card anywhere, any other card on the battlefield or in a hand. */
 export const canTurnOver = (db, c, zone) => !!c && (!!db[c.ref]?.back || zone === 'battlefield' || zone === 'hand');
 

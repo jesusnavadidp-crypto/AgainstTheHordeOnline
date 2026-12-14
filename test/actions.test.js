@@ -52,6 +52,8 @@ test('actions the app sends are accepted', () => {
     { t: 'SEAT_TOP', seat: 'a1b2-c3', on: true },
     { t: 'SEAT_TOP', seat: 'local', on: false },
     { t: 'SBA', ids: [4, 5] },
+    { t: 'DIG', title: 'Cascade', open: true, piles: [{ ids: [12], to: 'battlefield' }, { ids: [9, 10], to: 'library', pos: 'bottom' }] },
+    { t: 'DIG', seat: 'local', piles: [{ ids: [1], to: 'hand' }] },
   ];
   for (const a of ok) assert.ok(validAction(a), JSON.stringify(a));
 });
@@ -105,6 +107,10 @@ test('malformed actions are rejected', () => {
     { t: 'SEAT_TOP', seat: 'local', on: 1 },                           // strictly a boolean
     { t: 'SEAT_TOP', seat: 'local' },
     { t: 'SEAT_TOP', seat: 'local', on: 'true' },
+    { t: 'DIG' },                                                      // no piles
+    { t: 'DIG', piles: [{ ids: [1], to: 'library' }] },               // library needs a pos
+    { t: 'DIG', piles: [{ ids: [1], to: 'hand', pos: 'top' }] },
+    { t: 'DIG', piles: [{ ids: [1], to: 'toString' }] },
   ];
   for (const a of bad) assert.ok(!validAction(a), JSON.stringify(a));
 });

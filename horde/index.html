@@ -192,6 +192,10 @@
       <p><kbd>Shift drag</kbd><span>The whole stack</span></p>
       <p><kbd>+ New area</kbd><span>Drop cards there to make a named area on that board (exiled cards you may play, suspended cards…); click its name to rename it</span></p>
       <p><kbd>Esc</kbd><span>Cancel the drag</span></p>
+      <h4>Revealing cards</h4>
+      <p><kbd>Click a card</kbd><span>Moves it to the other group</span></p>
+      <p><kbd>Enter</kbd><span>Done: move the cards where each group goes</span></p>
+      <p><kbd>Esc</kbd><span>Cancel: nothing moves</span></p>
       <h4>Selecting several cards</h4>
       <p><kbd>Drag on empty table</kbd><span>Box: selects the cards it touches on that battlefield (touch: hold still first)</span></p>
       <p><kbd>Shift</kbd> / <kbd>Ctrl/⌘ click</kbd><span>Add a battlefield card to the selection, or take it out</span></p>
@@ -200,9 +204,9 @@
       <p><kbd>Esc</kbd> / <kbd>Click empty table</kbd><span>Clear the selection</span></p>
       <h4>The Horde's library</h4>
       <p><kbd>M</kbd><span>Mill one card (mouse over the library)</span></p>
-      <p><kbd>Click</kbd><span>Library menu (exile, exile the top cards to an area on any board you may change, draw, reveal, search, shuffle)</span></p>
+      <p><kbd>Click</kbd><span>Library menu (exile, exile the top cards to an area on any board you may change, draw, reveal, reveal until a land, a creature…, abilities (scry, surveil, cascade, discover, investigate), search, shuffle)</span></p>
       <h4>Your library</h4>
-      <p><kbd>Click</kbd><span>Library menu: draw, play the top card (no shuffle), look at the top cards (only you see them), keep the top card revealed to everyone, search, shuffle</span></p>
+      <p><kbd>Click</kbd><span>Library menu: draw, play the top card (no shuffle), look at the top cards (only you see them), keep the top card revealed to everyone, reveal until a land, a creature…, abilities (scry, surveil, cascade, discover, investigate), search, shuffle</span></p>
       <h4>Your hand</h4>
       <p><kbd>Mouse over</kbd><span>The card under the pointer grows; move one slot over to reach its neighbour</span></p>
       <h4>In a menu</h4>
@@ -257,6 +261,16 @@ or
     <div class="drawer-head"><h3 id="viewer-title">Graveyard</h3><button class="x" data-close>✕</button></div>
     <div class="viewer-search"><input type="search" id="viewer-q" placeholder="Search by name, type or text…" aria-label="Search these cards" autocomplete="off" spellcheck="false"></div>
     <div class="viewer-grid" id="viewer-grid"></div>
+  </div>
+</div>
+
+<div class="modal" id="dig" role="dialog" aria-modal="true" aria-labelledby="dig-title">
+  <div class="modal-card dig-card">
+    <div class="drawer-head"><h3 id="dig-title">Reveal</h3><button class="x" id="dig-x" aria-label="Cancel">✕</button></div>
+    <p class="drawer-sub" id="dig-hint"></p>
+    <p class="dig-note" id="dig-note" hidden></p>
+    <div class="dig-body"></div>
+    <div class="dig-foot"><button class="ghost-btn" id="dig-cancel">Cancel</button><span class="dig-gap"></span><button class="ghost-btn" id="dig-more" hidden>Keep revealing</button><button class="primary" id="dig-ok">Done</button></div>
   </div>
 </div>
 

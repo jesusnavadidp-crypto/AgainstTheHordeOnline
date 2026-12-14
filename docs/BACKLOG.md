@@ -39,6 +39,10 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - **Card menus stay short.** The usual actions are on the first level (turn over, combat, tap, Destroy, Exile, play, full screen), with their keys; the rest are in "Counters ›", "Abilities and bonus ›", "Move to ›" and "Clone ›". A group with one option shows it directly (`ui/menurules.js`, tested). New options go in a group unless they're used every turn.
 - **Searching a pile.** The viewer has a search box: every word must be in the card's name, type or text (accents and case don't matter; both faces of a double-faced card). A face-down card is found only by the label it shows. "Search the library" puts the cursor in it, except on touch. Esc clears it, then closes (`ui/viewersearch.js`, tested).
 - **Your library's top.** Its menu plays the top card, looks at the top N (only on your screen) and can keep the top card revealed to everyone (`SEAT_TOP`). Nothing shuffles unless you press Shuffle.
+- **Revealing cards and library abilities.** A library's menu has "Reveal until ›" (the top N cards, or the first land, creature, instant…) and "Abilities ›" (scry, surveil, cascade, discover, investigate, with a number). A card in play or on the stack offers what its own text says ("Cascade", "Scry 2", "Investigate"). Assisted, not automatic: the table finds the cards, the player decides. How it's built and how to add an ability: `docs/ABILITIES.md`.
+  - One dialog for all of them: two groups (found / the rest), a click moves a card to the other one, and each group has its own destination (top, bottom, bottom in random order, hand, play, graveyard, exile). Nothing is shuffled unless "random order" is picked. One undo step (`DIG`).
+  - Cascade and discover skip a Horde library's tokens: a token can't be cast. "Reveal until" counts them.
+  - In a room only the player who opened it sees the dialog; the others read the result in the log, which never names hidden cards (scry, surveil).
 - **Playing a card puts it in its own lane** (creatures, lands, other), wherever on your board it's dropped; after that, drag it to any lane.
 - **Your hand.** The big card is picked from the pointer's position over the cards' resting places (`ui/handrules.js`, tested), not `:hover`, so the next card is always the next one.
 - **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
@@ -162,6 +166,13 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Search box in the pile viewer (libraries, graveyards, exile, areas).
 - [x] Card menus grouped into submenus.
 - [x] Bug: rows of cards overlapped in the pile viewer when there were many.
+
+## Wave 6: card abilities (owner's list, 2026-12-14)
+
+- [x] Reveal until: a number of cards, or the first land, creature, sorcery…; choose where the found cards and the rest go.
+- [x] Cascade, discover, scry, surveil and investigate, from the library menu and from the card's own menu.
+- [x] One list of abilities, so more can be added one by one (`docs/ABILITIES.md`).
+- [ ] Go through the abilities the Horde decks use, most common first (counts and a suggested order in `docs/ABILITIES.md`).
 
 ## Noticed, not yet planned
 

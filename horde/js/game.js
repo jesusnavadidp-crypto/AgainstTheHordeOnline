@@ -471,6 +471,36 @@ export function reduce(s0, a) {
       if (ids.length) log(s, `Horde mills ${ids.length}: ${label}.`);
       break;
     }
+    // Cards off the top of a library, sent where the player chose, in one step (cascade, scry, "reveal until").
+    case 'DIG': {
+      const sd = a.seat ? seatOf(s, a.seat) : null;
+      if (a.seat && !sd) break;
+      const zs = sd ? sd.zones : z;
+      const piles = a.piles.map(p => ({ ...p, to: sd && p.to === 'stack' ? 'battlefield' : p.to }));
+      const flat = piles.flatMap(p => p.ids), total = flat.length;
+      const seen = zs.library.slice(0, total);                      // stale or wrong ids change nothing
+      if (new Set(flat).size !== total || seen.length !== total || !flat.every(id => seen.includes(id))) break;
+      // The text first: moved cards may cease to exist. Hidden cards (a library, a Survivor's hand) are only counted.
+      const hidden = p => !a.open && (p.to === 'library' || (sd && p.to === 'hand'));
+      const where = p => p.to === 'library' ? `the ${p.pos} of ${sd ? `${sd.name}'s` : 'the'} library`
+        : p.to === 'hand' && sd ? `${sd.name}'s hand` : ZONE_LABEL[p.to];
+      const moves = piles.map(p => `${hidden(p) ? `${p.ids.length} card${p.ids.length > 1 ? 's' : ''}` : names(s, p.ids)} → ${where(p)}`);
+      log(s, `${a.title || 'Library'} (${sd ? `${seatName(s, a.seat)}'s` : "the Horde's"} library): ${a.open ? `revealed ${names(s, seen)}. ` : ''}${moves.join('; ')}.`);
+      // Cards for put() stay in the library until it takes them; library and hand are placed by hand (put() would
+      // make a Horde token cease to exist).
+      const handed = [];
+      for (const p of piles) for (const id of p.ids) {
+        if (p.to === 'library') continue;
+        if (p.to === 'hand') handed.push(id); else put(s, id, p.to);
+      }
+      const ours = new Set(flat);
+      const rest = zs.library.filter(id => !ours.has(id));
+      zs.hand.push(...handed);
+      const up = piles.filter(p => p.to === 'library' && p.pos === 'top').flatMap(p => p.ids);
+      const down = piles.filter(p => p.to === 'library' && p.pos === 'bottom').flatMap(p => p.ids);
+      zs.library = [...up, ...rest, ...down];
+      break;
+    }
     case 'DAMAGE_HORDE': {
       let n = a.n;
       if (s.hordeLife !== null && s.hordeLife > 0) {

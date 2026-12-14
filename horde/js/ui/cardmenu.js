@@ -12,6 +12,7 @@ import { group, tidy } from './menurules.js';
 import { showCard } from './showcard.js';
 import { chooseBlocker } from './dock.js';
 import { playChoices } from './clickrules.js';
+import { cardAbilityItems } from './abilitymenu.js';
 import { areaTargets } from './droprules.js';
 import { runPlan } from './drag.js';
 import { selIds } from './select.js';
@@ -66,6 +67,7 @@ function buildItems(ids, zone, pile, many) {
       out.push(counter('+1 loyalty', 1, 'loyalty', { kbd: '+' }));
       out.push(counter('−1 loyalty', -1, 'loyalty', { kbd: '−' }));
     }
+    if (!many) out.push(...cardAbilityItems(c, zone));
     if (pile === 1) {
       if (c.attachedTo) out.push(I(`Unattach from ${store.state.cards[c.attachedTo]?.name || 'it'}`, () => dispatch({ t: 'ATTACH', id: c.id, host: null })));
       else if (!c.creature || isAttachable(c)) out.push(I('Attach to…', () => chooseHost(c.id), { hint: 'Aura, Equipment' }));
@@ -106,6 +108,7 @@ function buildItems(ids, zone, pile, many) {
     if (!many && !isFaceDown(db, c)) out.push(cloneItem(c, more, unCopy));
     else { out.push(...more); if (unCopy) out.push(unCopy); }
   } else if (zone === 'stack') {
+    if (!many) out.push(...cardAbilityItems(c, zone));
     if (toCommand) out.push(toCommand);
     out.push(I('Resolved', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id }).then(afterResolve); }));
     out.push(I('Countered', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id, countered: true }).then(afterResolve); }));

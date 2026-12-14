@@ -18,6 +18,7 @@ import { renderPhaseBar } from './phasebar.js';
 import { SURVIVOR_PRIMARY_TEXT, survivorPrimary } from './phaserules.js';
 import { pruneAreas, renderAreas } from './areas.js';
 import { renderReveal, revealPending } from './reveal.js';
+import { renderDig } from './dig.js';
 import { renderHordeLife } from './hordelife.js';
 import { refreshZoom } from './zoom.js';
 import { paintSel } from './select.js';
@@ -118,6 +119,7 @@ export function renderAll(prev) {
 
   renderPanel();
   if ($('#viewer').classList.contains('on')) renderViewer();
+  renderDig();
   $('#btn-undo').disabled = (store.busy && !(revealPending() && !store.online)) || (store.online ? !store.online.canUndo || s.phase === 'horde' : !store.history.length);
 
   const st = status(s);

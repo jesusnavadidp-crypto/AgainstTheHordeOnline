@@ -2,7 +2,7 @@
 // Its menu: cardmenu.js. The piles' menus: pilemenus.js.
 import { db } from '../scryfall.js';
 import { isArea, zoneOf } from '../game.js';
-import { face, isFaceDown } from '../rules.js';
+import { isSpellCard } from '../rules.js';
 import { store } from './store.js';
 import { dispatch } from './dispatch.js';
 import { enterMain } from './turn.js';
@@ -26,7 +26,7 @@ export function castIds(ids, undoable = true) {
 }
 
 // An instant or sorcery, on the face it shows (the back of Agadeem's Awakening is a land). Face down, it's a permanent.
-export const isSpell = c => isFaceDown(db, c) ? false : db[c.ref]?.back ? /\b(Instant|Sorcery)\b/.test(face(db, c).type || '') : c.spell;
+export const isSpell = c => isSpellCard(db, c);
 
 // Turn a card over (button, menu, F): a double-faced card transforms, any other turns face down or up.
 // It works while the Horde plays its turn, without an undo step then, so Undo still takes back the whole turn.
