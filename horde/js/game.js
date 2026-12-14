@@ -3,7 +3,7 @@
 
 export const PILES = ['library', 'graveyard', 'exile'];
 // Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
-export const KW_TOGGLES = ['vigilance', 'defender', 'menace'];
+export const KW_TOGGLES = ['vigilance', 'haste', 'defender', 'menace'];
 /** Whether a switchable ability means anything for a card of this owner: Menace only matters on the Horde's attackers (the Horde never blocks). */
 export const kwForSide = (kw, owner) => kw !== 'menace' || !owner;
 /** The creatures blocking attacker `c`, in order: `blockedBy` first, then `blockedAlso` (absent in old states). */
@@ -259,12 +259,6 @@ function attackTap(s, ids, tap) {
     if (!c || c.owner || !ids.includes(id) || !c.attacking || c.tapped) continue;
     c.tapped = true; c.atkTapped = true;
   }
-}
-
-export function canAttack(s, c) {
-  // The deck's "can't attack" flag (c.cantAttack) is Defender: rules.js defender() checks it, so it can be switched.
-  return c.creature && !c.tapped &&
-    (s.deck.haste === 'all' || (s.deck.haste === 'tokens' && c.token) || c.enteredTurn < s.turn);
 }
 
 export function status(s) {

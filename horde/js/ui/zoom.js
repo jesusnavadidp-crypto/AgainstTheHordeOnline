@@ -1,8 +1,8 @@
 // The zoomed card preview shown on hover.
 import { db } from '../scryfall.js';
-import { KW_TOGGLES, canAttack, kwForSide, kwName, survivorSick, zoneOf } from '../game.js';
+import { KW_TOGGLES, kwForSide, kwName, zoneOf } from '../game.js';
 import { esc } from '../view.js';
-import { bonusParts, defender, describeBoost, face, givenBy, hasKw, isFaceDown, isWalker, kwState, peekFace, power, signedPT } from '../rules.js';
+import { bonusParts, defender, describeBoost, face, givenBy, hasKw, isFaceDown, isWalker, kwState, peekFace, power, showsSick, signedPT } from '../rules.js';
 import { kwSource } from './cards.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
@@ -40,16 +40,14 @@ export function showZoom(t) {
     const { p, t: tt } = power(store.state, db, c);
     tags.push(`<span class="tag hot">${p}/${tt}</span>`);
     for (const b of bonusParts(store.state, db, c)) tags.push(`<span class="tag">${signedPT(b.p, b.t)} ${esc(b.label)}</span>`);
-    if (c.owner) { if (survivorSick(store.state, c) && !hasKw(db, c, 'haste')) tags.push('<span class="tag">Summoning sick</span>'); }
-    else if (defender(store.state, db, c)) tags.push('<span class="tag">Doesn\'t attack</span>');
-    else if (!canAttack(store.state, { ...c, tapped: false })) tags.push('<span class="tag">Summoning sick</span>');
-    else tags.push('<span class="tag">Haste</span>');
+    if (showsSick(store.state, db, c)) tags.push('<span class="tag">Summoning sick: can\'t attack this turn</span>');
+    else if (!c.owner && defender(store.state, db, c)) tags.push('<span class="tag">Doesn\'t attack</span>');
   }
   if (c.creature && zone === 'battlefield') {
     // Switchable keyword abilities the card has now, and where each comes from; or that it lacks one its text gives.
     for (const kw of KW_TOGGLES.filter(k => kwForSide(k, c.owner))) {
-      const { on, from } = kwState(store.state, db, c, kw);
-      if (on) tags.push(`<span class="tag kw">${kwName(kw)} · ${esc(kwSource(store.state, c, from))}</span>`);
+      const { on, from, by } = kwState(store.state, db, c, kw);
+      if (on) tags.push(`<span class="tag kw">${kwName(kw)} · ${esc(kwSource(store.state, c, from, by))}</span>`);
       else if (from !== 'text' && hasKw(db, c, kw)) tags.push(`<span class="tag kw off">No ${kw} · ${esc(kwSource(store.state, c, from))}</span>`);
     }
   }

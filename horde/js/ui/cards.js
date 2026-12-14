@@ -255,8 +255,8 @@ export function areaItems(ids) {
 // comes from. A click flips it for this card; landing back on what its side and text give unsets it.
 function abilityItem(ids, kw) {
   const c = store.state.cards[ids[0]];
-  const { on, from } = kwState(store.state, db, c, kw), auto = kwOn(store.state, db, { ...c, kw: undefined }, kw);
-  return { label: kwName(kw), toggle: true, check: on, hint: `${on ? 'On' : 'Off'} · ${kwSource(store.state, c, from)}`,
+  const { on, from, by } = kwState(store.state, db, c, kw), auto = kwOn(store.state, db, { ...c, kw: undefined }, kw);
+  return { label: kwName(kw), toggle: true, check: on, hint: `${on ? 'On' : 'Off'} · ${kwSource(store.state, c, from, by)}`,
     fn: k => dispatch({ t: 'KW', ids: ids.slice(0, k), kw, on: !on === auto ? null : !on }) };
 }
 // "Gives a bonus ›": what this card adds to creatures' power and toughness. Its text is read automatically (the
@@ -276,9 +276,11 @@ function boostItem(ids) {
   } };
 }
 /** Where a card's ability comes from, for the card menu and the hover preview. */
-export function kwSource(s, c, from) {
+export function kwSource(s, c, from, by) {
   if (from === 'card') return 'set by hand';
   if (from === 'text') return 'card text';
+  if (from === 'rule') return "this Horde's rule";
+  if (from === 'other') return `from ${by}`;
   const seat = c.owner && seatOf(s, c.owner);
   return !c.owner ? "the Horde's setting" : seat?.name ? `${seat.name}'s setting` : "their side's setting";
 }

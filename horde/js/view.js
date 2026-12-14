@@ -1,7 +1,7 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
-import { PILES, areasOf, boardZones, canAttack, survivorSick, survivorsTurn } from './game.js';
-import { defender, face, hasKw, autoLane, isFaceDown, isWalker, kwOn, power, ptBonus, survivorCanAttack } from './rules.js';
+import { PILES, areasOf, boardZones, survivorsTurn } from './game.js';
+import { defender, face, autoLane, isFaceDown, isWalker, kwOn, power, ptBonus, showsSick, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
 import { stackKey } from './copies.js';
 
@@ -42,7 +42,7 @@ function entities(s, db) {
       const c = s.cards[id];
       const ln = c.lane || autoLane(db, c);
       const cont = LANE_CONT[ln];
-      const sk = stackKey(db, c, seat.id);                       // identical tokens and lands stack (Forest ×5)
+      const sk = stackKey(db, c, seat.id, s);                       // identical tokens and lands stack (Forest ×5)
       if (sk && !attachedTo.has(id)) {
         const key = 'g:' + sk;
         let g = groups.get(key);
@@ -56,7 +56,7 @@ function entities(s, db) {
     if (attached.has(id)) continue;
     const c = s.cards[id];
     const cont = c.attacking ? 'attack-lane' : c.creature ? 'bf-creatures' : 'bf-other';
-    const sk = stackKey(db, c, null);
+    const sk = stackKey(db, c, null, s);
     if (sk && !attachedTo.has(id)) {
       const key = 'g:' + sk;
       let g = groups.get(key);
@@ -142,9 +142,7 @@ function update(el, e, s, db) {
   el.classList.toggle('borrowed', c.orig !== undefined);          // someone else owns it
   const seatBoard = ['seat-creatures', 'seat-other', 'seat-lands'].includes(e.cont);
   el.classList.toggle('in-area', e.cont.startsWith('area-'));
-  el.classList.toggle('sick', c.owner
-    ? seatBoard && c.creature && !e.attached && survivorSick(s, c) && !hasKw(db, c, 'haste')
-    : c.creature && e.cont === 'bf-creatures' && s.phase !== 'setup' && !canAttack(s, { ...c, tapped: false }) && !defender(s, db, c));
+  el.classList.toggle('sick', (c.owner ? seatBoard && !e.attached : e.cont === 'bf-creatures') && showsSick(s, db, c));
   el.classList.toggle('blocking', !!c.blocking);
   el.classList.toggle('mine', !!c.owner && c.owner === view.me);
   el.classList.toggle('pacifist', !c.owner && c.creature && defender(s, db, c));   // stays home: greyed

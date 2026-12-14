@@ -89,7 +89,7 @@ body.show-attack .attack-zone { display: flex; }
 .face { position: absolute; inset: 0; border-radius: var(--radius); overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .face.back { transform: rotateY(180deg); }
 #seat-hand .card.facedown.hov .face.front::before { content: ''; position: absolute; inset: 0; z-index: 1; background: var(--peek) center / cover; }
-.face.front { background: #1b1b1b; box-shadow: 0 4px 12px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.08) inset; transition: box-shadow .25s; }
+.face.front { background: #1b1b1b; box-shadow: 0 4px 12px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.08) inset; transition: box-shadow .25s, filter .6s var(--ease); }
 .face img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .face .fallback { display: none; }
 .face.noimg img { display: none; }
@@ -103,7 +103,18 @@ body.show-attack .attack-zone { display: flex; }
 .card.tapped .tilt { transform: rotate(90deg) scale(.86); }
 .card.tapped:hover .tilt { transform: rotate(90deg) scale(.9); }
 .card.tapped .face.front { filter: brightness(.78); }
-.card.sick .face.front { filter: saturate(.6); }
+.card.sick .face.front { filter: grayscale(.8) brightness(.8); }
+/* Summoning sick: greyed out under a mist, with a slow spiral. Color comes back when it can attack. */
+.card.sick .inner::before { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: var(--radius); pointer-events: none;
+  background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--ink2) 34%, transparent), color-mix(in srgb, var(--bg0) 30%, transparent) 75%);
+  animation: sick-mist 4s ease-in-out infinite; }
+.card.sick .inner::after { content: ''; position: absolute; z-index: 1; left: 50%; top: 38%; width: 46%; aspect-ratio: 1; margin: -23% 0 0 -23%; pointer-events: none; background: var(--ink);
+  filter: drop-shadow(0 1px 3px var(--bg0)); animation: sick-spin 9s linear infinite;
+  -webkit-mask: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 12c0-1.4 2.2-1.4 2.2.6 0 2.4-3.4 3.2-5 1.2-2-2.6.2-6.8 3.8-6.6 4.6.2 6.6 5.2 4.2 9-2.8 4.4-9.4 4.2-12 .2C2.4 12 4.4 5.6 9.6 3.4'/%3E%3C/svg%3E");
+  mask: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 12c0-1.4 2.2-1.4 2.2.6 0 2.4-3.4 3.2-5 1.2-2-2.6.2-6.8 3.8-6.6 4.6.2 6.6 5.2 4.2 9-2.8 4.4-9.4 4.2-12 .2C2.4 12 4.4 5.6 9.6 3.4'/%3E%3C/svg%3E"); }
+.card.sick:has(.badge.ctr:not(:empty)) .inner::after { top: 68%; }      /* clear of the counters badge */
+@keyframes sick-spin { to { transform: rotate(-360deg); } }
+@keyframes sick-mist { 50% { opacity: .65; } }
 .card.pacifist .face.front { filter: grayscale(.5); }
 .card.attacking .face.front { box-shadow: 0 0 0 2px var(--blood2), 0 0 22px rgba(255,90,70,.55); }
 .card.attacking .tilt { animation: menace 1.6s ease-in-out infinite; }
@@ -483,7 +494,7 @@ body.boxing, body.boxing * { cursor: crosshair !important; }
 @media (prefers-reduced-motion: reduce) {
   .pb-marker { transition: none; }
   .phasebar.pb-in { animation: none; }
-  .card.attacking .tilt { animation: none; }
+  .card.attacking .tilt, .card.sick .inner::before, .card.sick .inner::after { animation: none; }
   .card.fb .face.front, .card.fb .face.front::after, .rs-card.fb .face.front, .rs-card.fb .face.front::after { animation: none; }
 }
 

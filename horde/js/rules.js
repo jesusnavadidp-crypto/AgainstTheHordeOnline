@@ -1,6 +1,6 @@
 // Card rules that need Scryfall data (`db`, keyed by card ref) but no DOM: faces, keywords,
 // power/toughness and combat. Pure functions, so the tests in test/ can run them in Node.
-import { blockersOf, canAttack, homeOf, seatOf, survivorSick, zoneOf } from './game.js';
+import { blockersOf, homeOf, seatOf, survivorSick, survivorsTurn, zoneOf } from './game.js';
 
 // The usual Magic card back (the same picture as the Horde's library), shown on a face-down card.
 export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
@@ -31,14 +31,22 @@ export function sideKw(s, owner, kw) {
   return typeof v === 'boolean' ? v : null;
 }
 /** Whether a card has a switchable ability, and why: 'card' (switched by hand), 'side' (its side's setting) or
- * 'text' (its card text; a face-down card has none). The last change wins: a side change clears card switches. */
+ * 'text' (its card text; a face-down card has none). The last change wins: a side change clears card switches.
+ * Haste can also come from the Horde deck's rule ('rule') or another card ('other', with its name in `by`). */
 export function kwState(s, db, c, kw) {
   const f = c?.kw?.[kw];
   if (typeof f === 'boolean') return { on: f, from: 'card' };
   const v = sideKw(s, c?.owner, kw);
   if (v !== null) return { on: v, from: 'side' };
   // A Horde deck's "d" flag (walls, Eldrazi Spawn…) counts as printed Defender, so the switches reach it too.
-  return { on: hasKw(db, c, kw) || (kw === 'defender' && !!c?.cantAttack), from: 'text' };
+  if (hasKw(db, c, kw) || (kw === 'defender' && !!c?.cantAttack)) return { on: true, from: 'text' };
+  if (kw === 'haste' && c) {
+    const rule = s.deck?.haste;
+    if (!c.owner && (rule === 'all' || (rule === 'tokens' && c.token))) return { on: true, from: 'rule' };
+    const by = hasteFrom(s, db, c);
+    if (by) return { on: true, from: 'other', by };
+  }
+  return { on: false, from: 'text' };
 }
 export const kwOn = (s, db, c, kw) => kwState(s, db, c, kw).on;
 // What a player sees when they look closely (hover, full screen): a face-down card shows its real
@@ -46,8 +54,14 @@ export const kwOn = (s, db, c, kw) => kwState(s, db, c, kw).on;
 export const peekFace = (db, c) => (isFaceDown(db, c) ? { ...db[c.ref] } : face(db, c));
 export const vigilant = (s, db, c) => kwOn(s, db, c, 'vigilance');
 export const defender = (s, db, c) => kwOn(s, db, c, 'defender');
+/** Summoning sickness: a creature that came under its side's control this turn, without haste from anywhere (kwState). */
+export const summoningSick = (s, db, c) => !!c.creature
+  && (c.owner ? survivorSick(s, c) : (c.enteredTurn ?? 0) >= s.turn) && !kwOn(s, db, c, 'haste');
+/** Whether the table marks it: only while its side plays its turn, when it matters (a sick creature still blocks). */
+export const showsSick = (s, db, c) => (c.owner ? survivorsTurn(s) : !survivorsTurn(s) && s.phase !== 'horde-ready')
+  && summoningSick(s, db, c) && !defender(s, db, c);
 /** The Horde creatures that attack on their own when combat begins. */
-export const hordeAttackers = (s, db) => s.zones.battlefield.filter(id => canAttack(s, s.cards[id]) && !defender(s, db, s.cards[id]) && !noToughness(s, db, s.cards[id]));
+export const hordeAttackers = (s, db) => s.zones.battlefield.filter(id => s.cards[id].creature && !s.cards[id].tapped && !summoningSick(s, db, s.cards[id]) && !defender(s, db, s.cards[id]) && !noToughness(s, db, s.cards[id]));
 /** Of these attackers, the ones that tap (all but vigilance): the `tap` list of BEGIN_COMBAT, ATTACK and SURVIVOR_ATTACK. */
 export const attackTaps = (s, db, ids) => ids.filter(id => s.cards[id] && !vigilant(s, db, s.cards[id]));
 /** "All attack": every untapped Horde creature not attacking yet, sick or not (a card let them), but no defenders. */
@@ -57,7 +71,7 @@ export const allAttackers = (s, db) => s.zones.battlefield.filter(id => {
 });
 /** A Survivor creature that may be marked to attack the Horde. */
 export function survivorCanAttack(s, db, c) {
-  return !!c.creature && !c.tapped && (!survivorSick(s, c) || hasKw(db, c, 'haste')) && !defender(s, db, c);
+  return !!c.creature && !c.tapped && !summoningSick(s, db, c) && !defender(s, db, c);
 }
 
 // Lane on a Survivor's board: the player's choice, else by the face that's up.
@@ -142,6 +156,56 @@ export function boosts(text) {
   if (!r) boostCache.set(text, r = parseBoosts(text));
   return r;
 }
+/* ---------- haste from other cards ("Creatures you control have haste") ---------- */
+// hasteGrants(text) lists who a card gives haste while it's on the battlefield: boosts() subjects ({ other, who, filter }),
+// { attached: true } (Equipment, Auras), or with `entering` ("Whenever a creature you control enters, it gains haste").
+// As with boosts, conditional, activated and one-shot text is skipped: the Haste switches cover those.
+const hasteCache = new Map();
+function parseHaste(text) {
+  const out = [];
+  const t = text.replace(/\([^)]*\)/g, '').replace(/"[^"]*"/g, '').replace(/[’]/g, "'");
+  for (const line of t.split(/\n|(?<=[.!?])\s+/)) {
+    const l = line.trim().replace(/\.$/, '').toLowerCase();
+    if (!/\bhaste\b/.test(l) || /:|\b(if|unless|as long as|may|pay|instead|chosen|target|loses?|during)\b/.test(l)) continue;
+    const e = l.match(/^whenever (.+?) enters?(?: the battlefield)?( under your control)?, (?:it|they|that creature|those creatures)\b.*\bgains? (?:.+ )?haste\b/);
+    if (e) {
+      const h = e[1].replace(/^.+ or another /, 'each ').replace(/^another /, 'each other ').replace(/^one or more (other )?/, 'all $1').replace(/^an? /, 'each ');
+      const x = parseSubject(h + (e[2] ? ' you control' : ''));
+      if (x) out.push({ ...x, entering: true });
+      continue;
+    }
+    const m = l.match(/^(.+?) (?:gets? [+-]\d+\/[+-]\d+,? and )?(?:has|have) (?:.+ )?haste\b/);
+    if (!m || /^(when|whenever|at|until)\b/.test(l)) continue;
+    if (/^(equipped|enchanted) creature$/.test(m[1])) { out.push({ attached: true }); continue; }
+    const subs = m[1].split(/(?<=\bcontrols?) and /).map(parseSubject);
+    if (!subs.includes(null)) out.push(...subs);
+  }
+  return out;
+}
+export function hasteGrants(text) {
+  if (!text || !/haste/i.test(text)) return NO_BOOSTS;
+  let r = hasteCache.get(text);
+  if (!r) hasteCache.set(text, r = parseHaste(text));
+  return r;
+}
+// An "entering" ability only reaches creatures that came in after its card: an earlier turn, or further along the same board.
+function cameAfter(zs, src, c) {
+  if ((src.enteredS ?? 0) < (c.enteredS ?? 0) || (src.enteredTurn ?? 0) < (c.enteredTurn ?? 0)) return true;
+  const i = zs.battlefield.indexOf(c.id);
+  return i < 0 || zs.battlefield.indexOf(src.id) < i;
+}
+/** The name of a card in play that gives creature `c` haste, or null. */
+export function hasteFrom(s, db, c) {
+  if (!s.zones || !s.cards || !homeOf(s, c)?.battlefield.includes(c.id) || !isCreatureNow(db, c)) return null;
+  const f = face(db, c);
+  for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
+    const src = s.cards[id];
+    if (src) for (const g of hasteGrants(face(db, src).text)) {
+      if (g.attached ? src.attachedTo === c.id : reaches(db, src, c, f, g) && (!g.entering || cameAfter(zs, src, c))) return src.name;
+    }
+  }
+  return null;
+}
 const fmtPT = (p, t) => `${p < 0 ? '-' : '+'}${Math.abs(p)}/${t < 0 ? '-' : '+'}${Math.abs(t)}`;
 export const signedPT = fmtPT;
 const cap = w => w[0].toUpperCase() + w.slice(1);
@@ -178,6 +242,10 @@ function fits(db, c, f, filter) {
     }
   }));
 }
+// Whether the subject `b` of card `src` covers creature `c` (face `f`).
+const reaches = (db, src, c, f, b) => !(b.other && src.id === c.id)
+  && !(b.who === 'you' ? (src.owner || '') !== (c.owner || '') : b.who === 'opp' && !src.owner === !c.owner)
+  && fits(db, c, f, b.filter);
 /** What the battlefield's permanents give creature `c` by their text (or their BOOST setting):
  * { p, t, from: [names], parts: [{ p, t, name }] }. Side: 'you' is the same controller (the Horde has none),
  * 'opp' the other side (the Horde's opponents are the Survivors and the other way round), 'all' everyone.
@@ -190,9 +258,7 @@ export function textBonus(s, db, c) {
     const src = s.cards[id];
     if (!src) continue;
     for (const b of givenBy(db, src)) {
-      if (b.other && src.id === c.id) continue;
-      if (b.who === 'you' ? (src.owner || '') !== (c.owner || '') : b.who === 'opp' && !src.owner === !c.owner) continue;
-      if (!fits(db, c, f, b.filter)) continue;
+      if (!reaches(db, src, c, f, b)) continue;
       r.p += b.p; r.t += b.t; r.parts.push({ p: b.p, t: b.t, name: src.name });
       if (!r.from.includes(src.name)) r.from.push(src.name);
     }

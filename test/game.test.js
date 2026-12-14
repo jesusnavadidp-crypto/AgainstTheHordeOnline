@@ -1,7 +1,7 @@
 // The game reducer (horde/js/game.js): one or more tests per action.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockersOf, reduce, status, canAttack, survivorSick, seatOf, seatEntries, reseat } from '../horde/js/game.js';
+import { blockersOf, reduce, status, survivorSick, seatOf, seatEntries, reseat } from '../horde/js/game.js';
 import { card, token, game, run, skipSetup, castTop, idOf, idsOf, zoneOf } from './helpers.js';
 
 const zombie = token('Zombie');
@@ -199,19 +199,6 @@ test('ORDER puts cards just before or after another card', () => {
 });
 
 /* ----- combat ----- */
-
-test('only creatures that can attack: haste rules and "can\'t attack"', () => {
-  let s = skipSetup(game([titan, zombie]));
-  s = run(s, { t: 'START_HORDE_TURN' });
-  s = castTop(s, 2);
-  const t = s.cards[idOf(s, 'Grave Titan')], z = s.cards[idOf(s, 'Zombie')];
-  assert.ok(canAttack(s, t));                                        // deck haste: all
-  s.deck.haste = 'tokens';
-  assert.ok(!canAttack(s, t) && canAttack(s, z));
-  s.deck.haste = 'none';
-  assert.ok(!canAttack(s, z));
-  assert.ok(canAttack(s, { ...t, cantAttack: true, enteredTurn: 0 }));    // the "d" flag is Defender: rules.js
-});
 
 test('a full Horde attack: blocks, deaths, damage, then the Survivors untap and draw', () => {
   let s = withSeat(skipSetup(game([titan, zombie, zombie])));
