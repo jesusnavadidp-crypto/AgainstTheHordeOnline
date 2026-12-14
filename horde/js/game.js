@@ -674,6 +674,7 @@ export function reduce(s0, a) {
       }
       seat.zones.library = samePerm(a.order, main.map((_, i) => i)) ? a.order.map(i => main[i]) : main;
       seat.deckName = a.deckName || 'Deck';
+      seat.topUp = false;                                                // a new deck: no "top card revealed" yet
       seat.mull = 0; seat.kept = false; seat.freeMull = !!a.freeMull;   // opening hand: keep or mulligan
       const drew = seatDraw(s, a.seat, a.hand ?? 7);
       log(s, `${seat.name} brings ${seat.deckName} (${main.length} cards${seat.zones.command.length ? ', commander: ' + names(s, seat.zones.command) : ''}) and draws ${drew}.`);
@@ -690,6 +691,14 @@ export function reduce(s0, a) {
       if (!seat || !samePerm(a.order, seat.zones.library)) break;
       seat.zones.library = [...a.order];
       log(s, `${seat.name} shuffles their library.`);
+      break;
+    }
+    case 'SEAT_TOP': {
+      // "Play with the top card of your library revealed": the library pile shows its top card to everyone.
+      const seat = seatOf(s, a.seat);
+      if (!seat || typeof a.on !== 'boolean' || !!seat.topUp === a.on) break;
+      seat.topUp = a.on;
+      log(s, a.on ? `${seat.name} plays with the top card of their library revealed.` : `${seat.name} stops revealing the top card of their library.`);
       break;
     }
     case 'SEAT_MULLIGAN': {

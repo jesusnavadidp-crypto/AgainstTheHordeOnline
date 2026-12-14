@@ -15,6 +15,7 @@ import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnContro
 import { hideCard, showingCard } from './showcard.js';
 import { clearSel, selIds } from './select.js';
 import { clickAction } from './clickrules.js';
+import { handCardFor } from './handhover.js';
 
 /* =================== keyboard =================== */
 // The card under the mouse, found from where the pointer last was rather than from :hover.
@@ -25,7 +26,8 @@ document.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') p
 document.documentElement.addEventListener('pointerleave', () => { pointer = null; });
 function hoveredCard() {
   if (pointer) {
-    const card = document.elementFromPoint(pointer[0], pointer[1])?.closest('.card');
+    const under = document.elementFromPoint(pointer[0], pointer[1]);
+    const card = handCardFor(under) || under?.closest('.card');
     return card && !card.classList.contains('ghost') && card._ids ? card : null;
   }
   const l = document.querySelectorAll('.card:hover'); return l[l.length - 1] || null;

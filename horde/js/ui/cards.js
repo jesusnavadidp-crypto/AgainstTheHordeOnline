@@ -10,7 +10,8 @@ import { renderAll } from './render.js';
 import { toast } from './fx.js';
 import { enterMain } from './turn.js';
 import { openMenu } from './menu.js';
-import { openViewer } from './panels.js';
+import { lookAtTop, openViewer } from './panels.js';
+import { cardClick, showCard } from './showcard.js';
 import { chooseBlocker } from './dock.js';
 import { afterContinue, revealAck } from './reveal.js';
 import { clickAction, pileClickAction, playChoices, toTurn } from './clickrules.js';
@@ -18,6 +19,7 @@ import { allCopies } from '../copies.js';
 import { areaTargets, attachable } from './droprules.js';
 import { runPlan } from './drag.js';
 import { selIds } from './select.js';
+import { handCardFor } from './handhover.js';
 
 /* =================== card actions =================== */
 // `undoable` false: part of an undo step already begun (a drag's later steps).
@@ -161,7 +163,7 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
     // hand, graveyard, exile, library, an area (any card in an area can be played from it, face up,
     // transformed or face down: playChoices)
     if (isArea(zone)) out.push(...playItems(c, k => ids.slice(0, k)));
-    else out.push(I(c.owner ? (isSpell(c) ? 'Cast it' : zone === 'hand' || zone === 'command' ? 'Play it' : 'Put onto the battlefield')
+    else out.push(I(c.owner ? (isSpell(c) ? 'Cast it' : ['hand', 'command', 'library'].includes(zone) ? 'Play it' : 'Put onto the battlefield')
       : isSpell(c) ? 'Cast it now' : 'Put onto the battlefield', k => castIds(ids.slice(0, k))));
     if (zone !== 'hand') out.push(I(c.owner ? 'Put into hand' : "Put into Horde's hand", mv('hand')));
     if (zone !== 'graveyard') out.push(I(zone === 'hand' ? 'Discard' : 'Put into graveyard', mv('graveyard'), { danger: zone === 'hand' }));
@@ -174,6 +176,7 @@ export function itemsFor(ids, zone, pile = ids.length, many = false) {
     out.push(I('Put on top of library', mv('library', 'top')));
     out.push(I('Put on bottom of library', mv('library', 'bottom')));
   }
+  if (!many && !isFaceDown(db, c)) { out.push('sep'); out.push(I('Show full screen', () => showCard(c.id), { hint: 'double click' })); }
   return out;
 }
 
@@ -307,7 +310,7 @@ export function cardMainAction(card, x, y) {
 
 // Right click (a long press on touch: drag.js): the card's full menu, at once.
 document.addEventListener('contextmenu', e => {
-  const card = e.target instanceof Element ? e.target.closest('.card') : null;
+  const card = e.target instanceof Element ? handCardFor(e.target) || e.target.closest('.card') : null;
   if (!card || card.classList.contains('ghost') || !card._ids || !store.state) return;
   e.preventDefault();
   // A Mac's Ctrl click also fires this as the button goes down: drag.js handles it when the button comes up.
@@ -350,6 +353,7 @@ function libraryMenu(x, y) {
         } finally { store.busy = false; renderAll(store.state); }
       } },
       'sep',
+      { label: k => `Look at the top ${k > 1 ? k + ' cards' : 'card'}`, fn: k => lookAtTop(null, k) },
       { label: 'Search the library', fn: () => openViewer('library') },
       { label: 'Shuffle', fn: () => dispatch({ t: 'SHUFFLE', order: shuffle(store.state.zones.library) }) },
     ],
@@ -369,5 +373,11 @@ export function graveyardMenu(e, seatId) {
   } });
   openMenu(e.clientX, e.clientY, { title: seatId ? `${store.state.seats[seatId].name}'s graveyard` : 'Horde graveyard', max: Math.max(1, n), items });
 }
-$('#pile-graveyard').addEventListener('click', e => { if (store.state && !store.busy) graveyardMenu(e, null); });
-$('#pile-exile').addEventListener('click', () => store.state && openViewer('exile'));
+// The graveyard's and exile's click waits out the double-click window, so a double click shows the top card instead.
+const pileClick = (zone, go) => e => {
+  if (!store.state || store.busy) return;
+  const id = store.state.zones[zone].at(-1), x = e.clientX, y = e.clientY;
+  if (id != null) cardClick(id, x, y, () => store.state && !store.busy && go({ clientX: x, clientY: y })); else go(e);
+};
+$('#pile-graveyard').addEventListener('click', pileClick('graveyard', e => graveyardMenu(e, null)));
+$('#pile-exile').addEventListener('click', pileClick('exile', () => openViewer('exile')));

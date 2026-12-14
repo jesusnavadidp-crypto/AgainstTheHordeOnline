@@ -43,9 +43,9 @@ export function nextCount(n, max, { d = 0, digit } = {}) {
  *   t = { seat: null (the Horde) | seat id, zone, lane?: 'cre'|'oth'|'land', pos?: 'top'|'bottom', card?: id, after?: bool }
  *   zone 'area:<n>' is that area (whichever board it is on); 'newarea' makes a new area on board t.seat.
  * Returns null when nothing would happen (dropped where it already is), { ok: false, why } when it isn't
- * allowed (`why` says so in plain English), or { ok: true, label, steps, needSeat?, note? }: `steps` run
+ * allowed (`why` says so in plain English), or { ok: true, label, steps, needSeat?, note?, lane? }: `steps` run
  * in order as one undo step, each { a: action } or { cast: ids } (played as P does: the Horde's spells
- * go on the stack). `needSeat`: that seat must sit down first; `note`: a toast after.
+ * go on the stack). `needSeat`: that seat must sit down first; `note`: a toast after; `lane`: the Survivor lane a card from off the battlefield lands in.
  */
 export function dropPlan(s, db, ids, t, me) {
   ids = (ids || []).filter(id => s.cards[id]);
@@ -58,7 +58,9 @@ export function dropPlan(s, db, ids, t, me) {
   const ok = (label, steps, note) => ({ ok: true, label, steps, ...(needSeat ? { needSeat } : {}), ...(note ? { note } : {}) });
   const no = why => ({ ok: false, why });
   if (from === 'reveal') return no('The Horde is revealing this card');
-  // The lane its type picks on a Survivor board, and a LANE step when the drop names another one.
+  // The lane its type picks on a Survivor board, and a LANE step when the drop names another one. Only for
+  // a card already on the battlefield: one coming from anywhere else always lands in its own lane (the
+  // player moves it afterwards), and the plan names that lane for the drag's highlight.
   const auto = autoLane(db, c0);
   const laneTo = (lane, cur) => (lane && lane !== cur ? [{ a: { t: 'LANE', ids, lane: lane === auto ? null : lane } }] : []);
 
@@ -75,14 +77,15 @@ export function dropPlan(s, db, ids, t, me) {
 
   if (zone === 'battlefield') {
     const lane = tSeat ? t.lane || null : null;
+    const fresh = from !== 'battlefield' && tSeat ? { lane: auto } : {};
     // Onto the other side's board: that side takes control (or the card goes back to its owner).
     if (side !== tSeat) {
       const label = from !== 'battlefield' ? (tSeat === me ? 'Onto your battlefield' : `Onto ${ownerName(tSeat)} battlefield`)
         : tSeat === me ? 'Gain control' : tSeat ? `Give to ${seatName(tSeat)}` : 'Give to the Horde';
-      return ok(label, [{ a: { t: 'TAKE', ids, seat: tSeat || undefined, to: 'battlefield' } }, ...laneTo(lane, auto)]);
+      return { ...ok(label, [{ a: { t: 'TAKE', ids, seat: tSeat || undefined, to: 'battlefield' } }, ...(from === 'battlefield' ? laneTo(lane, auto) : [])]), ...fresh };
     }
     if (from === 'battlefield') return tSeat && laneTo(lane, c0.lane || auto).length ? ok('Move to this lane', laneTo(lane, c0.lane || auto)) : null;
-    return ok(side ? 'Play it' : 'Cast it', [{ cast: ids }, ...laneTo(lane, auto)]);
+    return { ...ok(side ? 'Play it' : 'Cast it', [{ cast: ids }]), ...fresh };
   }
 
   // Onto an area: into it; onto "New area": a new area with these cards. Anyone manages the Horde's areas,

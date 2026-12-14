@@ -14,8 +14,9 @@ export function cardIdOf(t) {
   if (t.classList.contains('vcard')) return +t.dataset.id;
   const pile = t.closest('.pile');
   if (pile?.dataset.pile && store.state) {
-    const [, seat, zone] = pile.dataset.pile.split(':');
-    return ['graveyard', 'exile', 'command'].includes(zone) ? store.state.seats?.[seat]?.zones[zone].at(-1) : undefined;
+    const [, seat, zone] = pile.dataset.pile.split(':'), st = store.state.seats?.[seat];
+    if (zone === 'library') return st?.topUp ? st.zones.library[0] : undefined;      // only a revealed top card, never a hidden one
+    return ['graveyard', 'exile', 'command'].includes(zone) ? st?.zones[zone].at(-1) : undefined;
   }
   if (pile && store.state) { const z = store.state.zones[pile.id.replace('pile-', '')]; return z.at(-1); }
 }
@@ -68,7 +69,7 @@ export function refreshZoom() {
   if (zoomFor.isConnected && store.state?.cards[cardIdOf(zoomFor)]) showZoom(zoomFor); else hideZoom();
 }
 export function hideZoom() { $('#zoom').classList.remove('on'); zoomFor = null; clearTimeout(zoomTimer); }
-const ZOOMABLE = '.card:not(.ghost), .vcard, #pile-graveyard .pile-top.has, #pile-exile .pile-top.has';
+const ZOOMABLE = '.card:not(.ghost), .vcard, #pile-graveyard .pile-top.has, #pile-exile .pile-top.has, [data-pile] .pile-top.has';
 document.addEventListener('pointerover', e => {
   if (e.pointerType === 'touch') return;
   const t = e.target.closest(ZOOMABLE);

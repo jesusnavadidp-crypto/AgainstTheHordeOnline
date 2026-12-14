@@ -9,9 +9,10 @@ import { mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
 import { banner, survivorStrike, toast } from './fx.js';
-import { graveyardMenu, itemsFor } from './cards.js';
+import { castIds, graveyardMenu, itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
-import { openViewer } from './panels.js';
+import { lookAtTop, openViewer } from './panels.js';
+import { cardClick } from './showcard.js';
 import { mulligan, openDeckDrawer, renderCmdDeaths, renderMull } from './mydeck.js';
 
 /* =================== Survivor boards =================== */
@@ -47,11 +48,13 @@ export function renderDock(s) {
     const ids = seat?.zones[z] || [];
     el.querySelector('.pile-count').textContent = ids.length;
     el.classList.toggle('empty', !ids.length);
-    if (z !== 'library' && z !== 'hand') {
-      const top = ids.length ? s.cards[ids.at(-1)] : null;
+    if (z !== 'hand') {
+      // A library shows its top card's face only while its player keeps it revealed (SEAT_TOP): never otherwise.
+      const top = z === 'library' ? (seat?.topUp && ids.length ? s.cards[ids[0]] : null) : ids.length ? s.cards[ids.at(-1)] : null;
       const img = el.querySelector('img'), src = top ? db[top.ref]?.img || '' : '';
       if (img.dataset.src !== src) { img.dataset.src = src; src ? (img.src = src) : img.removeAttribute('src'); }
       el.querySelector('.pile-top').classList.toggle('has', !!top);
+      if (z === 'library') el.querySelector('.pile-top').classList.toggle('back', !top);
     }
   }
   const empty = !seat || (!seat.deckName && !seat.zones.battlefield.length && !areasOf(s, seat.id).length);
@@ -76,25 +79,38 @@ $('#dock-piles').addEventListener('click', e => {
   const [, seatId, zone] = el.dataset.pile.split(':');
   const seat = store.state.seats?.[seatId];
   if (!seat || zone === 'hand') return;
-  if (zone === 'graveyard' && seatId === mySeat()) { graveyardMenu(e, seatId); return; }
-  if (zone === 'command' && seat.zones.command.length === 1 && seatId === mySeat()) {
+  // A double click shows the pile's top card (a library's only while it is revealed) instead of the click's action.
+  const x = e.clientX, y = e.clientY, mine = seatId === mySeat();
+  const showId = zone === 'library' ? (seat.topUp ? seat.zones.library[0] : undefined) : seat.zones[zone].at(-1);
+  const act = fn => (showId != null ? cardClick(showId, x, y, fn) : fn());
+  if (zone === 'graveyard' && mine) { act(() => graveyardMenu(e, seatId)); return; }
+  if (zone === 'command' && seat.zones.command.length === 1 && mine) {
     const id = seat.zones.command[0];
-    openMenu(e.clientX, e.clientY, { title: store.state.cards[id].name, items: itemsFor([id], 'command') });
+    act(() => store.state?.cards[id] && openMenu(x, y, { title: store.state.cards[id].name, items: itemsFor([id], 'command') }));
     return;
   }
-  if (zone !== 'library') { openViewer({ seat: seatId, zone }); return; }
-  if (seatId !== mySeat()) return;                     // someone else's library stays private
-  const n = seat.zones.library.length;
+  if (zone === 'command' && seat.zones.command.length > 1) { openViewer({ seat: seatId, zone }); return; }   // partners: their viewer, where cards zoom
+  if (zone !== 'library') { act(() => openViewer({ seat: seatId, zone })); return; }
+  if (!mine) { if (showId != null) cardClick(showId, x, y, null); return; }      // someone else's library stays private
+  if (!seat.zones.library.length) return;
+  act(() => store.state && libraryMenu(x, y, seatId));
+});
+function libraryMenu(x, y, seatId) {
+  const seat = store.state.seats?.[seatId], n = seat?.zones.library.length;
   if (!n) return;
-  openMenu(e.clientX, e.clientY, { title: 'Your library', max: n, items: [
+  openMenu(x, y, { title: 'Your library', max: n, items: [
     { label: 'Draw', fn: k => dispatch({ t: 'SEAT_DRAW', seat: seatId, n: k }), kbd: 'D' },
+    { label: 'Play the top card', fn: () => { const id = store.state.seats[seatId].zones.library[0]; if (id != null) castIds([id]); }, hint: 'no shuffle' },
+    { label: k => `Look at the top ${k > 1 ? k + ' cards' : 'card'}`, fn: k => lookAtTop(seatId, k) },
+    { label: seat.topUp ? 'Stop revealing the top card' : 'Keep the top card revealed', toggle: true, check: !!seat.topUp,
+      fn: () => dispatch({ t: 'SEAT_TOP', seat: seatId, on: !store.state.seats[seatId].topUp }) },
     { label: 'Mill', fn: k => dispatch({ t: 'MOVE', ids: store.state.seats[seatId].zones.library.slice(0, k), to: 'graveyard' }) },
     { label: 'Exile from the top', fn: k => dispatch({ t: 'MOVE', ids: store.state.seats[seatId].zones.library.slice(0, k), to: 'exile' }) },
     'sep',
     { label: 'Search your library', fn: () => openViewer({ seat: seatId, zone: 'library' }) },
     { label: 'Shuffle', fn: () => dispatch({ t: 'SEAT_SHUFFLE', seat: seatId, order: shuffle(store.state.seats[seatId].zones.library) }) },
   ] });
-});
+}
 
 // "Block" on a Horde attacker: pick which of your creatures blocks it. An attacker with Menace needs two
 // (the first pick opens a second menu), and `add` puts one more blocker on an attacker already blocked by a creature.
