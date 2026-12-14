@@ -2,13 +2,13 @@
 import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { esc } from '../view.js';
-import { attackTaps, hasKw, power } from '../rules.js';
-import { areasOf } from '../game.js';
+import { attackTaps, hasKw, kwOn, power } from '../rules.js';
+import { areasOf, blockersOf } from '../game.js';
 import { $ } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
-import { banner, survivorStrike } from './fx.js';
+import { banner, survivorStrike, toast } from './fx.js';
 import { graveyardMenu, itemsFor } from './cards.js';
 import { openMenu } from './menu.js';
 import { openViewer } from './panels.js';
@@ -96,16 +96,34 @@ $('#dock-piles').addEventListener('click', e => {
   ] });
 });
 
-// "Block" on a Horde attacker: pick which of your creatures blocks it.
-export function chooseBlocker(attackerId, x, y) {
-  const a = store.state.cards[attackerId];
-  const seat = store.state.seats?.[mySeat()];
-  const mine = (seat?.zones.battlefield || []).map(id => store.state.cards[id]).filter(c => c.creature && !c.tapped && !c.blocking);
+// "Block" on a Horde attacker: pick which of your creatures blocks it. An attacker with Menace needs two
+// (the first pick opens a second menu), and `add` puts one more blocker on an attacker already blocked by a creature.
+// `first`: the creature already picked for a Menace block.
+export function chooseBlocker(attackerId, x, y, { add = false, first = null } = {}) {
+  const s = store.state, a = s.cards[attackerId];
+  const seat = s.seats?.[mySeat()];
+  const mine = (seat?.zones.battlefield || []).map(id => s.cards[id]).filter(c => c.creature && !c.tapped && !c.blocking && c.id !== first);
+  const menace = !add && kwOn(s, db, a, 'menace');
+  const mark = { label: 'Just mark it blocked', hint: 'blocker not on the table', fn: () => dispatch({ t: 'BLOCK', ids: [attackerId], v: true }) };
+  if (add) {
+    if (!mine.length) { toast('You have no free creature to add as a blocker.'); return; }
+    const was = blockersOf(a);
+    openMenu(x, y, { title: `Add a blocker to ${a.name}`, items: mine.map(c => ({ label: `Add ${c.name}`, hint: ptText(c),
+      fn: () => dispatch({ t: 'BLOCK', ids: [attackerId], v: true, by: was[0], also: [...was.slice(1), c.id] }) })) });
+    return;
+  }
+  if (menace && mine.length + (first != null) < 2) {
+    openMenu(x, y, { title: `Block ${a.name}`, items: [{ note: `${a.name} has menace: it can't be blocked except by two or more creatures, and you have fewer than two free.` }, 'sep', mark] });
+    return;
+  }
   if (!mine.length) { dispatch({ t: 'BLOCK', ids: [attackerId], v: true }); return; }
-  const items = mine.map(c => { const { p, t } = power(store.state, db, c); return { label: `Block with ${c.name}`, hint: `${p}/${t}`, fn: () => dispatch({ t: 'BLOCK', ids: [attackerId], v: true, by: c.id }) }; });
-  items.push('sep', { label: 'Just mark it blocked', hint: 'blocker not on the table', fn: () => dispatch({ t: 'BLOCK', ids: [attackerId], v: true }) });
-  openMenu(x, y, { title: `Block ${a.name}`, items });
+  const items = mine.map(c => ({ label: `Block with ${c.name}`, hint: ptText(c), fn: () => first != null ? dispatch({ t: 'BLOCK', ids: [attackerId], v: true, by: first, also: [c.id] })
+    : menace ? chooseBlocker(attackerId, x, y, { first: c.id }) : dispatch({ t: 'BLOCK', ids: [attackerId], v: true, by: c.id }) }));
+  if (first != null) items.unshift({ note: 'Menace: needs two blockers.' });
+  else { items.push('sep', mark); if (menace) items.unshift({ note: 'Menace: needs two blockers.' }); }
+  openMenu(x, y, { title: first != null ? `Second blocker for ${a.name}` : `Block ${a.name}`, items });
 }
+const ptText = c => { const { p, t } = power(store.state, db, c); return `${p}/${t}`; };
 
 // Survivors attacking the Horde on their turn.
 export function survivorAttackers() {

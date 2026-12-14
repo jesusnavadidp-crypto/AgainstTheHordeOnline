@@ -1,7 +1,7 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
 import { PILES, areasOf, boardZones, canAttack, survivorSick } from './game.js';
-import { defender, face, hasKw, autoLane, isFaceDown, isWalker, power, survivorCanAttack } from './rules.js';
+import { defender, face, hasKw, autoLane, isFaceDown, isWalker, kwOn, power, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
 import { stackKey } from './copies.js';
 
@@ -175,7 +175,7 @@ function update(el, e, s, db) {
   else if (e.cont === 'attack-lane') {
     acts = c.blocked
       ? `<button class="act" data-act="unblock">Unblock</button>`
-      : `<button class="act" data-act="block">${n > 1 ? 'Block 1' : 'Block'}</button>`;
+      : `<button class="act" data-act="block">${n > 1 ? 'Block 1' : 'Block'}${kwOn(s, db, c, 'menace') ? ' with 2' : ''}</button>`;
     acts += `<button class="act danger" data-act="kill">${n > 1 ? 'Kill 1' : 'Kill'}</button>`;
   } else if (e.cont === 'stack-lane') {
     acts = `<button class="act primary" data-act="resolve">Resolved</button><button class="act" data-act="counter">Countered</button>`;
@@ -414,7 +414,7 @@ export function render(s, db, opts = {}) {
     if (!pilesBefore[a] || a === b) continue;
     if (b && !pilesAfter[b]) continue;
     if (k >= 14) break;
-    const ref = s.cards[id]?.ref || prevRef[id];
+    const ref = prevRef[id] || s.cards[id]?.ref;       // what it showed (a copy leaving shows the copy)
     const from = dropped([+id]) || pilesBefore[a];
     // Cards going into someone else's hidden hand stay face down.
     const hidden = /:hand$/.test(b || '') || /:hand$/.test(a || '');

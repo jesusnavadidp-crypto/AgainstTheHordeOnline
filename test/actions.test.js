@@ -23,6 +23,11 @@ test('actions the app sends are accepted', () => {
     { t: 'MOVE', ids: [3], to: 'library', pos: 'bottom' },
     { t: 'TAP', ids: [1], v: true },
     { t: 'BLOCK', ids: [4], v: true, by: 9 },
+    { t: 'BLOCK', ids: [4], v: true, by: 9, also: [10, 11] },
+    { t: 'CLONE', id: 3, n: 2, owner: 'a1b2-c3', dfc: true },
+    { t: 'COPY', id: 3, of: 5, dfc: false },
+    { t: 'COPY', id: 3, of: null },
+    { t: 'KW', ids: [1], kw: 'menace', on: true },
     { t: 'END_COMBAT', damage: 5, poison: 0, kill: [1], counters: [[2, -1]] },
     { t: 'END_SURVIVOR_TURN', setupLeft: 3 },
     { t: 'CREATE', ref: 'abc', name: 'Zombie', n: 3, creature: true, owner: 'a1b2-c3' },
@@ -68,6 +73,14 @@ test('malformed actions are rejected', () => {
     { t: 'BEGIN_COMBAT', ids: [1], tap: 'all' },
     { t: 'ATTACK', ids: [1], v: true, tap: [-1] },
     { t: 'KW', ids: [1], kw: 'flying', on: true },
+    { t: 'BLOCK', ids: [4], v: true, also: [10] },                       // also needs by
+    { t: 'BLOCK', ids: [4], v: true, by: 9, also: 'x' },
+    { t: 'BLOCK', ids: [4], v: true, by: 9, also: [-1] },
+    { t: 'CLONE', id: 3, n: 0 },
+    { t: 'CLONE', id: 3, n: 101 },
+    { t: 'CLONE', n: 1 },
+    { t: 'COPY', id: 3 },                                                  // of missing
+    { t: 'COPY', id: 3, of: 'x' },
     { t: 'KW', ids: [1], kw: 'vigilance', on: 'yes' },
     { t: 'KW', kw: 'vigilance', on: true },                            // no ids
     { t: 'SBA' },                                                      // no ids

@@ -1,6 +1,6 @@
 // Card rules that need Scryfall data (`db`, keyed by card ref) but no DOM: faces, keywords,
 // power/toughness and combat. Pure functions, so the tests in test/ can run them in Node.
-import { canAttack, homeOf, seatOf, survivorSick, zoneOf } from './game.js';
+import { blockersOf, canAttack, homeOf, seatOf, survivorSick, zoneOf } from './game.js';
 
 // The usual Magic card back (the same picture as the Horde's library), shown on a face-down card.
 export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
@@ -156,8 +156,8 @@ export function keywords(db, c) {
 }
 
 // What the Horde's attack does: damage/poison to the Survivors, and the results of each block
-// (creatures that die, -1/-1 counters from infect/wither). Simplified: one blocker per
-// attacker, first/double strike decide who hits first, damage that isn't lethal is ignored.
+// (creatures that die, -1/-1 counters from infect/wither). Simplified: blockers share an attacker's
+// damage in order, first/double strike decide who hits first, damage that isn't lethal is ignored.
 // The result is the payload of the END_COMBAT action.
 export function combatHits(s, db) {
   const { damage, poison, kill, counters } = combat(s, db);
@@ -177,36 +177,44 @@ function combat(s, db) {
     const a = s.cards[id];
     if (!a.attacking) continue;
     const ka = keywords(db, a), pa = Math.max(0, P(a).p);
-    const b = a.blocked && a.blockedBy && s.cards[a.blockedBy] && onField(s.cards[a.blockedBy]) ? s.cards[a.blockedBy] : null;
-    if (a.blocked && !b) continue;                       // blocked by something off the table (or already gone)
-    if (!b) {
+    const bs = a.blocked ? blockersOf(a).map(i => s.cards[i]).filter(b => b && onField(b)) : [];
+    if (a.blocked && !bs.length) continue;               // blocked by something off the table (or already gone)
+    if (!bs.length) {
       const dmg = pa * (ka.double ? 2 : 1);
       const extra = pa > 0 ? (ka.toxic + ka.poisonous) * (ka.double ? 2 : 1) : 0;
       if (ka.infect) hit(id, 0, dmg + extra); else hit(id, dmg, extra);
       continue;
     }
     // Blocked: a first-strike damage step, then the regular one (double strike deals in both).
-    const kb = keywords(db, b), pb = Math.max(0, P(b).p);
     const side = (c, k, p) => ({ c, k, p, t: P(c).t, dmg: 0, minus: 0, dead: false });
-    const A = side(a, ka, pa), B = side(b, kb, pb);
-    const deal = (src, dst) => {
+    const A = side(a, ka, pa), Bs = bs.map(b => side(b, keywords(db, b), Math.max(0, P(b).p)));
+    // `src` deals its power among `dsts` in order: lethal damage to each (1 with deathtouch) and the rest to the last.
+    const deal = (src, dsts) => {
       if (src.dead || src.p <= 0) return;
-      if (src.k.infect || src.k.wither) dst.minus += src.p; else dst.dmg += src.p;
-      if (src.k.deathtouch && !dst.k.indestructible) dst.deathtouched = true;
+      const live = dsts.filter(x => !x.dead), to = live.length ? live : dsts.slice(-1);
+      let rest = src.p;
+      to.forEach((dst, i) => {
+        const lethal = dst.deathtouched ? 0 : src.k.deathtouch ? 1 : Math.max(0, dst.t - dst.minus - dst.dmg);
+        const n = i === to.length - 1 ? rest : Math.min(rest, lethal);
+        rest -= n;
+        if (n <= 0) return;
+        if (src.k.infect || src.k.wither) dst.minus += n; else dst.dmg += n;
+        if (src.k.deathtouch && !dst.k.indestructible) dst.deathtouched = true;
+      });
     };
     const settle = x => { x.dead = x.minus >= x.t || (!x.k.indestructible && (x.dmg >= x.t - x.minus || x.deathtouched)); };
-    if (ka.firstStrike) deal(A, B);
-    if (kb.firstStrike) deal(B, A);
-    settle(A); settle(B);
-    if (!ka.firstStrike || ka.double) deal(A, B);
-    if (!kb.firstStrike || kb.double) deal(B, A);
-    settle(A); settle(B);
+    if (ka.firstStrike) deal(A, Bs);
+    for (const B of Bs) if (B.k.firstStrike) deal(B, [A]);
+    settle(A); Bs.forEach(settle);
+    if (!ka.firstStrike || ka.double) deal(A, Bs);
+    for (const B of Bs) if (!B.k.firstStrike || B.k.double) deal(B, [A]);
+    settle(A); Bs.forEach(settle);
     if (A.minus) counters.push([a.id, -A.minus]);
-    if (B.minus) counters.push([b.id, -B.minus]);
+    for (const B of Bs) if (B.minus) counters.push([B.c.id, -B.minus]);
     if (A.dead) kill.add(a.id);
-    if (B.dead) kill.add(b.id);
-    if (ka.trample) {                                       // excess over what's lethal goes through
-      const lethal = ka.deathtouch ? 1 : Math.max(0, P(b).t);
+    for (const B of Bs) if (B.dead) kill.add(B.c.id);
+    if (ka.trample) {                                       // excess over what's lethal to every blocker goes through
+      const lethal = ka.deathtouch ? bs.length : bs.reduce((n, b) => n + Math.max(0, P(b).t), 0);
       const excess = pa * (ka.double ? 2 : 1) - lethal;
       if (excess > 0) { const extra = ka.toxic + ka.poisonous; if (ka.infect) hit(a.id, 0, excess + extra); else hit(a.id, excess, extra); }
     }

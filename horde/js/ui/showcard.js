@@ -40,6 +40,7 @@ export function showCard(id) {
   if (c.marks) tags.push(`<span class="sc-tag">◆ ${c.marks} counter${c.marks > 1 ? 's' : ''}</span>`);
   if (bf && c.tapped) tags.push('<span class="sc-tag">Tapped</span>');
   if (c.token) tags.push('<span class="sc-tag">Token</span>');
+  if (c.copy) tags.push(`<span class="sc-tag hot">Copy · really ${esc(c.copy.name)}</span>`);
   box.style.setProperty('--n', faces.length);
   box.classList.toggle('tagged', tags.length > 0);
   box.innerHTML = `<div class="sc-faces">${faces.map((f, i) => {
