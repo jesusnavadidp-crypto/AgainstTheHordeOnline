@@ -22,6 +22,14 @@ export function track(s) {
   return { kind: 'horde', side: 'horde', turn, title: titleOf('horde', turn), steps: mk('horde'), at: HORDE_AT[s.phase] || 'untap' };
 }
 
+/** Combat's own steps, shown under Combat while it lasts; null outside it. `striking`: the damage is being dealt (the
+ * animation). The Horde's attackers are declared at once, so its combat waits on blockers; the Horde never blocks. */
+export const COMBAT_STEPS = [['attackers', 'Attackers'], ['blockers', 'Blockers'], ['damage', 'Damage']];
+export function combatStep(s, striking = false) {
+  if (s.phase === 'combat') return striking ? 'damage' : 'blockers';
+  return survivorsTurn(s) && (striking || s.step === 'combat') ? (striking ? 'damage' : 'attackers') : null;
+}
+
 // One straight line through the whole game: setup turns, then Horde turn 1, Survivors turn 1, Horde turn 2…
 const pos = t => {
   const i = KINDS[t.kind].findIndex(([id]) => id === t.at);

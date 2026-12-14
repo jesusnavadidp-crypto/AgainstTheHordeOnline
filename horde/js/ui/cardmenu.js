@@ -10,7 +10,7 @@ import { toast } from './fx.js';
 import { openMenu } from './menu.js';
 import { group, tidy } from './menurules.js';
 import { showCard } from './showcard.js';
-import { chooseBlocker } from './dock.js';
+import { chooseBlocker } from './blocking.js';
 import { playChoices } from './clickrules.js';
 import { cardAbilityItems } from './abilitymenu.js';
 import { areaTargets } from './droprules.js';
@@ -60,7 +60,7 @@ function buildItems(ids, zone, pile, many) {
         ? I('Remove from combat', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: false }))
         : I('Add to the attack', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: true, tap: attackTaps(store.state, db, ids.slice(0, k)) })));
       if (c.attacking) out.push(I(c.blocked ? 'Unblock' : 'Block', k => dispatch({ t: 'BLOCK', ids: ids.slice(0, k), v: !c.blocked })));
-      if (c.attacking && c.blockedBy != null && !many) out.push(I('Add a blocker…', () => chooseBlocker(c.id, ...store.lastMenuAt, { add: true }), { hint: blockersOf(c).length + ' now' }));
+      if (c.attacking && c.blockedBy != null && !many) out.push(I('Choose its blockers', () => chooseBlocker(c.id, { add: true }), { hint: blockersOf(c).length + ' now' }));
     }
     out.push(I(c.tapped ? 'Untap' : 'Tap', k => dispatch({ t: 'TAP', ids: ids.slice(0, k), v: !c.tapped }), { kbd: 'T' }));
     if (isWalker(db, c)) {

@@ -1,7 +1,7 @@
 // The pile viewer's search (horde/js/ui/viewersearch.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesSearch } from '../horde/js/ui/viewersearch.js';
+import { matchesSearch, stillOnTop } from '../horde/js/ui/viewersearch.js';
 
 const db = {
   bear: { name: 'Grizzly Bears', type: 'Creature — Bear', text: 'Trample' },
@@ -58,4 +58,20 @@ test('a face-down card matches only its label, not its hidden type or text', () 
 test('a card missing from the db matches on its own name', () => {
   assert.ok(m(c('ghost', { name: 'Ghost Token' }), 'ghost'));
   assert.ok(!m(c('ghost', { name: 'Ghost Token' }), 'flying'));
+});
+
+test('look at the top N: a card put on the bottom, or moved away, is no longer shown; the rest are, in library order', () => {
+  const top = [1, 2, 3], rest = [4, 5, 6];
+  assert.deepEqual(stillOnTop(top, rest, [1, 2, 3, 4, 5, 6]), [1, 2, 3]);
+  assert.deepEqual(stillOnTop(top, rest, [2, 3, 4, 5, 6, 1]), [2, 3]);
+  assert.deepEqual(stillOnTop(top, rest, [3, 4, 5, 6, 1, 2]), [3]);
+  assert.deepEqual(stillOnTop(top, rest, [2, 3, 4, 5, 6]), [2, 3]);                  // to the graveyard
+  assert.deepEqual(stillOnTop(top, rest, [2, 1, 3, 4, 5, 6]), [2, 1, 3]);           // reordered on top
+  assert.deepEqual(stillOnTop(top, rest, [9, 1, 2, 3, 4, 5, 6]), [1, 2, 3]);        // another card on top of them
+  assert.deepEqual(stillOnTop(top, rest, [5, 6]), []);
+  assert.deepEqual(stillOnTop([1, 2], [], [2, 1]), [2, 1]);                         // the whole library
+});
+
+test('look at the top N: a shuffle ends it, so it never tells where the cards went', () => {
+  assert.equal(stillOnTop([1, 2], [3, 4, 5], [4, 1, 3, 2, 5]), null);
 });

@@ -51,12 +51,25 @@ test('the tab opens by itself unless a player is using another tab', () => {
 
 test('the tab waits while the Horde reveals or its spells are on the table, then opens', () => {
   const prev = st([], 1), next = st([line(1)], 2), on = (phase, stack) => ({ ...next, phase, zones: { stack } });
-  const go = (p, s, held) => shouldAutoOpen(p, s, 'me', true, undefined, closed, held);
+  const go = (p, s, held) => shouldAutoOpen(p, s, 'me', true, undefined, closed, held, false);         // it would cover the board
   assert.equal(go(prev, on('horde', [])), false);
+  assert.equal(go(prev, on('combat', [])), false);
   assert.equal(go(prev, on('resolve', [7])), false);
   assert.equal(go(prev, on('resolve', [])), true);
   assert.equal(go(on('resolve', [7]), on('resolve', []), true), true);                                // nothing new, but held
   assert.equal(go(on('resolve', [7]), on('resolve', []), false), false);
+});
+
+test('beside the board, the tab opens as soon as a spell is on the stack, and in combat too', () => {
+  const s = (phase, stack, todo = []) => ({ ...st(todo, 2), phase, zones: { stack } });
+  const go = (p, n, prefs, panel = closed) => shouldAutoOpen(p, n, 'me', true, prefs, panel);
+  assert.equal(go(s('horde', [7]), s('resolve', [7])), true);
+  assert.equal(go(s('horde', []), s('horde', [7])), false);                                           // still revealing
+  assert.equal(go(s('resolve', [7]), s('resolve', [7])), false);                                      // closed by hand: stays closed
+  assert.equal(go(s('resolve', [7]), s('resolve', [7, 8])), true);
+  assert.equal(go(s('horde', [7]), s('resolve', [7]), { horde: false }), false);
+  assert.equal(go(s('horde', [7]), s('resolve', [7]), undefined, { open: true, tab: 'log', by: 'user', pinned: false }), false);
+  assert.equal(go(st([], 1), s('combat', [], [line(1)])), true);
 });
 
 test('the badge and the moment the list empties', () => {

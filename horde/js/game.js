@@ -417,11 +417,14 @@ export function reduce(s0, a) {
       for (const id of a.ids) {
         const c = s.cards[id];
         if (!c) continue;
+        const was = blockersOf(c), asked = a.v && a.by != null ? [...new Set([a.by, ...(a.also || [])])] : [];
+        // A tapped creature can't block (one that already blocks may tap later).
+        const able = asked.filter(i => !s.cards[i]?.tapped || was.includes(i));
+        if (asked.length && !able.length) continue;
         freeBlockers(s, c);                                                             // free the old blockers
         c.blocked = a.v;
         // `by` blocks, and `also` (more blockers, e.g. against Menace) with it.
-        const bs = a.v && a.by != null ? [...new Set([a.by, ...(a.also || [])])].map(i => s.cards[i])
-          .filter(b => b && b.id !== id && b.owner && zoneOf(s, b.id) === 'battlefield') : [];
+        const bs = able.map(i => s.cards[i]).filter(b => b && b.id !== id && b.owner && zoneOf(s, b.id) === 'battlefield');
         for (const b of bs) {
           if (b.blocking && b.blocking !== id && s.cards[b.blocking] && !dropBlocker(s, b.blocking, b.id)) s.cards[b.blocking].blocked = false;
           b.blocking = id;

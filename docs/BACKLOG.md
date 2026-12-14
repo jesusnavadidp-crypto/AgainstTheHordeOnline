@@ -4,7 +4,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 ## Decisions
 
-- **Click model (Arena-style).** Left click does a card's main action: a battlefield card taps or untaps, a hand card is played, an attacker during combat opens Block. Right click (long press on touch) opens the full menu. Undo fixes misclicks.
+- **Click model (Arena-style).** Left click does a card's main action: a battlefield card taps or untaps, a hand card is played, an attacker during combat asks for its blockers, your creature in your combat step attacks (Wave 7). Right click (long press on touch) opens the full menu. Undo fixes misclicks.
   - Choices made (`ui/clickrules.js`, tested): "Block" is the card's Block button (choose which of your creatures blocks); a Horde attacker already blocked opens the menu (Unblock, Kill…) instead. Your commander plays on a left click, like P; a card in a drop area asks how (see Drop areas). The reveal, the stack (its Resolved / Countered buttons stay on the card), pile viewers and the other piles have no single obvious action, so a left click opens the menu or pile as before (graveyard: its menu; exile and Survivor piles: the viewer; your library: its menu). The Horde library opens its menu on a click too (owner, 2026-11-29: a click milling was too easy to hit; M mills one).
   - Shift-click taps or untaps the whole pile (as shift-drag moves it); Ctrl/⌘ click opens the menu like right click. (Since box selection, Shift and Ctrl/⌘ click on a battlefield card select it instead: see Box selection.) A long press (500 ms, held still) now opens the menu instead of the hover preview; double tap shows the card full screen.
 - **Drag model (drag anything anywhere).** Every table card, every pile (the Horde's library, graveyard and exile, a Survivor's library, graveyard, exile and command zone) and every card in a pile viewer can be dragged; a press that moves less than 5 px is still a click. What a drop does lives in `ui/droprules.js` (pure, tested) and reuses existing actions, as one undo step:
@@ -178,6 +178,17 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Bonuses "until end of turn" end by themselves.
 - [x] Sacrifice and discard (annihilator), targets, fights, ingest and "that many": the To do line shows the cards that qualify and a player clicks them. Each Survivor chooses a discard on their own screen.
 - [ ] Next abilities: "choose one", creature types, returning cards from a graveyard, activated abilities (order in `docs/ABILITIES.md`).
+
+## Wave 7: combat playtest (2026-12-14)
+
+- [x] Several blockers: click an attacker (or Block), then each creature that blocks it, again to take it back; the free ones glow and the footer says who blocks what (`ui/blocking.js`, rules in `blockrules.js`). Replaces the blocker menu.
+- [x] A tapped creature can't be picked as a blocker, and the server refuses it too (one already blocking may tap later).
+- [x] Attack by clicking the creature in the Survivors' combat step (in other steps a click still taps; T always does).
+- [x] Combat's own steps on the phase bar: Attackers, Blockers, Damage (worked out from the game, `combatStep`; nothing new in the state).
+- [x] Damage one by one: blocked attackers strike each blocker, with the damage both take, and the Survivors' attackers strike the Horde in turn and come back.
+- [x] To do opens as soon as a Horde spell is on the stack, with its text and Resolved / Countered. From 900 to 1280 px, where it covers the board, it waits for the spells and for combat to end; smaller screens keep the badge.
+- [x] "Look at the top N": a card put on the bottom leaves the box, and a shuffle closes it.
+- [ ] Owner to decide: the Horde's haste at the start of a game (now each deck's own rule: all creatures, or only tokens).
 
 ## Noticed, not yet planned
 

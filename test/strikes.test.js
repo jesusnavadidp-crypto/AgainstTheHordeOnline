@@ -1,7 +1,7 @@
 // Planning the Horde's strikes hit by hit (horde/js/strikes.js): grouping, totals and timing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fitStrikes, groupStrikes, HIT_AT, strikePlan } from '../horde/js/strikes.js';
+import { fitStrikes, groupStrikes, HIT_AT, splitHit, strikePlan, volleyOrder } from '../horde/js/strikes.js';
 
 const strikes = [{ id: 'a', damage: 3, poison: 0 }, { id: 'g1', damage: 1, poison: 0 }, { id: 'g2', damage: 1, poison: 0 }, { id: 'r', damage: 0, poison: 2 }];
 
@@ -36,4 +36,17 @@ test('the first hits land one by one, later ones speed up, and the volley stays 
   }
   const three = strikePlan(3);                                          // room to read each one
   assert.ok(three[1].at - three[0].at >= 500 && three[0].dur * HIT_AT < three[1].at);
+});
+
+test('the volley follows the attackers on screen: a blocked one strikes each blocker, then what tramples through', () => {
+  const hits = [{ ids: [1], n: 1, damage: 2, poison: 0 }, { ids: [3], n: 1, damage: 1, poison: 0 }];
+  const order = volleyOrder(hits, [{ id: 3, by: [{ id: 8, dealt: 2, taken: 1 }, { id: 9, dealt: 3, taken: 0 }] }], [[1], [2], [3]]);
+  assert.deepEqual(order.map(h => h.on ?? `life ${h.damage}`), ['life 2', 8, 9, 'life 1']);
+  assert.deepEqual(order[1], { ids: [3], on: 8, dealt: 2, taken: 1 });
+});
+
+test('a hit on the Horde takes its Horde life first, the rest from its library', () => {
+  assert.deepEqual(splitHit(5, 3), { life: 3, cards: 2 });
+  assert.deepEqual(splitHit(2, 3), { life: 2, cards: 0 });
+  assert.deepEqual(splitHit(4, 0), { life: 0, cards: 4 });
 });

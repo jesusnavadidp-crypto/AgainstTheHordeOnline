@@ -2,9 +2,11 @@
 import { $, wait } from './dom.js';
 import { store } from './store.js';
 import { db } from '../scryfall.js';
-import { combatStrikes } from '../combat.js';
+import { combatClashes, combatStrikes, survivorStrikes } from '../combat.js';
 import { floatTone } from '../counts.js';
-import { fitStrikes, groupStrikes, HIT_AT, strikePlan } from '../strikes.js';
+import { fitStrikes, groupStrikes, HIT_AT, splitHit, strikePlan, volleyOrder } from '../strikes.js';
+import { renderPhaseBar } from './phasebar.js';
+import { strikeLibrary, strikeLife, strikeStart } from './hordelife.js';
 
 export function toast(text) {
   const t = document.createElement('div');
@@ -13,21 +15,28 @@ export function toast(text) {
   t.animate([{ opacity: 0, transform: 'translate(-50%, 10px)' }, { opacity: 1, transform: 'translate(-50%, 0)', offset: .1 }, { opacity: 1, offset: .85 }, { opacity: 0 }],
     { duration: 2600 }).onfinish = () => t.remove();
 }
-// The Horde's unblocked attackers strike the Survivors one after another (a stack of identical
-// tokens is one hit, ×N): each lunges at the life total and springs back, and at each impact the
-// life (or poison) counter ticks by that hit. Display only: the caller then applies END_COMBAT with
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Combat damage is being dealt: the phase bar shows its Damage step meanwhile.
+async function striking(run) {
+  store.striking = true;
+  renderPhaseBar(store.state);
+  try { await run(); } finally { store.striking = false; }
+}
+// The Horde's attackers strike one after another: an unblocked one (a stack of identical tokens is one
+// hit, ×N) lunges at the life total and springs back, and at each impact the life (or poison) counter
+// ticks by that hit; a blocked one lunges at each of its blockers, and both show the damage they take. Display only: the caller then applies END_COMBAT with
 // the totals, and the countdown ends exactly on them. Runs one volley at a time: a second call for
 // the same state (two players pressed at once) waits for the running one.
 export function strikeAnimation(totals) {
   const s = store.state;
   if (store.counting?.base === s) return store.counting.done;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
-  const els = [...document.querySelectorAll('#attack-lane .card')];
-  const hits = fitStrikes(groupStrikes(combatStrikes(s, db), els.map(el => el._ids || [])), totals.damage, totals.poison);
+  if (still()) return Promise.resolve();
+  const els = [...document.querySelectorAll('#attack-lane .card')], groups = els.map(el => el._ids || []);
+  const hits = volleyOrder(fitStrikes(groupStrikes(combatStrikes(s, db), groups), totals.damage, totals.poison), combatClashes(s, db), groups);
   if (!hits.length) return Promise.resolve();
   const run = { base: s, life: s.life, poison: s.poison };
-  run.done = volley(run, hits, els);
   store.counting = run;
+  run.done = striking(() => volley(run, hits, els));
   return run.done;
 }
 async function volley(run, hits, els) {
@@ -38,6 +47,7 @@ async function volley(run, hits, els) {
   hits.forEach((h, i) => {
     const { at, dur } = plan[i];
     const gap = (plan[i + 1]?.at ?? at + 400) - at;
+    if (h.on != null) { blow(h, els.find(e => e._ids?.includes(h.ids[0])), at, dur, live); return; }
     const target = h.damage ? lifeBox : poisonBox;
     const el = els.find(e => e._ids?.includes(h.ids[0]));
     if (el) lunge(el, target, at, dur);
@@ -53,11 +63,26 @@ async function volley(run, hits, els) {
   const end = plan.at(-1);
   await wait(end.at + end.dur + 80);
 }
+// One blow of a block: the attacker lunges at that blocker (or at the tab of the board it is on, when another is shown).
+function blow(h, el, at, dur, live) {
+  const s = store.state, on = [...document.querySelectorAll('.dock-board .card')].find(e => e._ids?.includes(h.on))
+    || [...document.querySelectorAll('#seat-tabs [data-seat]')].find(e => e.dataset.seat === s.cards[h.on]?.owner);
+  if (!el || !on) return;
+  setTimeout(() => { if (live()) lunge(el, on, 0, dur, true); }, at);
+  setTimeout(() => {
+    if (!live()) return;
+    const r = on.getBoundingClientRect();
+    impact(r.left + r.width / 2, r.top + r.height / 2, on);
+    if (h.dealt) floatNum(on, -h.dealt, 'signed', '', true);
+    if (h.taken) floatNum(el, -h.taken, 'signed', '', true);
+  }, at + dur * HIT_AT);
+}
 // One attacker's lunge: wind up, fly to the target along an arc, then spring back to its place.
-function lunge(el0, targetEl, delay, dur) {
+// `fly`: a copy makes the trip (the card sits in a scrolling board, which would clip it).
+function lunge(el0, targetEl, delay, dur, fly = !!el0.closest('.dock-board')) {
   const t = targetEl.getBoundingClientRect(), r = el0.getBoundingClientRect();
   let el = el0;
-  if (el0.closest('.dock-board')) el = flyCopy(el0, r, delay + dur + 60);
+  if (fly) el = flyCopy(el0, r, delay + dur + 20);
   const dx = t.left + t.width / 2 - (r.left + r.width / 2), dy = t.top + t.height / 2 - (r.top + r.height / 2);
   const lift = -Math.min(140, Math.hypot(dx, dy) * 0.35), side = dx >= 0 ? 1 : -1;
   const at = (k, scale, rot) => `translate(${dx * k}px, ${dy * k + lift * 4 * k * (1 - k)}px) scale(${scale}) rotate(${rot}deg)`;
@@ -73,10 +98,11 @@ function lunge(el0, targetEl, delay, dur) {
 function flyCopy(el0, r, life) {
   const el = el0.cloneNode(true);
   el.classList.add('strike-copy');
-  Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', margin: 0, zIndex: 55, pointerEvents: 'none' });
+  Object.assign(el.style, { opacity: '', position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', margin: 0, zIndex: 55, pointerEvents: 'none' });
   document.body.appendChild(el);
   el0.style.opacity = '.25';
-  setTimeout(() => { el.remove(); el0.style.opacity = ''; }, life);
+  el0._away = (el0._away || 0) + 1;                // two blows of one attacker can overlap
+  setTimeout(() => { el.remove(); if (!--el0._away) el0.style.opacity = ''; }, life);
   return el;
 }
 // Count a number down (or up) to `to` over most of the time before the next hit, with a pop.
@@ -94,40 +120,35 @@ function tick(numEl, to, gap, live) {
   requestAnimationFrame(frame);
 }
 function shake(box) { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); }
-// The Survivors' attackers (on the board being shown) lunge at the Horde's library.
+// The Survivors' attackers strike the Horde one after another, like the Horde's do (`ids`): each lunges at its life and
+// springs back, and the number drops by that hit: the Horde life first (when that option is on), then its library.
+// Attackers on a board not shown just land. Display only: the caller then applies SURVIVOR_ATTACK.
 export function survivorStrike(ids) {
-  const lib = store.state?.hordeLife > 0 ? $('#hlife-box') : $('#pile-library .pile-top');
-  const els = [...document.querySelectorAll('.dock-board .card.attacking')].filter(el => !ids || el._ids?.some(i => ids.includes(i)));
-  if (!els.length) { const r = lib.getBoundingClientRect(); impact(r.left + r.width / 2, r.top + r.height / 2, lib); return Promise.resolve(); }
-  return strikeAt(els, lib);
-}
-async function strikeAt(els, targetEl) {
-  if (!targetEl || !els.length) return;
-  const target = targetEl.getBoundingClientRect();
-  const tx = target.left + target.width / 2, ty = target.top + target.height / 2;
-  if (!els.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const DUR = 620, GAP = Math.min(140, 700 / els.length);
-  els.forEach((el0, i) => {
-    let el = el0;
-    const r = el0.getBoundingClientRect();
-    // Cards inside a scrolling board would be clipped on the way: fly a copy instead.
-    if (el0.closest('.dock-board')) el = flyCopy(el0, r, i * GAP + DUR + 120);
-    const dx = tx - (r.left + r.width / 2), dy = ty - (r.top + r.height / 2);
-    const lift = -Math.min(180, Math.hypot(dx, dy) * 0.45);           // arc height
-    const side = dx >= 0 ? 1 : -1;
-    const frames = [{ transform: 'none', offset: 0 },
-      { transform: `translate(${-dx * 0.06}px, ${-dy * 0.06 + 14}px) scale(1.12) rotate(${-side * 6}deg)`, offset: 0.28, easing: 'cubic-bezier(.5,0,.9,.5)' }];
-    for (let k = 1; k <= 6; k++) {                                   // quadratic bezier: start -> lifted midpoint -> target
-      const t = k / 6, u = 1 - t;
-      const x = 2 * u * t * (dx / 2) + t * t * dx;
-      const y = 2 * u * t * (dy / 2 + lift) + t * t * dy;
-      frames.push({ transform: `translate(${x}px, ${y}px) scale(${1.12 - 0.35 * t}) rotate(${side * 14 * t}deg)`, offset: 0.28 + 0.72 * t });
-    }
-    if (el === el0) { el.style.zIndex = 50; store.strikeAnims.push({ el, anim: el.animate(frames, { duration: DUR, delay: i * GAP, fill: 'forwards' }) }); }
-    else el.animate(frames, { duration: DUR, delay: i * GAP, fill: 'forwards' });
-    setTimeout(() => impact(tx, ty, targetEl), i * GAP + DUR);
+  const s = store.state, lib = $('#pile-library .pile-top'), lifeBox = $('#hlife-box');
+  const els = [...document.querySelectorAll('.dock-board .card.attacking')];
+  const hits = groupStrikes(survivorStrikes(s, db, ids), els.map(el => el._ids || []));
+  if (!hits.length || still()) return Promise.resolve();
+  const plan = strikePlan(hits.length);
+  let hl = s.hordeLife || 0;
+  strikeStart();
+  return striking(async () => {
+    const live = () => store.striking;
+    hits.forEach((h, i) => {
+      const { at, dur } = plan[i], gap = (plan[i + 1]?.at ?? at + 400) - at;
+      const part = splitHit(h.damage, hl), target = part.life ? lifeBox : lib;
+      hl -= part.life;
+      const left = hl, el = els.find(e => e._ids?.includes(h.ids[0]));
+      if (el) setTimeout(() => lunge(el, target, 0, dur), at);
+      setTimeout(() => {
+        const r = target.getBoundingClientRect();
+        impact(r.left + r.width / 2, r.top + r.height / 2, target);
+        if (part.life) { strikeLife(part.life); tick($('#hlife-num'), left, gap, live); floatNum($('#hlife-num'), -part.life, 'signed', '', true); }
+        strikeLibrary(part.cards);
+      }, at + dur * HIT_AT);
+    });
+    const end = plan.at(-1);
+    await wait(end.at + end.dur + 80);
   });
-  await wait((els.length - 1) * GAP + DUR + 60);
 }
 function impact(x, y, hitEl = $('#life-box')) {
   const fx = document.createElement('div');

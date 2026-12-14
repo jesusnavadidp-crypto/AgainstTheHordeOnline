@@ -3,7 +3,7 @@
 // mid-walk just sets a new course from wherever the marker is. The bar is rebuilt only when its side changes.
 import { $ } from './dom.js';
 import { store } from './store.js';
-import { clickable, path, stepsOf, titleOf, track } from './phaserules.js';
+import { COMBAT_STEPS, clickable, combatStep, path, stepsOf, titleOf, track } from './phaserules.js';
 import { revealPending } from './reveal.js';
 import { goStep } from './turn.js';
 
@@ -14,6 +14,7 @@ let steps = [];                       // the shown bar's steps (from track)
 let queue = [], timer = 0;
 let real = null;                      // the real state's track and clickable steps
 let els = null;                       // { title, ol, marker, btns: [button] }
+let sub = null, subT = 0;             // combat's own step shown (COMBAT_STEPS), and the timer that moves it on
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -29,6 +30,7 @@ function build(t) {
     const b = li.firstChild;
     b.dataset.step = st.id;
     b.querySelector('.pb-label').textContent = st.label;
+    if (st.id === 'combat') li.insertAdjacentHTML('beforeend', `<ol class="pb-sub" aria-label="Combat steps">${COMBAT_STEPS.map(([id, label]) => `<li data-sub="${id}"><i></i><span>${label}</span></li>`).join('')}</ol>`);
     ol.appendChild(li);
     return b;
   });
@@ -50,6 +52,20 @@ function show(stop, instant) {
   });
   place(at, instant);
   applyClick();
+  paintSub();
+}
+
+// Combat's own steps open beside Combat while the marker is on it. The Horde declares its attackers at once, so its
+// combat shows Attackers for a moment before it waits on Blockers.
+function paintSub() {
+  const s = store.state, now = shown.at === 'combat' && s ? combatStep(s, store.striking) : null;
+  clearTimeout(subT);
+  let at = now;
+  if (now === 'blockers' && sub === null && !reduced()) { at = 'attackers'; subT = setTimeout(() => { sub = at; paintSub(); }, 700); }
+  if (at !== 'attackers' || now === 'attackers') sub = at;
+  bar.classList.toggle('pb-combat', !!at);
+  const i = COMBAT_STEPS.findIndex(([id]) => id === at);
+  bar.querySelectorAll('[data-sub]').forEach((li, k) => { li.classList.toggle('cur', k === i); li.classList.toggle('done', k < i); });
 }
 
 function place(at, instant) {
@@ -87,6 +103,7 @@ export function renderPhaseBar(s) {
   // Clickable steps follow the real state, not the marker; the bar may still be walking from another side.
   real = { kind: t.kind, can: clickable(s, store.busy, revealPending(s)) };
   applyClick();
+  paintSub();
   bar.setAttribute('aria-label', `Turn phases: ${t.title}, ${steps.find(st => st.id === t.at)?.label || ''}`);
 }
 

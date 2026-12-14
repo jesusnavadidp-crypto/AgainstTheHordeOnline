@@ -16,12 +16,13 @@ export function stackKey(db, c, seat, s = null) {
     if (!c.token && ln !== 'land') return null;
     return `${seat}:${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${c.blocking || 0}|${ln}|${+!!c.flipped}|${c.marks || 0}|${kwKey(c)}${sick}`;
   }
-  if (!c.token) return null;
+  if (!c.token || c.blockedBy != null) return null;        // blocked by a creature: its own pile, so its blockers are plain to see
   return `${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${+!!c.flipped}|${kwKey(c)}${sick}`;
 }
 
-// Stacks that differ only in their counters or a bonus until end of turn are one family: they sit together, each card where it was (see inPlace).
-export const familyKey = (db, c, seat, s = null) => stackKey(db, { ...c, counters: 0, marks: 0, eot: undefined }, seat, s);
+// Stacks that differ only in their counters, a bonus until end of turn or, on a Survivor's board, being sent to attack or
+// block are one family: they sit together, each card where it was (see inPlace), so a click doesn't move the card under it.
+export const familyKey = (db, c, seat, s = null) => stackKey(db, { ...c, counters: 0, marks: 0, eot: undefined, ...(seat ? { attacking: false, blocking: null } : {}) }, seat, s);
 
 /** A lane's piles ({ ids, family }) so that a counter doesn't move its card: a family's piles sit where its first one is,
  * in the order of `list`, the battlefield. Piles without a family stay where they are. */

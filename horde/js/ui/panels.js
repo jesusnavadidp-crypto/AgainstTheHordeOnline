@@ -10,7 +10,7 @@ import { openMenu } from './menu.js';
 import { cardClick } from './showcard.js';
 import { face, sideKw } from '../rules.js';
 import { KW_TOGGLES, areaOf, isArea, kwForSide, kwName } from '../game.js';
-import { matchesSearch } from './viewersearch.js';
+import { matchesSearch, stillOnTop } from './viewersearch.js';
 import { openPanel, panelOpen, togglePanel } from './sidepanel.js';
 
 let tokOwner = 'horde';       // who the Tokens tab creates tokens for
@@ -22,8 +22,8 @@ export function openTokens(owner = 'horde', by = 'user') {
 
 /* zone viewer */
 let viewerZone = null;
-// `zone`: 'library' | …, or { seat, zone } for a Survivor's, or { seat?, zone: 'library', ids } for just those cards
-// ("Look at the top N": captured when opened, so only the ones still in the library show later).
+// `zone`: 'library' | …, or { seat, zone } for a Survivor's, or { seat?, zone: 'library', ids, rest } for just the cards
+// `ids` ("Look at the top N"; `rest`: the library under them), while they stay on top (stillOnTop).
 // `search`: focus the search box (a fine pointer only: on touch it would pop the keyboard, and typing focus swallows shortcuts).
 export function openViewer(zone, { search = false } = {}) {
   viewerZone = zone;
@@ -35,7 +35,7 @@ export function openViewer(zone, { search = false } = {}) {
 /** Look at the top `k` cards of a library (a Survivor's, or the Horde's with no seat). On this screen only: nothing is shuffled, sent or logged. */
 export function lookAtTop(seatId, k) {
   const lib = (seatId ? store.state.seats?.[seatId]?.zones : store.state.zones)?.library;
-  if (lib?.length) openViewer({ ...(seatId ? { seat: seatId } : {}), zone: 'library', ids: lib.slice(0, Math.max(1, k)) });
+  if (lib?.length) openViewer({ ...(seatId ? { seat: seatId } : {}), zone: 'library', ids: lib.slice(0, Math.max(1, k)), rest: lib.slice(Math.max(1, k)) });
 }
 export function renderViewer() {
   const seat = typeof viewerZone === 'object' && viewerZone.seat ? store.state.seats?.[viewerZone.seat] : null;
@@ -44,12 +44,14 @@ export function renderViewer() {
   const list = seat ? seat.zones[z] : store.state.zones[z];
   if (!list) { $('#viewer').classList.remove('on'); return; }           // an area that's gone (emptied)
   const top = typeof viewerZone === 'object' ? viewerZone.ids : null;
-  let ids = top ? top.filter(id => list.includes(id)) : z === 'library' ? list : [...list].reverse();
+  const looked = top && stillOnTop(top, viewerZone.rest, list);
+  if (top && !looked?.length) { $('#viewer').classList.remove('on'); return; }       // all moved, or shuffled
+  let ids = top ? looked : z === 'library' ? list : [...list].reverse();
   const total = ids.length, q = $('#viewer-q').value.trim();
   if (q) ids = ids.filter(id => matchesSearch(db, store.state.cards[id], q));
   const area = isArea(z) && areaOf(store.state, z);
   const whose = !seat ? "the Horde's" : seat.id === mySeat() ? 'your' : `${seat.name}'s`;
-  $('#viewer-title').textContent = top ? `${top.length > 1 ? `Top ${top.length}` : 'Top card'} of ${!seat ? 'the Horde library' : seat.id === mySeat() ? 'your library' : `${seat.name}'s library`} · ${q ? `${ids.length} of ${total}` : total}`
+  $('#viewer-title').textContent = top ? `${total > 1 ? `Top ${total}` : 'Top card'} of ${!seat ? 'the Horde library' : seat.id === mySeat() ? 'your library' : `${seat.name}'s library`} · ${q ? `${ids.length} of ${total}` : total}`
     : (area ? `${area.name} (${whose} area, newest first)`
     : seat ? `${seat.name}'s ${{ library: 'library (top first)', graveyard: 'graveyard', exile: 'exile', command: 'command zone' }[z]}`
     : { library: 'Horde library (top first)', graveyard: 'Horde graveyard', exile: 'Exile' }[z]) + ` · ${q ? `${ids.length} of ${total}` : total}`;

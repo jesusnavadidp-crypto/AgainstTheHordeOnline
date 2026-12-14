@@ -15,12 +15,18 @@ test('left click on the battlefield taps or untaps, Horde or Survivor, in any ph
       assert.equal(clickAction('battlefield', c, phase), 'tap', `${phase} ${JSON.stringify(c)}`);
 });
 
-test('a Horde attacker during combat: left click chooses a blocker; once blocked, the menu', () => {
+test('a Horde attacker during combat: left click chooses its blockers; just marked as blocked, the menu', () => {
   assert.equal(clickAction('battlefield', horde({ attacking: true }), 'combat'), 'block');
   assert.equal(clickAction('battlefield', horde({ attacking: true, blocked: true }), 'combat'), 'menu');
+  assert.equal(clickAction('battlefield', horde({ attacking: true, blocked: true, blockedBy: 2 }), 'combat'), 'block');   // change them
   // not combat (a leftover flag), or not the Horde's: an ordinary tap
   assert.equal(clickAction('battlefield', horde({ attacking: true }), 'main'), 'tap');
   assert.equal(clickAction('battlefield', mine({ attacking: true }), 'combat'), 'tap');
+});
+
+test('in the combat step a click on your creature sends it to attack, or brings it back', () => {
+  assert.equal(clickAction('battlefield', mine(), 'survivors', { attack: true }), 'attack');
+  assert.equal(clickAction('hand', mine(), 'survivors', { attack: true }), 'play');
 });
 
 test('left click plays a hand card (yours or the Horde\'s) and your commander; a card in an area asks how', () => {

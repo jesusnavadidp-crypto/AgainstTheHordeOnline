@@ -3,6 +3,7 @@
 // Whatever changes the library (damage, mills, reveals, cards put back, shuffles, undo, another player's
 // action), the number counts there: down with a flash when the Horde loses cards, up when it gains them.
 import { $ } from './dom.js';
+import { store } from './store.js';
 import { floatNum } from './fx.js';
 import { countSteps, lifeChange } from '../counts.js';
 
@@ -37,8 +38,26 @@ function flash(kind) {
   if (kind === 'hit') { pile.classList.remove('shake'); void pile.offsetWidth; pile.classList.add('shake'); }
 }
 
+// The Survivors' attack lands hit by hit (fx.js) before the state changes: the number follows, and the change that
+// comes after doesn't count the same damage again.
+let struck = { cards: 0, life: 0 };
+export const strikeStart = () => { struck = { cards: 0, life: 0 }; };
+export function strikeLibrary(n) {
+  const left = (target ?? 0) - struck.cards;
+  n = Math.min(n, left);
+  if (n <= 0) return;
+  struck.cards += n;
+  countTo(left - n);
+  floatNum($('#hp-num'), -n, 'signed', '', true);
+  flash('hit');
+}
+export const strikeLife = n => { struck.life += n; };
+/** Whether the Horde life lost between these states was already shown, hit by hit. */
+export function lifeStruck(prev, s) { const was = struck.life; if (!store.striking) struck.life = 0; return was > 0 && prev.hordeLife - s.hordeLife === was; }
+
 // `animate`: the change came from an action (not a reload or a resize), so show it happening.
 export function renderHordeLife(s, animate) {
+  if (store.striking) return;                       // the hits are moving it
   const n = s.zones.library.length;
   most = Math.max(most, n);
   const start = Math.max(s.startSize || 0, n) || most || 1;
@@ -48,6 +67,9 @@ export function renderHordeLife(s, animate) {
   out = s.zones.graveyard.length + s.zones.exile.length;
   const was = target;
   target = n;
+  const hit = struck.cards;
+  struck.cards = 0;
+  if (hit && was - n === hit) { countTo(n); return; }           // all of it was shown as it landed
   const kind = animate && !reduced ? lifeChange(was, n, out0, out) : null;
   if (!kind) {
     // Nothing to animate, but the number must still be right (unless it's counting there already).

@@ -847,3 +847,14 @@ test('a creature and the Aura token on it can be destroyed together', () => {
     assert.deepEqual([r.zones.battlefield, r.zones.graveyard, r.cards[role]], [[], [bear], undefined]);
   }
 });
+
+test('a tapped creature can\'t be put on an attacker; one that already blocks may tap and stay', () => {
+  let { s, t, w1, w2, w3 } = gang();
+  s = run(s, { t: 'TAP', ids: [w3], v: true });
+  const no = run(s, { t: 'BLOCK', ids: [t], v: true, by: w3 });
+  assert.deepEqual(blockersOf(no.cards[t]), [w1, w2], 'nothing changes');
+  assert.deepEqual(blockersOf(run(s, { t: 'BLOCK', ids: [t], v: true, by: w1, also: [w2, w3] }).cards[t]), [w1, w2]);
+  s = run(s, { t: 'TAP', ids: [w1], v: true }, { t: 'TAP', ids: [w3], v: false }, { t: 'BLOCK', ids: [t], v: true, by: w1, also: [w2, w3] });
+  assert.deepEqual(blockersOf(s.cards[t]), [w1, w2, w3]);
+  noDangling(s);
+});

@@ -40,14 +40,19 @@ export function newHordeLines(prev, next, me, online, prefs) {
   return visible(next.todo, me, online, prefs).filter(x => !x.owner && !had.has(x.id) && x.id >= from);
 }
 
-/** Not while the Horde reveals or its spells are on the table: the panel would cover them (and nothing can be applied
- *  during the reveal). The badge counts meanwhile, and the tab opens right after. */
-export const mustWait = s => s.phase === 'horde' || (s.phase === 'resolve' && (s.zones?.stack || []).length > 0);
+/** Not while the Horde reveals (nothing can be applied then). Where the panel would cover the board (`beside` false), not
+ *  over the spells to resolve or the attackers either. The badge counts meanwhile, and the tab opens right after. */
+export const mustWait = (s, beside = true) => s.phase === 'horde' || (!beside && (s.phase === 'combat' || (s.phase === 'resolve' && (s.zones?.stack || []).length > 0)));
+
+/** Spells just went on the stack: the first render they can be resolved in. Beside the board only. */
+export const spellsArrived = (prev, next) => !!prev && next.phase === 'resolve' && (next.zones?.stack || []).length > 0
+  && (prev.phase !== 'resolve' || next.zones.stack.some(id => !prev.zones.stack.includes(id)));
 
 /** Should the tab open by itself? `held`: lines arrived while it had to wait. `panel`: { open, tab, by, pinned } of the side panel. Not while a player is using
  *  another tab of it: then only the badge shows. */
-export function shouldAutoOpen(prev, next, me, online, prefs, panel, held = false) {
-  if (mustWait(next) || !(held || newHordeLines(prev, next, me, online, prefs).length)) return false;
+export function shouldAutoOpen(prev, next, me, online, prefs, panel, held = false, beside = true) {
+  const spells = beside && normPrefs(prefs).horde && spellsArrived(prev, next);
+  if (mustWait(next, beside) || !(held || spells || newHordeLines(prev, next, me, online, prefs).length)) return false;
   if (!panel.open) return true;
   if (panel.tab === 'todo') return false;
   return panel.by === 'auto' && !panel.pinned;

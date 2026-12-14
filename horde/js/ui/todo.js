@@ -14,6 +14,7 @@ import { toast } from './fx.js';
 import { editNumber } from './numedit.js';
 import { closeAutoPanel, openPanel, panelInfo, panelOpen, roomBeside } from './sidepanel.js';
 import { findToken, runAbility } from './abilitymenu.js';
+import { afterResolve } from './cards.js';
 import { badgeText, emptied, groupPool, mustWait, newHordeLines, normPrefs, numKey, pruneKept, shouldAutoOpen, togglePick, visible } from './todorules.js';
 
 /* =================== finding what an action set off =================== */
@@ -116,6 +117,17 @@ function lineHtml(item, off) {
     <div class="td-btns">${btns}</div></article>`;
 }
 
+const stackN = s => (s.phase === 'resolve' ? s.zones.stack.length : 0);
+// A Horde spell still on the stack: what it does, and the same two buttons as under the card. Resolved, it becomes a line.
+function spellHtml(id) {
+  const c = store.state.cards[id], d = face(db, c), art = d.art || d.img, off = store.busy ? ' disabled' : '';
+  return `<article class="td-line td-spell" data-spell="${id}">
+    <header class="td-head"><span class="vcard td-art" data-id="${id}">${art ? `<img src="${esc(art)}" alt="" draggable="false">` : ''}</span>
+      <div class="td-title"><b class="td-name">${esc(c.name)}</b><span class="td-tags"><span class="td-when">On the stack</span></span></div></header>
+    ${d.text ? `<p class="td-text">${esc(d.text)}</p>` : ''}
+    <div class="td-btns"><button class="primary td-apply" data-spell-act="resolve"${off}>Resolved</button><button class="ghost-btn" data-spell-act="counter"${off}>Countered</button></div></article>`;
+}
+
 export function renderTodo() {
   const s = store.state;
   if (!s) return;
@@ -123,8 +135,9 @@ export function renderTodo() {
   const list = lines(s), off = store.busy || working || s.phase === 'horde';
   $('#td-skipall').hidden = list.length < 2;
   $('#td-skipall').disabled = off;
-  $('#td-sub').textContent = list.length ? '' : 'Triggered abilities and spells will show here when they happen, with a button to apply what they do.';
-  const html = list.map(x => lineHtml(x, off)).join('');
+  $('#td-sub').textContent = list.length || stackN(s) ? '' : 'Triggered abilities and spells will show here when they happen, with a button to apply what they do.';
+  const stack = s.phase === 'resolve' ? s.zones.stack : [];
+  const html = stack.map(id => spellHtml(id)).join('') + list.map(x => lineHtml(x, off)).join('');
   if (html !== lastHtml) $('#td-list').innerHTML = lastHtml = html;
   for (const x of list) seen.add(x.id);
 }
@@ -140,16 +153,18 @@ function updateBadges() {
 }
 
 let held = false;   // Horde lines arrived while the tab had to wait (mustWait)
-/** After each render: the badges, opening the tab when a Horde line arrived (only where it fits beside the board: on
- *  smaller screens it would cover the attackers, so the badge does the telling), closing it when the list is empty again. */
+/** After each render: the badges, opening the tab when a spell went on the stack or a Horde line arrived, closing it when
+ *  the list is empty again. On a screen too narrow for it to sit beside the board it waits while it would cover the spells
+ *  or the attackers (mustWait), and on a small one only the badge tells. */
 export function watchTodo(prev) {
   const s = store.state;
   if (!s) return;
   updateBadges();
-  const open = roomBeside() && shouldAutoOpen(prev, s, mySeat(), !!store.online, prefs, panelInfo(), held);
-  held = mustWait(s) && (held || newHordeLines(prev, s, mySeat(), !!store.online, prefs).length > 0) && lines(s).some(x => !x.owner);
+  const beside = roomBeside(), room = beside || matchMedia('(min-width: 900px)').matches;
+  const open = room && shouldAutoOpen(prev, s, mySeat(), !!store.online, prefs, panelInfo(), held, beside);
+  held = mustWait(s, beside) && (held || newHordeLines(prev, s, mySeat(), !!store.online, prefs).length > 0) && lines(s).some(x => !x.owner);
   if (open) openPanel('todo', 'auto');
-  else if (prev && emptied(lines(prev).length, todoCount()) && panelOpen('todo')) closeAutoPanel();
+  else if (prev && !s.zones.stack.length && (emptied(lines(prev).length, todoCount()) || (prev.zones.stack.length && !todoCount())) && panelOpen('todo')) closeAutoPanel();
 }
 
 /* =================== skipping and applying =================== */
@@ -199,6 +214,8 @@ async function apply(id) {
 
 $('#td-skipall').addEventListener('click', () => skip(lines(store.state).map(x => x.id)));
 $('#td-list').addEventListener('click', e => {
+  const sp = e.target.closest('[data-spell-act]');
+  if (sp) { dispatch({ t: 'RESOLVE_STACK', id: +sp.closest('[data-spell]').dataset.spell, ...(sp.dataset.spellAct === 'counter' ? { countered: true } : {}) }).then(afterResolve); return; }
   const el = e.target.closest('[data-act], .step, .td-n, .td-c'), line = el?.closest('.td-line');
   if (!line || el.disabled) return;
   const id = +line.dataset.id;

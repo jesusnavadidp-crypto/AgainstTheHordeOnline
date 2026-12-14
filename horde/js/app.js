@@ -16,6 +16,7 @@ import './ui/todo.js';
 import './ui/layout.js';
 import './ui/handhover.js';
 import './ui/dock.js';
+import './ui/blocking.js';
 import './ui/areas.js';
 import './ui/mydeck.js';
 import './ui/zoom.js';
