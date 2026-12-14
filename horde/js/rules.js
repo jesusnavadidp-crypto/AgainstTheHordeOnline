@@ -69,15 +69,157 @@ export function autoLane(db, c) {
 
 export const isWalker = (db, c) => /\bPlaneswalker\b/.test(face(db, c).type || '');
 
-// Power and toughness with +1/+1 counters, and the Horde's temporary bonus on Horde cards.
+/* ---------- static +N/+N from card text ("Other Zombies you control get +1/+1") ---------- */
+// boosts(text) lists the bonuses a card's text gives while it's on the battlefield:
+// [{ p, t, other, who: 'you'|'all'|'opp', filter }]. `other`: not itself. `filter`: null (any creature) or a list
+// of alternatives, each a list of atoms that must all hold: ['sub', typed, singular], ['token'], ['nontoken'],
+// ['color', 'W'], ['type', 'artifact'], ['super', 'legendary']. Only plain, permanent statements count: anything
+// conditional, timed, counted ("for each", X), triggered or activated, or about a qualifier it doesn't understand is skipped.
+const NO_BOOSTS = Object.freeze([]);
+const boostCache = new Map();
+const COLOR_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+const IRREGULAR = { wolves: 'wolf', elves: 'elf', dwarves: 'dwarf', werewolves: 'werewolf', allies: 'ally', mice: 'mouse', halflings: 'halfling' };
+const KEEP_IE = new Set(['zombies', 'faeries', 'pixies']);
+// Words that qualify a group in ways the table can't judge (or that aren't creature types).
+const NOT_TYPE = new Set(('attacking blocking tapped untapped enchanted equipped fortified chosen target another this that it its each with without who which having has have ' +
+  'of the a an and or your their you opponent opponents other basic face-down land lands permanent permanents planeswalker planeswalkers spell spells card cards player players').split(' '));
+export const singular = w => IRREGULAR[w] || (/ies$/.test(w) ? (KEEP_IE.has(w) ? w.slice(0, -1) : w.slice(0, -3) + 'y')
+  : /(?:x|ch|sh|ss)es$/.test(w) ? w.slice(0, -2) : /s$/.test(w) && !/(?:ss|us)$/.test(w) ? w.slice(0, -1) : w);
+// "zombie creatures", "creature tokens", "humans and zombies", "white creatures" → alternatives (see above), or null if not understood.
+function parseFilter(np) {
+  const alts = [];
+  for (const part of np.split(/,? and |,? or |, /)) {
+    const atoms = [];
+    for (const w of part.trim().split(/\s+/)) {
+      if (/^creatures?$/.test(w)) continue;
+      if (/^tokens?$/.test(w)) atoms.push(['token']);
+      else if (w === 'nontoken') atoms.push(['nontoken']);
+      else if (w === 'legendary') atoms.push(['super', 'legendary']);
+      else if (w === 'artifact' || w === 'enchantment') atoms.push(['type', w]);
+      else if (COLOR_LETTER[w]) atoms.push(['color', COLOR_LETTER[w]]);
+      else if (!/^[a-z]+$/.test(w) || NOT_TYPE.has(w) || w.startsWith('non')) return null;
+      else atoms.push(['sub', w, singular(w)]);
+    }
+    if (!atoms.length && !/creature/.test(part)) return null;
+    alts.push(atoms);
+  }
+  return alts.some(a => !a.length) ? undefined : alts;       // undefined: any creature
+}
+// One subject ("other zombie creatures you control") → { other, who, filter }, or null.
+function parseSubject(h) {
+  let other = false;
+  const q = h.match(/^(each other|all other|other|all|each)\s+/);
+  if (q) { other = /other/.test(q[1]); h = h.slice(q[0].length); }
+  const th = h.match(/^creatures?(?: (you control|your opponents control))? that'?s? (?:an? )?(.+)$/) || h.match(/^creatures?(?: (you control|your opponents control))? that is (?:an? )?(.+)$/);
+  if (th) {
+    const alts = th[2].split(/,? or (?:an? )?|, (?:an? )?/).map(w => /^[a-z]+$/.test(w) && !NOT_TYPE.has(w) ? [['sub', w, singular(w)]] : null);
+    return alts.includes(null) ? null : { other, who: th[1] === 'you control' ? 'you' : th[1] ? 'opp' : 'all', filter: alts };
+  }
+  let who = null;
+  const ctl = h.match(/\s+(you control|your opponents control|an opponent controls|opponents control)$/);
+  if (ctl) { who = ctl[1] === 'you control' ? 'you' : 'opp'; h = h.slice(0, ctl.index); }
+  else if (!q && !/s$/.test(h)) return null;                   // a lone singular ("this creature", "it") isn't a group
+  const f = parseFilter(h);
+  return f === null ? null : { other, who: who || 'all', filter: f || null };
+}
+function parseBoosts(text) {
+  const out = [];
+  const t = text.replace(/\([^)]*\)/g, '').replace(/"[^"]*"/g, '').replace(/[−–]/g, '-').replace(/[’]/g, "'");
+  for (const line of t.split(/\n|(?<=[.!?])\s+/)) {
+    const l = line.trim().replace(/\.$/, '').toLowerCase();
+    if (!l || /^(when|whenever|at|if|as|during|until|you may)\b|:|\b(until|as long as|for each|during|unless|where|equal to|number of|instead|chosen|target|if)\b|\bx\b/.test(l)) continue;
+    const m = l.match(/^(.+?)\s+gets?\s+([+-]\d+)\/([+-]\d+)\b(.*)$/);
+    if (!m || !/^(?:and\b.*|,.*)?$/.test(m[4].trim())) continue;
+    const subs = m[1].split(/(?<=\bcontrols?) and /).map(parseSubject);
+    if (subs.includes(null)) continue;
+    for (const x of subs) out.push({ p: +m[2], t: +m[3], ...x });
+  }
+  return out.length ? out : NO_BOOSTS;
+}
+export function boosts(text) {
+  if (!text) return NO_BOOSTS;
+  let r = boostCache.get(text);
+  if (!r) boostCache.set(text, r = parseBoosts(text));
+  return r;
+}
+const fmtPT = (p, t) => `${p < 0 ? '-' : '+'}${Math.abs(p)}/${t < 0 ? '-' : '+'}${Math.abs(t)}`;
+export const signedPT = fmtPT;
+const cap = w => w[0].toUpperCase() + w.slice(1);
+/** A bonus in words: "+1/+1 to other Zombies you control". */
+export function describeBoost(b) {
+  const atom = a => a[0] === 'sub' ? cap(a[1]) : a[0] === 'token' ? 'tokens' : a[0] === 'nontoken' ? 'nontoken creatures' : a[0] === 'color' ? Object.keys(COLOR_LETTER).find(k => COLOR_LETTER[k] === a[1]) : a[1];
+  const what = b.filter ? b.filter.map(alt => alt.map(atom).join(' ')).join(' and ') : 'creatures';
+  return `${fmtPT(b.p, b.t)} to ${b.other ? 'other ' : ''}${what}${b.who === 'you' ? ' you control' : b.who === 'opp' ? ' your opponents control' : ''}`;
+}
+/** What a battlefield card gives: its text's boosts, unless its own setting (BOOST: c.boost) says otherwise. */
+export function givenBy(db, c) {
+  if (c.boost === 'none') return NO_BOOSTS;
+  const d = db[c.ref];
+  if (!d) return NO_BOOSTS;
+  const own = boosts(d.back || c.flipped ? face(db, c).text : d.text);
+  if (c.boost === 'all' || c.boost === 'other') return [{ p: own[0]?.p ?? 1, t: own[0]?.t ?? 1, other: c.boost === 'other', who: 'you', filter: null }];
+  return own;
+}
+/** The +N/+N a card's own setting would give ("all"/"other"): its text's numbers if any, else +1/+1. */
+export const boostValues = (db, c) => { const b = boosts(db[c.ref] && face(db, c).text)[0]; return { p: b?.p ?? 1, t: b?.t ?? 1 }; };
+const sidesOf = s => [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)];
+// Whether creature `c` (on the table, face `f`) is one of the things a boost names.
+function fits(db, c, f, filter) {
+  if (!filter) return true;
+  const type = (f.type || '').toLowerCase(), subs = (type.split('—')[1] || '').split(/\s+/);
+  const changeling = filter.some(alt => alt.some(a => a[0] === 'sub')) && hasKw(db, c, 'changeling');
+  return filter.some(alt => alt.every(a => {
+    switch (a[0]) {
+      case 'sub': return changeling || subs.includes(a[1]) || subs.includes(a[2]);
+      case 'token': return !!c.token;
+      case 'nontoken': return !c.token;
+      case 'color': return !!f.colors?.includes(a[1]);
+      default: return new RegExp(`\\b${a[1]}\\b`).test(type.split('—')[0]);
+    }
+  }));
+}
+/** What the battlefield's permanents give creature `c` by their text (or their BOOST setting):
+ * { p, t, from: [names], parts: [{ p, t, name }] }. Side: 'you' is the same controller (the Horde has none),
+ * 'opp' the other side (the Horde's opponents are the Survivors and the other way round), 'all' everyone.
+ * No cache: each call walks the battlefields (boosts() is cached per text), so it can't go stale. */
+export function textBonus(s, db, c) {
+  const r = { p: 0, t: 0, from: [], parts: [] };
+  if (!c || !s.zones || !homeOf(s, c)?.battlefield.includes(c.id) || !isCreatureNow(db, c)) return r;
+  const f = face(db, c);
+  for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
+    const src = s.cards[id];
+    if (!src) continue;
+    for (const b of givenBy(db, src)) {
+      if (b.other && src.id === c.id) continue;
+      if (b.who === 'you' ? (src.owner || '') !== (c.owner || '') : b.who === 'opp' && !src.owner === !c.owner) continue;
+      if (!fits(db, c, f, b.filter)) continue;
+      r.p += b.p; r.t += b.t; r.parts.push({ p: b.p, t: b.t, name: src.name });
+      if (!r.from.includes(src.name)) r.from.push(src.name);
+    }
+  }
+  return r;
+}
+/** Everything that adds to a creature's printed power/toughness: counters, the Horde bonus or the Survivor's own
+ * modifier, and other cards' text. */
+export function ptBonus(s, db, c) {
+  const k = c.counters || 0, side = c.owner ? seatOf(s, c.owner)?.mod : null, a = s.anthem || 0;
+  const tb = textBonus(s, db, c);
+  return { p: k + (c.owner ? side?.p || 0 : a) + tb.p, t: k + (c.owner ? side?.t || 0 : a) + tb.t };
+}
+/** The bonuses on a creature in words, for its hover preview: [{ p, t, label }]. */
+export function bonusParts(s, db, c) {
+  const out = [], mod = c.owner && seatOf(s, c.owner)?.mod;
+  if (!c.owner && s.anthem) out.push({ p: s.anthem, t: s.anthem, label: 'Horde bonus' });
+  if (mod && (mod.p || mod.t)) out.push({ p: mod.p || 0, t: mod.t || 0, label: 'your modifier' });
+  for (const x of textBonus(s, db, c).parts) out.push({ p: x.p, t: x.t, label: `from ${x.name}` });
+  return out;
+}
+
+// Power and toughness with +1/+1 counters, the Horde bonus or the Survivor's modifier, and other cards' text.
 export function power(s, db, c) {
   const d = face(db, c);
-  const p = parseInt(d.power), t = parseInt(d.toughness);
-  return {
-    p: (isNaN(p) ? 0 : p) + c.counters + (c.owner ? 0 : s.anthem),
-    t: (isNaN(t) ? 0 : t) + c.counters + (c.owner ? 0 : s.anthem),
-    raw: d.power != null,
-  };
+  const p = parseInt(d.power), t = parseInt(d.toughness), b = ptBonus(s, db, c);
+  return { p: (isNaN(p) ? 0 : p) + b.p, t: (isNaN(t) ? 0 : t) + b.t, raw: d.power != null };
 }
 
 /* ---------- entering with counters, and creatures with 0 toughness ---------- */
@@ -124,7 +266,11 @@ function noToughness(s, db, c, extra = 0) {
  * text (an Army token, a Germ) isn't killed as it enters: its counters come from another card. */
 export function settleBoard(prev, s, db) {
   const counters = [], die = [], unknown = [];
-  const sides = [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)];
+  const sides = sidesOf(s);
+  // A lord leaving or arriving, or a changed modifier, can take a creature's toughness to 0: only then is it worth comparing.
+  const gives = st => sidesOf(st).some(zs => zs.battlefield.some(id => st.cards[id] && givenBy(db, st.cards[id]).length));
+  const mods = st => Object.values(st.seats || {}).map(x => `${x.id}:${x.mod?.p || 0}/${x.mod?.t || 0}`).join();
+  const shifts = prev !== s && (mods(prev) !== mods(s) || gives(prev) || gives(s));
   for (const zs of sides) for (const id of zs.battlefield) {
     const c = s.cards[id], was = prev.cards[id];
     if (!c) continue;
@@ -134,9 +280,7 @@ export function settleBoard(prev, s, db) {
       if (e?.n) counters.push([id, e.n]);
       const printed = parseInt(face(db, c).toughness);
       if ((e || printed > 0) && noToughness(s, db, c, e?.n || 0)) die.push(id);
-    } else if (was.counters !== c.counters || !!was.flipped !== !!c.flipped || (!c.owner && prev.anthem !== s.anthem)) {
-      if (noToughness(s, db, c)) die.push(id);
-    }
+    } else if ((was.counters !== c.counters || !!was.flipped !== !!c.flipped || (!c.owner && prev.anthem !== s.anthem) || (shifts && power(prev, db, was).t > 0)) && noToughness(s, db, c)) die.push(id);
   }
   return { counters, die, unknown };
 }

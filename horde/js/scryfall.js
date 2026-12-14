@@ -1,6 +1,6 @@
 // Card data from Scryfall (https://scryfall.com/docs/api), cached in localStorage.
-const KEY = 'horde.scryfall.v3'; // v3: back faces of double-faced cards, loyalty
-try { localStorage.removeItem('horde.scryfall.v2'); } catch {}
+const KEY = 'horde.scryfall.v4'; // v4: colors (v3: back faces of double-faced cards, loyalty)
+try { for (const v of ['v2', 'v3']) localStorage.removeItem('horde.scryfall.' + v); } catch {}
 export const db = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
 // Set when the card data no longer fits in this browser's storage (it still works for this visit).
 export let dbSaveFailed = false;
@@ -26,6 +26,7 @@ export function slim(c) {
     power: c.power ?? f0.power ?? null,
     toughness: c.toughness ?? f0.toughness ?? null,
     cmc: c.cmc || 0,
+    colors: c.colors ?? f0.colors ?? null,         // for "white creatures you control get…"
     img: iu.normal || null, large: iu.large || iu.normal || null, art: iu.art_crop || null,
     token: /token/i.test(c.layout || '') || /\bToken\b/.test(c.type_line || ''),
     // Tokens this card creates, from Scryfall's related-cards list.
