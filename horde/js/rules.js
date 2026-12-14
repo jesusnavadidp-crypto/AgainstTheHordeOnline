@@ -23,9 +23,9 @@ export function face(db, c) {
   return c?.flipped ? { ...d, ...d.back } : { ...d, name: d.name.split(' // ')[0] };
 }
 
-// Keyword on the card's own keyword line (e.g. "Flying, haste").
+// Keyword on the card's own keyword line (e.g. "Flying, haste"), or given until end of turn (PUMP).
 export function hasKw(db, c, kw) {
-  return new RegExp(`^(?:[\\w' -]+, )*${kw}\\b`, 'im').test(face(db, c).text || '');
+  return !!c?.eot?.kw?.includes(kw) || new RegExp(`^(?:[\\w' -]+, )*${kw}\\b`, 'im').test(face(db, c).text || '');
 }
 
 // Keyword abilities players can switch (see KW and SIDE_KW in game.js). A side's setting: true (Active,
@@ -129,7 +129,7 @@ export function givenBy(db, c) {
 const setBy = own => { const b = own.find(x => !x.self) || own.nums; return b ? { p: b.p, t: b.t, ...(b.per && { per: b.per, on: b.on }) } : { p: 1, t: 1 }; };
 /** The +N/+N a card's own setting would give ("all"/"other"): its text's numbers if any, else +1/+1. */
 export const boostValues = (db, c) => setBy(readBoosts(db, c));
-const sidesOf = s => [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)];
+export const sidesOf = s => [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)];
 // Whether creature `c` (on the table, face `f`) is one of the things a boost names.
 function fits(db, c, f, filter) {
   if (!filter) return true;
@@ -140,13 +140,13 @@ function fits(db, c, f, filter) {
       case 'sub': return changeling || subs.includes(a[1]) || subs.includes(a[2]);
       case 'token': return !!c.token;
       case 'nontoken': return !c.token;
-      case 'color': return !!f.colors?.includes(a[1]);
+      case 'color': return a[1] ? !!f.colors?.includes(a[1]) : f.colors?.length === 0;
       default: return new RegExp(`\\b${a[1]}\\b`).test(type.split('—')[0]);
     }
   }));
 }
 // Whether the subject `b` of card `src` covers creature `c` (face `f`).
-const reaches = (db, src, c, f, b) => !(b.self && src.id !== c.id) && !(b.other && src.id === c.id)
+export const reaches = (db, src, c, f, b) => !(b.self && src.id !== c.id) && !(b.other && src.id === c.id)
   && !(b.who === 'you' ? (src.owner || '') !== (c.owner || '') : b.who === 'opp' && !src.owner === !c.owner)
   && fits(db, c, f, b.filter);
 /** What the battlefield's permanents give creature `c` by their text (or their BOOST setting):
@@ -174,14 +174,15 @@ export function textBonus(s, db, c) {
  * modifier, and other cards' text. */
 export function ptBonus(s, db, c) {
   const k = c.counters || 0, side = c.owner ? seatOf(s, c.owner)?.mod : null, a = s.anthem || 0;
-  const tb = textBonus(s, db, c);
-  return { p: k + (c.owner ? side?.p || 0 : a) + tb.p, t: k + (c.owner ? side?.t || 0 : a) + tb.t };
+  const tb = textBonus(s, db, c), e = c.eot;
+  return { p: k + (c.owner ? side?.p || 0 : a) + tb.p + (e?.p || 0), t: k + (c.owner ? side?.t || 0 : a) + tb.t + (e?.t || 0) };
 }
 /** The bonuses on a creature in words, for its hover preview: [{ p, t, label }]. */
 export function bonusParts(s, db, c) {
   const out = [], mod = c.owner && seatOf(s, c.owner)?.mod;
   if (!c.owner && s.anthem) out.push({ p: s.anthem, t: s.anthem, label: 'Horde bonus' });
   if (mod && (mod.p || mod.t)) out.push({ p: mod.p || 0, t: mod.t || 0, label: 'your modifier' });
+  if (c.eot?.p || c.eot?.t) out.push({ p: c.eot.p, t: c.eot.t, label: 'until end of turn' });
   for (const x of textBonus(s, db, c).parts) out.push({ p: x.p, t: x.t, label: `from ${x.name}` });
   return out;
 }
@@ -251,7 +252,7 @@ export function settleBoard(prev, s, db) {
       if (e?.n) counters.push([id, e.n]);
       const printed = parseInt(face(db, c).toughness);
       if ((e || printed > 0) && noToughness(s, db, c, e?.n || 0)) die.push(id);
-    } else if ((was.counters !== c.counters || !!was.flipped !== !!c.flipped || (!c.owner && prev.anthem !== s.anthem) || (shifts && power(prev, db, was).t > 0)) && noToughness(s, db, c)) die.push(id);
+    } else if ((was.counters !== c.counters || (was.eot?.t || 0) !== (c.eot?.t || 0) || !!was.flipped !== !!c.flipped || (!c.owner && prev.anthem !== s.anthem) || (shifts && power(prev, db, was).t > 0)) && noToughness(s, db, c)) die.push(id);
   }
   return { counters, die, unknown };
 }

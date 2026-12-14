@@ -3,7 +3,8 @@
 import { autoLane, showsSick } from './rules.js';
 
 // Abilities and bonus settings made by hand keep a card out of a stack, and so does being a copy (of what: what it really is underneath).
-const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '') + (c.boost ? '|b:' + c.boost : '') + (c.copy ? '|copy:' + c.copy.ref : '');
+const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '') + (c.boost ? '|b:' + c.boost : '') + (c.copy ? '|copy:' + c.copy.ref : '')
+  + (c.eot ? '|eot:' + JSON.stringify(c.eot) : '');
 
 // The stack a battlefield card belongs to, or null if it never stacks. Horde tokens stack; on a Survivor
 // board (`seat`: its id) tokens and lands do, per lane. Cards differing in anything shown stay apart; with the
@@ -19,8 +20,8 @@ export function stackKey(db, c, seat, s = null) {
   return `${c.ref}|${+c.tapped}|${c.counters}|${+c.attacking}|${+c.blocked}|${+!!c.flipped}|${kwKey(c)}${sick}`;
 }
 
-// Stacks that differ only in their counters are one family: they sit together, each card where it was (see inPlace).
-export const familyKey = (db, c, seat, s = null) => stackKey(db, { ...c, counters: 0, marks: 0 }, seat, s);
+// Stacks that differ only in their counters or a bonus until end of turn are one family: they sit together, each card where it was (see inPlace).
+export const familyKey = (db, c, seat, s = null) => stackKey(db, { ...c, counters: 0, marks: 0, eot: undefined }, seat, s);
 
 /** A lane's piles ({ ids, family }) so that a counter doesn't move its card: a family's piles sit where its first one is,
  * in the order of `list`, the battlefield. Piles without a family stay where they are. */

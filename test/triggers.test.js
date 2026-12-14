@@ -1,0 +1,177 @@
+// Triggered abilities: reading them from card text, and which ones an action sets off.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newTriggers, readTriggers, triggerOf } from '../horde/js/triggers.js';
+import { validAction } from '../horde/js/actions.js';
+import { reduce } from '../horde/js/game.js';
+import { card, game, idOf, idsOf, run, skipSetup, token } from './helpers.js';
+
+const CRE = 'Creature — Zombie';
+const read = (text, type = CRE, name = 'Grim, the Test') => readTriggers(text, type, name);
+const brief = t => [t.when, t.effect];
+
+test('a card\'s own events, under any of its names', () => {
+  assert.deepEqual(read('When this creature enters, draw a card.').map(brief), [['enters', 'draw a card.']]);
+  assert.deepEqual(read('When Grim enters, draw a card.').map(brief), [['enters', 'draw a card.']]);
+  assert.deepEqual(read('Whenever Grim, the Test attacks, draw a card.').map(brief), [['attacks', 'draw a card.']]);
+  assert.deepEqual(read('When this creature dies, draw a card.\nWhenever this creature is dealt damage, you gain 1 life.').map(t => t.when), ['dies', 'damaged']);
+  assert.deepEqual(read('Whenever this creature deals combat damage to a player, draw a card.').map(t => t.when), ['hits']);
+  assert.deepEqual(read('When you cast this spell, draw four cards.').map(t => [t.when, t.subj]), [['cast', null]]);
+  assert.deepEqual(read('Whenever this creature enters or attacks, create two 2/2 black Zombie creature tokens.').map(t => t.when), ['enters', 'attacks']);
+  assert.deepEqual(read('Enrage — Whenever this creature is dealt damage, proliferate. (Reminder.)')[0],
+    { when: 'damaged', subj: null, effect: 'proliferate.', line: 'Enrage — Whenever this creature is dealt damage, proliferate.' });
+});
+
+test('the effect is the printed text: a token with the card\'s own name keeps it', () => {
+  assert.equal(readTriggers('When this creature dies, create two 1/1 green Ooze creature tokens.', 'Token Creature — Ooze', 'Ooze')[0].effect, 'create two 1/1 green Ooze creature tokens.');
+});
+
+test('other cards\' events: who, what kind, once for many', () => {
+  const s = t => { const { subj, once } = read(t)[0]; return { ...subj, ...(once && { once }) }; };
+  assert.deepEqual(s('Whenever another creature you control enters, draw a card.'), { other: true, who: 'you', filter: null, creature: true });
+  assert.deepEqual(s('Whenever this creature or another Zombie dies, each opponent loses 1 life.'), { other: true, who: 'all', filter: [[['sub', 'zombie', 'zombie']]], self: true });
+  assert.deepEqual(s('Whenever another nontoken creature you control dies, draw a card.').filter, [[['nontoken']]]);
+  assert.deepEqual(s('Whenever another colorless creature you control enters, draw a card.').filter, [[['color', '']]]);
+  assert.equal(s('Whenever a creature an opponent controls dies, that player loses 2 life.').who, 'opp');
+  assert.equal(s('Whenever a Kraken, Leviathan, Octopus, or Serpent you control deals combat damage to a player, draw a card.').filter.length, 4);
+  assert.equal(s('Whenever one or more tokens you control enter, draw a card.').once, true);
+  assert.equal(s('Whenever you attack, draw a card.').once, true);
+  assert.equal(s('Whenever a creature you control with defender enters, draw a card.').kw, 'defender');
+  assert.deepEqual(s('Whenever a land you control enters, draw a card.').filter, [[['type', 'land']]]);
+  assert.deepEqual(s('Whenever an opponent casts an instant or sorcery spell, draw a card.').filter, [[['type', 'instant']], [['type', 'sorcery']]]);
+  assert.equal(s('Whenever you cast a noncreature spell, draw a card.').not, 'creature');
+});
+
+test('steps of the turn', () => {
+  const t = x => { const e = read(`At the beginning of ${x}, draw a card.`)[0]; return [e.when, e.turn]; };
+  assert.deepEqual(['your upkeep', 'each upkeep', 'each player\'s upkeep', 'your end step', 'the end step', 'each combat', 'combat on your turn'].map(t),
+    [['upkeep', 'you'], ['upkeep', 'each'], ['upkeep', 'each'], ['end', 'you'], ['end', 'each'], ['combat', 'each'], ['combat', 'you']]);
+});
+
+test('keyword abilities stand for their text; spells are one entry without their casting lines', () => {
+  assert.deepEqual(read('Trample, annihilator 2').map(t => [t.when, t.line]), [['attacks', 'Annihilator 2: defending player sacrifices two permanents of their choice']]);
+  assert.deepEqual(read('Flying\nIngest (Whenever…)').map(t => t.when), ['hits']);
+  assert.deepEqual(read('Create a 4/4 green Beast creature token.\nFlashback {2}{G}', 'Sorcery').map(brief), [['spell', 'Create a 4/4 green Beast creature token.']]);
+  assert.deepEqual(read('Stomp\nStomp deals 2 damage.', 'Creature — Giant // Instant — Adventure'), []);
+  assert.equal(read('Whenever you cast a spell, choose one —\n• Draw a card.\n• You gain 2 life.')[0].effect, 'choose one —\n• Draw a card.\n• You gain 2 life.');
+});
+
+test('left out: what isn\'t understood or tracked, quoted abilities, mana and haste', () => {
+  for (const t of ['Whenever this creature becomes the target of a spell, sacrifice it.', 'Whenever a creature of the chosen type dies, draw a card.',
+    'Creatures you control have "Whenever this creature attacks, draw a card."', 'Whenever this creature attacks, add {R}.', 'Whenever another creature you control enters, it gains haste until end of turn.',
+    'Firebending 2', 'Creatures you control have annihilator 1.', 'Draw a card.', '']) assert.deepEqual(read(t), [], t);
+});
+
+/* ---------- events ---------- */
+const DB = {
+  zombie: { name: 'Zombie', type: 'Token Creature — Zombie', text: '', power: '2', toughness: '2', colors: ['B'] },
+  watcher: { name: 'Watcher', type: CRE, power: '2', toughness: '4', colors: ['B'],
+    text: 'Whenever another creature you control enters, draw a card.\nWhenever another creature dies, each opponent loses 1 life.\nWhenever a creature you control attacks, draw a card.' },
+  brood: { name: 'Brood', type: CRE, power: '3', toughness: '3', colors: [],
+    text: 'When this creature enters, draw a card.\nWhen this creature dies, draw a card.\nWhenever this creature attacks, draw a card.\nWhenever this creature is dealt damage, draw a card.\nWhenever this creature deals combat damage to a player, draw a card.\nWhen you cast this spell, draw a card.' },
+  clock: { name: 'Clock', type: 'Enchantment', text: 'At the beginning of your upkeep, draw a card.\nAt the beginning of each upkeep, draw a card.\nAt the beginning of your end step, draw a card.\nAt the beginning of each combat, draw a card.' },
+  bolt: { name: 'Bolt', type: 'Sorcery', text: 'Draw a card.' }, forest: { name: 'Forest', type: 'Basic Land — Forest', text: 'Whenever this land enters, draw a card.' },
+};
+const CR = { creature: true };
+// What action `a` sets off on `s`: ['name when ×n', …], and the state after it. Every item must be one the room server takes.
+function fire(s, a) {
+  const t = reduce(s, a), items = newTriggers(s, t, DB, a);
+  if (items.length) assert.ok(validAction({ t: 'TRIGGER', items }), JSON.stringify(items));
+  assert.deepEqual(JSON.parse(JSON.stringify(items)), items);
+  return { t, items, said: items.map(x => `${x.name} ${x.when}${x.i ? ' ' + x.i : ''} ×${x.srcs.length}`) };
+}
+// The Horde with these cards on its battlefield, and Survivor "me" with theirs, as END_SURVIVOR_TURN left it.
+function table(horde, mine = []) {
+  let s = game([...horde, token('zombie')]);
+  s = run(s, { t: 'SEAT_DECK', seat: 'me', name: 'Me', entries: [...mine, card('bolt', { spell: true }), card('forest'), card('brood', CR)].map(e => ({ ...e, section: 'main' })), hand: 0 });
+  s = run(s, { t: 'MOVE', ids: s.zones.library.slice(0, horde.length), to: 'battlefield' }, { t: 'MOVE', ids: s.seats.me.zones.library.slice(0, mine.length), to: 'battlefield' });
+  return skipSetup(s);
+}
+const toCombat = (s, ids) => fire(run(s, { t: 'START_HORDE_TURN' }, { t: 'PHASE', phase: 'main' }), { t: 'BEGIN_COMBAT', ids });
+
+test('entering: the card itself and those that watch, once per card, tokens included', () => {
+  const s = table([card('watcher', CR)]);
+  assert.deepEqual(fire(s, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 3, creature: true }).said, ['watcher enters ×3']);
+  const two = fire(table([card('brood', CR)]), { t: 'CREATE', ref: 'brood', name: 'Brood', n: 2, creature: true });
+  assert.deepEqual(two.said, ['Brood enters ×2']);
+  assert.equal(fire(s, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 3, creature: true }).items[0].of.length, 3);
+  // Not the other side's cards.
+  assert.deepEqual(fire(table([card('watcher', CR)], [card('watcher', CR)]), { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 1, creature: true, owner: 'me' }).items.map(x => x.owner), ['me']);
+});
+
+test('dying: to the graveyard, or a token gone by dying; not by exile, the hand, or a change of control', () => {
+  let s = table([card('watcher', CR), card('brood', CR)]);
+  const b = idOf(s, 'brood');
+  assert.deepEqual(fire(s, { t: 'MOVE', ids: [b], to: 'graveyard' }).said, ['brood dies 1 ×1', 'watcher dies 1 ×1']);
+  for (const to of ['exile', 'hand']) assert.deepEqual(fire(s, { t: 'MOVE', ids: [b], to }).said, [], to);
+  assert.deepEqual(fire(s, { t: 'TAKE', ids: [b], seat: 'me', to: 'battlefield' }).said, []);
+  s = run(s, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 2, creature: true });
+  const z = idsOf(s, 'Zombie').filter(id => s.zones.battlefield.includes(id));
+  assert.deepEqual(fire(s, { t: 'MOVE', ids: z, to: 'graveyard' }).said, ['watcher dies 1 ×2']);
+  assert.deepEqual(fire(s, { t: 'SBA', ids: z }).said, ['watcher dies 1 ×2']);
+  assert.deepEqual(fire(s, { t: 'MOVE', ids: z, to: 'exile' }).said, []);
+  // Dying together, they see each other.
+  assert.deepEqual(fire(s, { t: 'SBA', ids: [idOf(s, 'watcher'), ...z] }).said, ['watcher dies 1 ×2']);
+});
+
+test('the Horde attacks, hits and is blocked', () => {
+  const s = table([card('brood', CR), card('watcher', CR)], [card('zombie', CR)]), [b, w] = s.zones.battlefield, z = s.seats.me.zones.battlefield[0];
+  const { t, said } = toCombat(s, [b, w]);
+  assert.deepEqual(said, ['brood attacks 2 ×1', 'watcher attacks 2 ×2']);
+  assert.deepEqual(fire(t, { t: 'CREATE', ref: 'brood', name: 'Brood', n: 1, creature: true, tapped: true, attacking: true }).items.map(x => x.when), ['enters', 'enters']);
+  assert.deepEqual(fire(t, { t: 'END_COMBAT', damage: 5 }).said, ['brood hits 4 ×1']);
+  const bl = run(t, { t: 'BLOCK', ids: [b], v: true, by: z });
+  assert.deepEqual(fire(bl, { t: 'END_COMBAT', damage: 2, kill: [z] }).said, ['watcher dies 1 ×1', 'brood damaged 3 ×1']);
+});
+
+test('the Survivors attack, cast and play lands', () => {
+  let s = table([], [card('brood', CR)]);
+  const b = s.seats.me.zones.battlefield[0];
+  assert.deepEqual(fire(run(s, { t: 'PHASE', phase: 'survivors' }), { t: 'SURVIVOR_ATTACK', ids: [b], damage: 3 }).items.map(x => [x.when, x.owner]), [['attacks', 'me'], ['hits', 'me']]);
+  s = run(s, { t: 'SEAT_DRAW', seat: 'me', n: 3 });
+  const [bolt, forest, brood] = s.seats.me.zones.hand;
+  assert.deepEqual(fire(s, { t: 'MOVE', ids: [bolt], to: 'battlefield' }).said, ['bolt spell ×1']);
+  assert.deepEqual(fire(s, { t: 'MOVE', ids: [forest], to: 'battlefield' }).said, ['forest enters ×1']);
+  assert.deepEqual(fire(s, { t: 'MOVE', ids: [brood], to: 'battlefield' }).said, ['brood cast 5 ×1', 'brood enters ×1']);
+});
+
+test('the Horde casts; its spell does its work once it resolves', () => {
+  let s = run(skipSetup(game([card('brood', CR), card('bolt', { spell: true }), token('zombie')])), { t: 'START_HORDE_TURN' }, { t: 'REVEAL' }, { t: 'REVEAL' });
+  const c = fire(s, { t: 'CAST_REVEALED' });
+  assert.deepEqual(c.said, ['brood cast 5 ×1', 'brood enters ×1']);
+  const id = c.t.zones.stack[0];
+  assert.deepEqual(fire(c.t, { t: 'RESOLVE_STACK', id }).said, ['bolt spell ×1']);
+  assert.deepEqual(fire(c.t, { t: 'RESOLVE_STACK', id, countered: true }).said, []);
+});
+
+test('upkeep, combat and end step, each side\'s own', () => {
+  const s = table([card('clock')]), clock = s.zones.battlefield;
+  assert.deepEqual(fire(s, { t: 'START_HORDE_TURN' }).said, ['clock upkeep ×1', 'clock upkeep 1 ×1']);
+  const c = toCombat(s, []);
+  assert.deepEqual(c.said, ['clock combat 3 ×1']);
+  const e = fire(c.t, { t: 'END_COMBAT', damage: 0 });
+  assert.deepEqual(e.said, ['clock end 2 ×1', 'clock upkeep 1 ×1']);                      // then the Survivors' upkeep, "each" only
+  assert.deepEqual(fire(e.t, { t: 'STEP', step: 'combat', from: 'main1' }).said, ['clock combat 3 ×1']);
+  assert.deepEqual(fire(e.t, { t: 'END_SURVIVOR_TURN' }).said, []);
+  const mine = run(table([], [card('clock')]), { t: 'START_HORDE_TURN' }, { t: 'PHASE', phase: 'combat' }, { t: 'END_COMBAT', damage: 0 });
+  assert.deepEqual(fire(mine, { t: 'END_SURVIVOR_TURN' }).said, ['clock end 2 ×1']);
+  assert.ok(clock.length);
+});
+
+test('nothing for face-down cards, taps, counters, or an action that did nothing', () => {
+  const s = table([card('watcher', CR)]), [w] = s.zones.battlefield;
+  for (const a of [{ t: 'TAP', ids: [w], v: true }, { t: 'COUNTER', ids: [w], d: 1 }, { t: 'FLIP', ids: [w] }, { t: 'TRIGGER_DONE', ids: [1] }]) assert.deepEqual(fire(s, a).said, [], a.t);
+  const down = run(s, { t: 'FLIP', ids: [w] });
+  assert.deepEqual(fire(down, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 1, creature: true }).said, []);
+  assert.deepEqual(fire(down, { t: 'MOVE', ids: [w], to: 'graveyard' }).said, []);
+});
+
+test('an item leads back to its text; odd states and missing card data are quiet', () => {
+  const s = table([card('watcher', CR)]), { items, t } = fire(s, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 1, creature: true });
+  assert.equal(triggerOf(DB, items[0]).line, 'Whenever another creature you control enters, draw a card.');
+  assert.equal(triggerOf({}, items[0]), null);
+  assert.deepEqual(newTriggers(s, t, {}, { t: 'CREATE' }), []);
+  assert.deepEqual(newTriggers(null, t, DB, { t: 'CREATE' }), []);
+  const old = structuredClone(s); delete old.seats; delete old.sTurn; delete old.zones.stack;
+  assert.doesNotThrow(() => newTriggers(old, t, DB, { t: 'CREATE' }));
+});

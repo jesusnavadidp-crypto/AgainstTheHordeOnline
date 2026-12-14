@@ -87,7 +87,7 @@
     <div class="spot-title" id="spot-title"></div>
     <div class="row" id="reveal-lane"></div>
     <div class="row" id="stack-lane"></div>
-    <div class="spot-help" id="spot-help">Apply the spell's effect, then mark it resolved.</div>
+    <div class="spot-help" id="spot-help">Mark each spell resolved: what it does then shows in the To do tab.</div>
   </div>
 </main>
 
@@ -138,13 +138,17 @@
 </footer>
 
 <!-- The side panel: a "<" handle on the right edge opens it on hover (sidepanel.js). One <section data-tab> per tab. -->
-<button class="sp-handle" id="sp-handle" aria-controls="side-panel" aria-expanded="false" title="Tokens, abilities, log and shortcuts"><span class="sp-chev">‹</span></button>
+<button class="sp-handle" id="sp-handle" aria-controls="side-panel" aria-expanded="false" title="To do, tokens, abilities, log and shortcuts"><span class="sp-chev">‹</span><span class="td-badge" id="td-badge" hidden></span></button>
 <aside class="side-panel" id="side-panel" aria-label="Side panel">
   <div class="sp-head">
     <nav class="sp-tabs" id="sp-tabs" role="tablist"></nav>
     <button class="sp-btn sp-pin" id="sp-pin" aria-pressed="false" title="Keep the panel open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2h-5v6l-1 1-1-1v-6H6v-2l4-4z"/></svg></button>
     <button class="sp-btn" id="sp-close" title="Close (Esc)">✕</button>
   </div>
+  <section class="sp-tab" data-tab="todo">
+    <div class="td-top"><p class="td-sub" id="td-sub"></p><button class="td-link" id="td-skipall" hidden>Skip all</button></div>
+    <div class="td-list" id="td-list"></div>
+  </section>
   <section class="sp-tab" data-tab="tokens">
     <label class="toggle tok-persist"><input type="checkbox" id="tok-persist"> Destroyed tokens go to the graveyard</label>
     <div class="seg tok-owner" id="tok-owner"><button data-owner="horde" class="on">For the Horde</button><button data-owner="me">For me</button></div>
@@ -153,6 +157,13 @@
     <div id="token-list"></div>
   </section>
   <section class="sp-tab" data-tab="abilities">
+    <div class="kw-side td-remind" id="td-remind">
+      <div class="kw-who"><b>To do reminders</b><small>only on your screen</small></div>
+      <div class="kw-row"><span class="kw-name">The Horde&rsquo;s cards</span>
+        <div class="kw-seg two" role="radiogroup" aria-label="The Horde's cards" data-pref="horde"><button type="button" role="radio" data-v="1">On</button><button type="button" role="radio" data-v="0">Off</button></div></div>
+      <div class="kw-row"><span class="kw-name">My cards</span>
+        <div class="kw-seg two" role="radiogroup" aria-label="My cards" data-pref="mine"><button type="button" role="radio" data-v="1">On</button><button type="button" role="radio" data-v="0">Off</button></div></div>
+    </div>
     <p class="drawer-sub">Auto follows each card&rsquo;s text. Active or Inactive applies to every creature on that side, including ones that arrive later. The last change wins: a side change resets card switches, and you can still switch a card afterwards (right click it).</p>
     <div class="kw-sides" id="kw-sides"></div>
   </section>
@@ -167,6 +178,7 @@
       <p><kbd>Esc</kbd><span>Close menus and panels, or clear the selection</span></p>
       <p><kbd>N</kbd><span>Draw a card (your deck)</span></p>
       <p><kbd>U</kbd><span>Untap all your permanents</span></p>
+      <p><kbd>J</kbd><span>To do: abilities and spells waiting</span></p>
       <p><kbd>K</kbd><span>Tokens panel</span> </p>
       <p><kbd>L</kbd><span>Game log</span></p>
       <p><kbd>?</kbd><span>This list</span></p>

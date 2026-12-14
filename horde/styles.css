@@ -1282,7 +1282,7 @@ body:has(#setup:not(.off)) .sp-handle { display: none; }
 .kw-seg button.on { color: var(--bg0); font-weight: 700; }
 .kw-seg button:disabled { cursor: default; }
 .kw-seg button:focus-visible { outline: 2px solid var(--gold2); outline-offset: 1px; }
-/* pinned on a wide screen: the panel gets its own column instead of covering the board */
+/* pinned, or To do opened by the game, on a wide screen: the panel gets its own column instead of covering the board */
 @media (min-width: 1280px) {
   body.sp-docked .table, body.sp-docked .dock, body.sp-docked .hud { margin-right: var(--sp-w); }
   body.sp-docked .side-panel.on { box-shadow: none; }
@@ -1361,3 +1361,65 @@ body:has(#setup:not(.off)) .sp-handle { display: none; }
   .dig-foot { gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .dig-c { animation: none; transition: none; } .dig-chip { transition: none; } }
+
+/* ---------- To do tab (todo.js): triggered abilities and spells waiting for the players ---------- */
+.td-badge { position: absolute; min-width: 17px; height: 17px; padding: 0 5px; display: grid; place-items: center; border-radius: 999px;
+  font-size: 10.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--bg0);
+  border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); pointer-events: none; }
+.td-badge[hidden] { display: none; }
+.td-badge.pop { animation: td-pop .3s var(--ease); }
+@keyframes td-pop { from { scale: 1.7; } }
+.sp-handle .td-badge { top: 7px; left: 50%; transform: translateX(-50%); }
+.sp-tabs .td-badge { top: 3px; right: 10%; }
+.td-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.td-top:not(:has(#td-skipall:not([hidden]))):not(:has(.td-sub:not(:empty))) { display: none; }
+.td-sub { margin: 0; color: var(--ink3); font-size: 12.5px; }
+.td-link { margin-left: auto; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink2); font-size: 12px; transition: color .15s, background .15s; }
+.td-link[hidden] { display: none; }
+.td-link:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.td-link:disabled { opacity: .4; cursor: default; }
+.td-list { display: flex; flex-direction: column; }
+/* lines are separated by a hairline, not boxed */
+.td-line { display: flex; flex-direction: column; gap: 8px; padding: 12px 2px; }
+.td-line + .td-line { border-top: 1px solid var(--line); }
+.td-line.new { animation: td-in .28s var(--ease); }
+@keyframes td-in { from { opacity: 0; transform: translateY(8px); } }
+.td-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.td-art { flex: none; width: 56px; height: 41px; border-radius: 6px; overflow: hidden; background: var(--bg2); cursor: default; }
+.td-art img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.td-title { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.td-name { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.td-x { color: var(--ink2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.td-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.td-when, .td-who { padding: 1px 8px; border-radius: 999px; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink2);
+  background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.td-text { margin: 0; color: var(--ink2); font-size: 12.5px; line-height: 1.45; -webkit-user-select: text; user-select: text; }
+.td-steps { display: flex; flex-direction: column; gap: 2px; }
+.td-step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 30px; padding: 3px 0; font-size: 13px; }
+.td-step.none .td-lbl { color: var(--ink3); }
+.td-lbl { color: var(--ink); }
+.td-hint { color: var(--ink3); font-size: 11.5px; }
+.td-num { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.td-n { min-width: 30px; padding: 2px 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.td-n.guess { box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 55%, transparent); color: var(--gold2); }
+.td-step .td-num ~ .td-hint { flex-basis: 100%; }
+.td-check { margin: 0; color: var(--ink3); font-size: 11.5px; line-height: 1.4; }
+.td-btns { display: flex; gap: 8px; }
+.td-btns .primary, .td-btns .ghost-btn { min-width: 0; padding: 7px 18px; border-radius: 10px; font-size: 13px; letter-spacing: 0; }
+.td-btns .primary { box-shadow: none; }
+.td-btns .primary:hover:not(:disabled) { transform: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 25%, transparent); }
+.td-btns .ghost-btn { border-color: var(--line); color: var(--ink2); }
+.td-btns button:disabled { opacity: .45; cursor: default; }
+.td-btns .ghost-btn:disabled:hover { background: transparent; }
+.td-remind { margin-bottom: 4px; }
+.kw-seg.two { grid-template-columns: repeat(2, 1fr); }
+.kw-seg.two::before { width: calc((100% - 4px) / 2); }
+.kw-seg.two button { min-width: 48px; }
+@media (max-width: 760px) {
+  .td-art { width: 48px; height: 35px; }
+  .td-btns { gap: 10px; }
+  .td-btns .primary, .td-btns .ghost-btn { flex: 1; padding: 10px 14px; }          /* easy to hit with a thumb */
+  .td-step { min-height: 36px; }
+  .td-step .step { width: 32px; height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .td-line.new, .td-badge.pop { animation: none; } .td-link { transition: none; } }

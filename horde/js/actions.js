@@ -19,6 +19,15 @@ const plain = o => o && typeof o === 'object' && (Object.getPrototypeOf(o) === O
 const pile = p => plain(p) && Object.keys(p).every(k => ['ids', 'to', 'pos'].includes(k)) && idList(p.ids) && p.ids.length >= 1
   && DIG_TO.includes(p.to) && (p.to === 'library' ? p.pos === 'top' || p.pos === 'bottom' : p.pos === undefined);
 const piles = v => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(pile) && v.reduce((n, p) => n + p.ids.length, 0) <= 5000;
+const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end'];
+const TODO_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of'];
+// A line for the To do tab (see triggers.js).
+const todo = x => plain(x) && Object.keys(x).every(k => TODO_KEYS.includes(k)) && str(x.ref, 64) && str(x.name, 200) && CAUSES.includes(x.when)
+  && int(x.i, 0, 50) && seatId(x.owner) && (x.flipped === undefined || bool(x.flipped)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
+  && (x.of === undefined || (idList(x.of) && x.of.length <= 100));
+// Keywords a PUMP may give until end of turn.
+export const PUMP_KW = ['trample', 'flying', 'haste', 'vigilance', 'menace', 'reach', 'lifelink', 'deathtouch', 'first strike', 'double strike',
+  'indestructible', 'infect', 'wither', 'hexproof'];
 const SECTIONS = new Set(['commander', 'main', 'side', 'maybe']);
 const entry = e => e && typeof e === 'object' && str(e.ref, 64) && str(e.name, 200) && (e.section === undefined || SECTIONS.has(e.section))
   && (e.type === undefined || str(e.type, 20));
@@ -26,17 +35,18 @@ const entry = e => e && typeof e === 'object' && str(e.ref, 64) && str(e.name, 2
 // What each field must look like in any action that has it.
 const FIELDS = {
   d: num, damage: num, poison: num,
-  dp: (v, a) => a.t === 'SEAT_MOD' && int(v, -99, 99), dt: (v, a) => a.t === 'SEAT_MOD' && int(v, -99, 99),
+  dp: (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -99, 99), dt: (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -99, 99),
   v: (v, a) => num(v) || bool(v) || (a.t === 'SIDE_KW' && v === null),          // null: Auto
   n: v => int(v, 0, 500), hand: v => int(v, 0, 30), setupLeft: v => int(v, 0, 3),
   ids: idList, order: idList, kill: idList, tap: idList,
   also: (v, a) => idList(v) && v.length <= 20 && a.t === 'BLOCK' && a.by != null,                // further blockers, only with `by`
   id: idOrNull, by: idOrNull, host: idOrNull, target: idOrNull, of: idOrNull,
   area: (v, a) => int(v, 1, 1e7) || (a.t === 'AREA' && v === null),              // null: a new area
-  aura: bool, after: bool, dfc: bool, freeMull: bool,
+  tapped: bool, attacking: bool, aura: bool, after: bool, dfc: bool, freeMull: bool,
   lane: v => [null, 'cre', 'oth', 'land'].includes(v), kind: v => ['loyalty', 'generic'].includes(v),
   to: v => str(v), pos: v => str(v), phase: v => str(v), from: v => str(v), ref: v => str(v), name: v => str(v), msg: v => str(v), deckName: v => str(v),
   seat: seatId, owner: seatId,
+  items: v => Array.isArray(v) && v.length >= 1 && v.length <= 60 && v.every(todo),
   piles, title: v => str(v, 60), open: bool,
   entries: v => Array.isArray(v) && v.length <= 400 && v.every(entry),
   counters: v => Array.isArray(v) && v.length <= 200 && v.every(x => Array.isArray(x) && cardId(x[0]) && num(x[1])),
@@ -55,7 +65,10 @@ const RULES = {
   CREATE: any, CLONE: a => cardId(a.id) && int(a.n, 1, 100), COPY: a => cardId(a.id) && 'of' in a,
   KW: a => cards(a) && KW_TOGGLES.includes(a.kw) && (a.on === null || bool(a.on)),
   BOOST: a => cards(a) && [null, 'all', 'other', 'none'].includes(a.mode),
+  PUMP: a => cards(a) && (a.kw === undefined || (Array.isArray(a.kw) && a.kw.length <= 10 && a.kw.every(k => PUMP_KW.includes(k)))),
   GY_TO_LIBRARY: any,
+  // Triggered abilities waiting for the players (the To do tab)
+  TRIGGER: a => Array.isArray(a.items), TRIGGER_DONE: cards,
   // The Horde's turn and combat
   REVEAL: any, REVEAL_OK: a => int(a.n, 1, 500), DRAW: any, GATHER_CASTS: any, CAST_REVEALED: any, RESOLVE_STACK: any,
   START_HORDE_TURN: any, PHASE: any, BEGIN_COMBAT: cards, ATTACK: cards, BLOCK: cards, END_COMBAT: hits,
@@ -85,6 +98,7 @@ export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHU
  * theirs: only they put cards into them or rename them; anyone manages the Horde's. */
 export function refusal(s, a, me) {
   if (a.t === 'DIG' && a.seat && a.seat !== me) return 'That is another player\'s library';
+  if (a.t === 'TRIGGER_DONE' && (s.todo || []).some(x => x.owner && x.owner !== me && a.ids.includes(x.id))) return 'That is another player\'s card';
   let side;
   if (a.t === 'AREA') side = a.area != null ? areaOf(s, areaKey(a.area))?.side : a.seat;
   else if (a.t === 'AREA_NAME') side = areaOf(s, areaKey(a.area))?.side;

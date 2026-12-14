@@ -5,7 +5,8 @@ import { face, power } from './rules.js';
 // Combat keywords read from the card's own keyword line in its rules text.
 export function keywords(db, c) {
   const t = face(db, c).text || '';
-  const line = name => new RegExp(`^(?:[\\w' -]+, )*${name}\\b`, 'im');
+  const own = name => new RegExp(`^(?:[\\w' -]+, )*${name}\\b`, 'im');
+  const line = name => ({ test: x => own(name).test(x) || !!c?.eot?.kw?.includes(name) });      // or until end of turn (PUMP)
   return {
     wither: line('wither').test(t), deathtouch: line('deathtouch').test(t), trample: line('trample').test(t),
     firstStrike: line('first strike').test(t) || line('double strike').test(t), double: line('double strike').test(t),

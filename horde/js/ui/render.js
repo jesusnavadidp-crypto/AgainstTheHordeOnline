@@ -11,6 +11,7 @@ import { dispatch } from './dispatch.js';
 import { floatNum, toast } from './fx.js';
 import { renderViewer } from './panels.js';
 import { renderPanel } from './sidepanel.js';
+import { watchTodo } from './todo.js';
 import { fitBoards, layoutTable, planStacks } from './layout.js';
 import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers, survivorHasCreature } from './dock.js';
@@ -118,6 +119,7 @@ export function renderAll(prev) {
   renderReveal();
 
   renderPanel();
+  watchTodo(prev);
   if ($('#viewer').classList.contains('on')) renderViewer();
   renderDig();
   $('#btn-undo').disabled = (store.busy && !(revealPending() && !store.online)) || (store.online ? !store.online.canUndo || s.phase === 'horde' : !store.history.length);

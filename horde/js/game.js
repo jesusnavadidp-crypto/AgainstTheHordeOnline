@@ -52,6 +52,8 @@ function migrate(s) {
   s.sTurn ||= 1;
   s.areas ||= {};
   s.nextArea ||= 1;
+  s.todo ||= [];                       // triggered abilities waiting in the To do tab
+  s.nextTodo ||= 1;
   for (const o of [s, ...Object.values(s.seats)]) {
     delete o.autoKw;                   // old "apply abilities from card text" switches: text always counts now
     if (o.allKw) {                     // old "every creature has it" switches: Active now
@@ -100,6 +102,7 @@ export function initState({ deck, entries, opts }) {
     revealSeen: 0,              // how many revealed cards the players have pressed Continue on
     seats: {}, sTurn: 1,        // sTurn counts Survivor turns (setup ones included), for summoning sickness
     areas: {}, nextArea: 1,     // drop areas (see areasOf)
+    todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
     log: [], nextId: 1, startSize: entries.length,
   };
   for (const e of entries) { const id = s.nextId++; s.cards[id] = mkCard(id, e); s.zones.library.push(id); }
@@ -157,6 +160,14 @@ function dropBlocker(s, aid, bid) {
   if (rest.length > 1) a.blockedAlso = rest.slice(1); else delete a.blockedAlso;
   return rest.length;
 }
+// A turn ends: "until end of turn" bonuses wear off, and what still waited in the To do tab has passed.
+// `next`: the Horde's turn follows the Survivors' at once, so what their end step set off stays for it.
+function turnOver(s, next = false) {
+  for (const id in s.cards) delete s.cards[id].eot;
+  s.todo = next ? s.todo.filter(x => x.when === 'end') : [];
+}
+export const TODO_MAX = 60;
+const sameTodo = (x, y) => ['ref', 'when', 'i', 'owner'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
 // Start of a Survivor turn: everyone untaps and draws a card.
 function survivorsUpkeep(s) {
   s.sTurn = (s.sTurn || 1) + 1;
@@ -202,7 +213,7 @@ function put(s, id, to, pos) {
   if (!c) return 'vanish';                          // an Aura token already gone with the creature it was on
   const from = detach(s, id);
   if (from !== to) {
-    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw; delete c.boost;
+    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw; delete c.boost; delete c.eot;
     // A double-faced card is played or cast on the face its player turned up (a Pathway on its
     // back face is that land); anywhere else it goes back to its front face.
     if (!(playFrom(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
@@ -365,6 +376,7 @@ export function reduce(s0, a) {
     }
     case 'START_HORDE_TURN': {
       if (s.phase !== 'horde-ready') break; // two players pressed it at once
+      turnOver(s, true);
       s.turn++; s.phase = 'horde'; s.lastCast = [];
       for (const id of z.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.blockedAlso; delete c.atkTapped; }
       for (const k in s.seats) for (const id of s.seats[k].zones.battlefield) { s.cards[id].attacking = false; s.cards[id].blocking = null; }
@@ -438,6 +450,7 @@ export function reduce(s0, a) {
           (s.deck.poison ? ` Each Survivor exiles the top ${pz} card${pz > 1 ? 's' : ''} of their library face down.` : ''));
       }
       for (const id of z.battlefield) { const c = s.cards[id]; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.blockedAlso; delete c.atkTapped; }
+      turnOver(s);
       s.phase = 'survivors'; s.step = 'main1';
       log(s, `Survivors take ${a.damage} combat damage (life ${s.life}).`);
       survivorsUpkeep(s);
@@ -447,6 +460,7 @@ export function reduce(s0, a) {
       if (!survivorsTurn(s)) break;
       if (a.setupLeft !== undefined && a.setupLeft !== s.setupLeft) break; // a second press of the same button
       unmarkSurvivorAttackers(s);
+      turnOver(s);
       if (s.phase === 'setup') {
         s.setupLeft--;
         log(s, `Survivors end setup turn ${3 - s.setupLeft}.`);
@@ -629,13 +643,16 @@ export function reduce(s0, a) {
     case 'CREATE': {
       const owner = a.owner && seatOf(s, a.owner) ? a.owner : undefined;
       const bf = owner ? s.seats[owner].zones.battlefield : z.battlefield;
+      // "Tapped and attacking": only the Horde's, while it attacks. They never attacked by tapping, so no atkTapped.
+      const attacking = !!a.attacking && !owner && s.phase === 'combat';
       for (let i = 0; i < a.n; i++) {
         const id = s.nextId++;
-        s.cards[id] = mkCard(id, { ref: a.ref, name: a.name, type: 'token', creature: a.creature }, owner);
-        arrive(s, s.cards[id]);
+        const c = s.cards[id] = mkCard(id, { ref: a.ref, name: a.name, type: 'token', creature: a.creature }, owner);
+        arrive(s, c);
+        c.tapped = !!a.tapped; c.attacking = attacking;
         bf.push(id);
       }
-      log(s, `Created ${a.n}× ${a.name} for ${owner ? seatName(s, owner) : 'the Horde'}.`);
+      log(s, `Created ${a.n}× ${a.name} for ${owner ? seatName(s, owner) : 'the Horde'}${attacking ? ', attacking' : a.tapped ? ', tapped' : ''}.`);
       break;
     }
     case 'CLONE': {
@@ -861,6 +878,33 @@ export function reduce(s0, a) {
       log(s, `${names(s, ids)}: ${a.mode === 'all' ? 'gives its bonus to all its side\'s creatures' : a.mode === 'other' ? 'gives its bonus to the other creatures on its side' : a.mode === 'none' ? 'gives no bonus' : 'gives the bonus its text says'}.`);
       break;
     }
+    case 'PUMP': {
+      // +N/+N and keywords until end of turn (c.eot), on top of what the card has had this turn.
+      const ids = [...new Set(a.ids || [])].filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
+      const dp = a.dp || 0, dt = a.dt || 0, kw = a.kw || [];
+      if (!ids.length || (!dp && !dt && !kw.length)) break;
+      const add = (v, d) => Math.max(-999, Math.min(999, (v || 0) + d));
+      for (const id of ids) {
+        const c = s.cards[id], was = c.eot;
+        c.eot = { p: add(was?.p, dp), t: add(was?.t, dt), kw: [...new Set([...was?.kw || [], ...kw])].sort() };
+        if (!c.eot.p && !c.eot.t && !c.eot.kw.length) delete c.eot;
+      }
+      log(s, `${names(s, ids)}: ${[(dp || dt) && signedPT(dp, dt), ...kw].filter(Boolean).join(', ')} until end of turn.`);
+      break;
+    }
+    case 'TRIGGER': {
+      // Triggered abilities for the To do tab. The same one again before it's dealt with counts up on its line.
+      for (const x of a.items || []) {
+        const old = s.todo.find(y => sameTodo(x, y));
+        if (old) {
+          old.srcs = [...old.srcs, ...x.srcs].slice(0, 200);
+          if (x.of || old.of) old.of = [...new Set([...old.of || [], ...x.of || []])].slice(0, 100);
+        } else s.todo.push({ ...x, id: s.nextTodo++ });
+      }
+      if (s.todo.length > TODO_MAX) s.todo = s.todo.slice(-TODO_MAX);
+      break;
+    }
+    case 'TRIGGER_DONE': s.todo = s.todo.filter(x => !(a.ids || []).includes(x.id)); break;
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;
     case 'NOTE': log(s, a.msg); break;
   }

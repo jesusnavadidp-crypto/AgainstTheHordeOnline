@@ -43,6 +43,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
   - One dialog for all of them: two groups (found / the rest), a click moves a card to the other one, and each group has its own destination (top, bottom, bottom in random order, hand, play, graveyard, exile). Nothing is shuffled unless "random order" is picked. One undo step (`DIG`).
   - Cascade and discover skip a Horde library's tokens: a token can't be cast. "Reveal until" counts them.
   - In a room only the player who opened it sees the dialog; the others read the result in the log, which never names hidden cards (scry, surveil).
+- **To do tab (triggers and spells).** When a card's text reacts to something that just happened (it enters, attacks, dies, a spell resolves, an upkeep…), a line appears in the side panel's To do tab (J): the card, its text, and Apply for the part the table understands, with numbers you can change, or Skip. On a screen at least 1280 px wide it opens by itself beside the board when the Horde's cards trigger (after the spells step) and closes when nothing is left; on smaller ones only the badge counts. It never takes over a tab you're using, and never holds up play. What isn't certain (a condition, a target, "may") says "Check the card". Lines left over go when the turn ends. Each player can turn off reminders for the Horde's cards or their own (Abilities tab). How it reads cards: `docs/ABILITIES.md`.
 - **Playing a card puts it in its own lane** (creatures, lands, other), wherever on your board it's dropped; after that, drag it to any lane.
 - **Your hand.** The big card is picked from the pointer's position over the cards' resting places (`ui/handrules.js`, tested), not `:hover`, so the next card is always the next one.
 - **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
@@ -173,7 +174,9 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Cascade, discover, scry, surveil and investigate, from the library menu and from the card's own menu.
 - [x] One list of abilities, so more can be added one by one (`docs/ABILITIES.md`).
 - [x] Bug: adding a counter to one of several identical tokens or lands moved it behind the others.
-- [ ] Go through the abilities the Horde decks use, most common first (counts and a suggested order in `docs/ABILITIES.md`).
+- [x] Triggered abilities and spells: the To do tab reminds of them and applies what it understands (tokens, life, counters, bonuses, mass removal…).
+- [x] Bonuses "until end of turn" end by themselves.
+- [ ] Next abilities: sacrifice and discard (annihilator), targets, "that many" (order in `docs/ABILITIES.md`).
 
 ## Noticed, not yet planned
 

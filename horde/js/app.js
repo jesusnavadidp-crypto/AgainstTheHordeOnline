@@ -12,6 +12,7 @@ import './ui/abilitymenu.js';
 import './ui/menu.js';
 import './ui/panels.js';
 import './ui/sidepanel.js';
+import './ui/todo.js';
 import './ui/layout.js';
 import './ui/handhover.js';
 import './ui/dock.js';
