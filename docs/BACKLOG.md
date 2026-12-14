@@ -152,6 +152,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Menace, with several blockers per attacker.
 - [x] +1/+1 from card text (all or other creatures).
 - [x] Phase bar for the Horde's and the Survivors' turns.
+- [x] Graveyard menu: exile its top N cards (or all), with the menu's amount.
 - [x] Bonuses per counter from card text (Joraga Warcaller, Kangee, Door of Destinies).
 - [x] Summoning sickness shown on creatures; Haste from the side's setting and from other cards counts.
 - [x] Survivors can attack during the three setup turns.

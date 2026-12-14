@@ -392,13 +392,18 @@ function libraryMenu(x, y) {
     ],
   });
 }
-// Graveyard menu: look, or shuffle X random cards back into the library.
+// Graveyard menu: look, exile the top X, or shuffle X random cards back into the library.
 function pickRandom(list, k) { return shuffle(list).slice(0, k); }
 export function graveyardMenu(e, seatId) {
   const zs = seatId ? store.state.seats?.[seatId]?.zones : store.state.zones;
   if (!zs) return;
   const n = zs.graveyard.length;
   const items = [{ label: 'Look at the graveyard', fn: () => openViewer(seatId ? { seat: seatId, zone: 'graveyard' } : 'graveyard') }];
+  // The top cards are the last ones in (any other card: look at the graveyard, then its own menu).
+  if (n) items.push({ label: k => (k >= n && n > 1 ? `Exile all ${n} cards` : `Exile the top ${k > 1 ? k + ' cards' : 'card'}`), fn: k => {
+    const z = seatId ? store.state.seats[seatId].zones : store.state.zones;
+    dispatch({ t: 'MOVE', ids: z.graveyard.slice(-k), to: 'exile' });
+  } });
   if (n) items.push({ label: 'Shuffle at random into the library', hint: 'X cards', fn: k => {
     const z = seatId ? store.state.seats[seatId].zones : store.state.zones;          // read again: it may have changed
     const ids = pickRandom(z.graveyard, Math.min(k, z.graveyard.length));
