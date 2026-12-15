@@ -60,7 +60,7 @@ async function settle(r, a, byHand) {
   for (const [by, ids] of entersTapped(r.before, r.after, db)) {
     await send({ t: 'TAP', ids, v: true });
     const c = r.after.cards[ids[0]];
-    await send({ t: 'NOTE', msg: `${ids.length > 1 ? `${ids.length} cards enter` : `${c?.name || 'A card'} enters`} tapped (${by}).` });
+    await send({ t: 'NOTE', msg: `${ids.length > 1 ? `${ids.length} cards enter` : `${c?.name || 'A card'} enters`} tapped${c?.name === by ? '' : ` (${by})`}.` });
   }
   let before = r.before;
   for (let round = 0; round < 20 && store.state; round++) {

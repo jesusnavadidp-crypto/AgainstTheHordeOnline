@@ -211,7 +211,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Bug: a trampler killed by a first striker still dealt its damage past it.
 - [x] Lifelink gains life in combat and on attacks on the Horde.
 - [x] Auras and Equipment give their printed +N/+N to the creature they're on.
-- [x] "Creatures your opponents control enter tapped" (Kinjalli's Sunwing, Authority of the Consuls, Thalia, Kismet…): they enter tapped, haste or not (`entersTapped` in `rules.js`). A card's own "this land enters tapped" isn't done yet.
+- [x] "Creatures your opponents control enter tapped" (Kinjalli's Sunwing, Authority of the Consuls, Thalia, Kismet…): they enter tapped, haste or not (`entersTapped` in `rules.js`). So do cards that say it of themselves ("This land enters tapped."); with "unless" or "if" it's up to the player.
 - [ ] A real stack: triggers and spells in the rulebook's order, resolved from the top. The design, the open questions and the order of work are in `docs/STACK.md`.
 - [x] The effects engine is split into parts (`effects/`), and a line's steps run strictly one after another, waiting for dialogs ("scry 2, then draw two" drew first). X is counted once per sentence.
 - [x] Cascade triggers when the card is cast, as many times as printed, also for a card found by a cascade.

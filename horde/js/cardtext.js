@@ -195,6 +195,13 @@ export function entersTappedRules(text) {
   return out;
 }
 
+/** Whether a card says it always enters tapped itself ("This land enters tapped."). Not with "unless", "if" or a cost: the player knows. */
+export function selfEntersTapped(text, name = '') {
+  if (!/enters (?:the battlefield )?tapped\./i.test(text || '')) return false;
+  const self = ['this [a-z]+', ...(name ? [name, name.split(',')[0]].map(n => n.toLowerCase().replace(/[^a-z0-9 ]/g, '\\$&')) : [])].join('|');
+  return plain(text).toLowerCase().split('\n').some(l => new RegExp(`^(?:${self}) enters (?:the battlefield )?tapped\\.`).test(l.trim()));
+}
+
 /* ---------- maximum hand size ---------- */
 const HAND_N = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const HAND_WHO = { you: 'you', your: 'you', players: 'all', 'each player': 'all', "each player's": 'all', 'each opponent': 'opp', "each opponent's": 'opp', 'your opponents': 'opp' };
