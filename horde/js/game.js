@@ -1,6 +1,6 @@
 // Pure game state + reducer. Every change is a serializable action, so the
 // same reducer can later run on a server and be broadcast to all players.
-import { STACK_MAX, advance, endOfTurn, migrateStack, push, reorder, settle, takes, topOf } from './stack.js';
+import { STACK_MAX, advance, endOfTurn, migrateStack, pass, push, reorder, settle, takes, topOf } from './stack.js';
 
 export const PILES = ['library', 'graveyard', 'exile'];
 // Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
@@ -903,6 +903,11 @@ export function reduce(s0, a) {
         log(s, a.v ? 'Cards that change what tokens are made apply by themselves.' : 'Cards that change what tokens are made are applied by hand.');
         break;
       }
+      if (a.k === 'auto') {                                 // what needs no choice resolves by itself (ui/stack.js)
+        s.opts.auto = a.v;
+        log(s, a.v ? 'The stack resolves by itself when there is nothing to choose.' : 'The stack waits for a player each time.');
+        break;
+      }
       if (a.k !== 'tokensPersist') break;
       s.opts[a.k] = !!a.v;
       log(s, a.v ? 'Destroyed tokens now go to the graveyard.' : 'Destroyed tokens now cease to exist.');
@@ -1005,11 +1010,13 @@ export function reduce(s0, a) {
       // Resolved: only the top one. Countered or skipped: any.
       const items = s.stack.filter(x => (a.ids || []).includes(x.id) && (a.how || x === topOf(s)));
       s.stack = s.stack.filter(x => !items.includes(x));
+      if (items.length) for (const x of s.stack) delete x.passed;          // everyone may respond again to what is next
       for (const x of items) if (x.kind === 'spell') spellDone(s, x, a.how);
       const skipped = items.filter(x => x.kind !== 'spell');
       if (a.how && skipped.length) log(s, `${a.how === 'countered' ? 'Countered' : 'Skipped'}: ${[...new Set(skipped.map(x => x.name))].join(', ')}.`);
       break;
     }
+    case 'STACK_PASS': pass(s, a); break;
     case 'STACK_ORDER': reorder(s, a.ids || []); break;
     // "At the beginning of the next end step, …": kept until then (triggers.js finds them, STACK_PUSH takes them off).
     case 'DELAY': for (const x of a.items || []) if (s.delayed.length < STACK_MAX) s.delayed.push({ ...x, id: s.nextStack++ }); break;

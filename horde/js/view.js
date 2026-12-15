@@ -339,6 +339,8 @@ export function render(s, db, opts = {}) {
   const raw = entities(s, db);
   for (const cont in raw) document.getElementById(cont).classList.toggle('has-cards', raw[cont].length > 0);
   document.body.classList.toggle('show-spotlight', s.zones.reveal.length + stackCards(s).length > 0);
+  // A Survivor's own spell doesn't cover the board: its player may have to choose something there.
+  document.body.classList.toggle('spot-aside', !s.zones.reveal.length && stackCards(s).every(id => s.cards[id].owner));
   document.body.classList.toggle('show-attack', s.zones.battlefield.some(id => s.cards[id].attacking));
 
   // Build / reuse elements

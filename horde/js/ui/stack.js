@@ -1,15 +1,17 @@
 // Resolving the stack: the top one's next step, again and again, until it's done (what comes next: effects/resolve.js). What a
 // player chose on the screen is kept here until the first step sends it with the game. The tab that shows it: todo.js.
 import { db } from '../scryfall.js';
-import { topOf } from '../stack.js';
-import { nextStep, planLine } from '../effects.js';
+import { started, topOf } from '../stack.js';
+import { mustPass } from '../respond.js';
+import { automatic, nextStep, planLine } from '../effects.js';
 import { mySeat, store } from './store.js';
 import { dispatch, era } from './dispatch.js';
 import { toast } from './fx.js';
 import { runAbility, tokenRef } from './abilitymenu.js';
 import { afterResolve } from './cards.js';
 import { renderAll } from './render.js';
-import { mayAct, pruneChoices, resolvable } from './todorules.js';
+import { $ } from './dom.js';
+import { mayAct, pruneChoices, resolvable, seatFor } from './todorules.js';
 
 let choices = {};                  // item id → { vals, picks, modes, refs } (effects/line.js)
 let working = false;               // something is resolving here
@@ -28,6 +30,7 @@ export function keepChoices() { choices = pruneChoices(choices, store.state?.sta
 export async function resolve(id, byHand = true) {
   if (working || store.busy || !resolvable(store.state)) return false;
   working = true;
+  if (byHand) inRow = 0;
   const now = era.n;
   let undoable = byHand;
   renderAll(store.state);
@@ -54,6 +57,51 @@ export async function resolve(id, byHand = true) {
     return false;
   } finally { working = false; afterResolve(); if (store.state) renderAll(store.state); }
 }
+
+/* =================== passing, and resolving by itself =================== */
+/** The seats the top one waits for (respond.js). */
+export const waitingFor = item => mustPass(store.state, db, item, present());
+/** The seats this player passes for: their own, or offline everyone's. */
+export const myPasses = item => waitingFor(item).filter(seat => !store.online || seat === mySeat());
+export async function pass(id, all = false) {
+  const seats = myPasses(topOf(store.state));
+  inRow = 0;
+  for (const [k, seat] of seats.entries()) await dispatch({ t: 'STACK_PASS', id, seat, ...(all && { all }) }, !k);
+}
+/** Whether it resolves without anyone doing anything: the switch is on, nothing to choose, nobody to wait for. */
+export const byItself = item => store.state.opts.auto !== false && automatic(lineOf(item), item) && !waitingFor(item).length;
+
+// One after another with a pause, so they can be followed; a long run of them goes faster.
+const PAUSE = 500, SPELL_PAUSE = 900, LONGEST = 200;
+let inRow = 0, next = null;         // next: the one whose turn comes: { id, t: its timer }
+export let paused = false;          // the player is dragging one
+export function pauseAuto(on) { paused = on; if (!on) autoResolve(); }
+// In a room one player's tab does it: the owner's, or for the Horde's the first player's. The others step in if it doesn't: a step
+// happens once however many send it.
+function turnToAct(item) {
+  if (!store.online) return 0;
+  const k = present().indexOf(mySeat());
+  return (seatFor(item) === mySeat() ? 0 : Math.max(0, k)) * 1500 + (started(item) && !working ? 1500 : 0);
+}
+const ready = () => {
+  const item = topOf(store.state || {});
+  return item && !working && !paused && !store.busy && resolvable(store.state) && !$('#dig').classList.contains('on') && mine(item) && byItself(item) ? item : null;
+};
+/** After every change: the top one resolves by itself soon, if it can. */
+export function autoResolve() {
+  if (store.state && !store.state.stack.length) inRow = 0;
+  const item = ready();
+  if (next && next.id !== item?.id) { clearTimeout(next.t); next = null; }
+  if (next || !item || inRow > LONGEST) return;
+  const pause = item.kind === 'spell' ? SPELL_PAUSE : inRow < 6 ? PAUSE : inRow < 20 ? PAUSE / 2 : PAUSE / 4;
+  next = { id: item.id, t: setTimeout(() => {
+    next = null;
+    if (ready()?.id !== item.id) { autoResolve(); return; }
+    if (++inRow > LONGEST) { toast('This may go on forever: press Resolve to go on.'); return; }
+    resolve(item.id, false);
+  }, pause + turnToAct(item)) };
+}
+
 /** Resolves the top one, and those like it right under it (`ids`), while nothing has to be chosen. */
 export async function resolveAll(ids) {
   for (const [k, id] of ids.entries()) if (topOf(store.state)?.id !== id || !await resolve(id, !k)) return;

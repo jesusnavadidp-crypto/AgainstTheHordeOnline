@@ -1,5 +1,6 @@
 // What something on the stack says and does: its text, its steps and what each would do now. Pure.
 import { seatOf } from '../game.js';
+import { started } from '../stack.js';
 import { triggerOf } from '../triggers.js';
 import { condition, holds } from './conditions.js';
 import { handSeats, stepsOf } from './hands.js';
@@ -44,6 +45,6 @@ export function planLine(s, db, item, choice = {}) {
   return line;
 }
 const forced = p => !p.upTo && p.need === p.pool.length;
-/** Whether there is nothing to choose and nothing the table isn't sure of: it can resolve by itself. `at`: the step it is at. */
-export const automatic = (line, at = 0) => !!line.gone || (!!line.trig && !line.modal && !line.check
-  && line.plans.slice(at).every(p => !p.ask && !p.guess && (!p.pick || forced(p.pick))));
+/** Whether there is nothing (more) to choose and nothing the table isn't sure of: it can resolve by itself. */
+export const automatic = (line, item) => !!line.gone || (!!line.trig && (started(item) || (!line.modal && !line.check))
+  && line.plans.slice(item.at).every(p => !p.ask && !p.guess && (!p.pick || forced(p.pick))));

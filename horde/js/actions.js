@@ -65,7 +65,7 @@ const FIELDS = {
   seat: seatId, owner: seatId,
   items: v => Array.isArray(v) && v.length >= 1 && v.length <= 500 && v.every(waiting),
   acts: (v, a) => a.t === 'STACK_STEP' && Array.isArray(v) && v.length <= 200 && v.every(x => STEP_ACTIONS.has(x?.t) && validAction(x)),
-  at: v => int(v, 0, 200), run: v => int(v, 0, 200), more: bool, side: v => ['horde', 'survivors'].includes(v), how: v => ['countered', 'skipped'].includes(v),
+  at: v => int(v, 0, 200), run: v => int(v, 0, 200), more: bool, all: bool, side: v => ['horde', 'survivors'].includes(v), how: v => ['countered', 'skipped'].includes(v),
   vals: byStep(num), picks: byStep(v => idList(v) && v.length <= 500), modes: v => Array.isArray(v) && v.length <= 20 && v.every(k => int(k, 0, 20)),
   plus: (v, a) => ['CREATE', 'CLONE'].includes(a.t) && plus(v), why: v => str(v, 300),
   piles, title: v => str(v, 60), open: bool,
@@ -89,7 +89,7 @@ const RULES = {
   PUMP: a => cards(a) && (a.kw === undefined || (Array.isArray(a.kw) && a.kw.length <= 10 && a.kw.every(k => PUMP_KW.includes(k)))),
   GY_TO_LIBRARY: any,
   // The stack: triggered abilities and spells waiting to resolve
-  STACK_PUSH: a => Array.isArray(a.items), STACK_STEP: a => cardId(a.id) && int(a.at, 0, 200) && Array.isArray(a.acts), STACK_POP: cards, STACK_ORDER: cards, DELAY: a => Array.isArray(a.items),
+  STACK_PUSH: a => Array.isArray(a.items), STACK_STEP: a => cardId(a.id) && int(a.at, 0, 200) && Array.isArray(a.acts), STACK_POP: cards, STACK_PASS: a => cardId(a.id) && typeof a.seat === 'string', STACK_ORDER: cards, DELAY: a => Array.isArray(a.items),
   // The Horde's turn and combat
   REVEAL: any, REVEAL_OK: a => int(a.n, 1, 500), DRAW: any, GATHER_CASTS: any, CAST_REVEALED: any,
   START_HORDE_TURN: any, PHASE: any, BEGIN_COMBAT: cards, ATTACK: cards, BLOCK: cards, END_COMBAT: hits,
@@ -99,7 +99,7 @@ const RULES = {
   // Totals and settings
   LIFE: any, POISON: any, HORDE_LIFE: any, ANTHEM: any, NOTE: any,
   SIDE_KW: a => KW_TOGGLES.includes(a.kw) && (a.v === null || bool(a.v)),
-  SET_OPT: a => bool(a.v) && (a.seat === undefined ? ['tokensPersist', 'triggers', 'replace'] : ['triggers']).includes(a.k),
+  SET_OPT: a => bool(a.v) && (a.seat === undefined ? ['tokensPersist', 'triggers', 'replace', 'auto'] : ['triggers']).includes(a.k),
   // Survivor seats
   SEAT: any, SEAT_DECK: any, SEAT_DRAW: any, SEAT_SHUFFLE: any, SEAT_MULLIGAN: any, SEAT_KEEP: any, UNTAP_ALL: any,
   SEAT_TOP: a => bool(a.on), SEAT_MOD: a => typeof a.seat === 'string',
@@ -114,7 +114,7 @@ export function validAction(a) {
 }
 
 // Actions that change one Survivor's seat: a player may only send them for their own seat.
-export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_TOP', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP', 'SEAT_MOD', 'HAND_LIMIT']);
+export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_TOP', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP', 'SEAT_MOD', 'HAND_LIMIT', 'STACK_PASS']);
 
 /** Why a room refuses action `a` from player `me` on state `s` (null: it doesn't). A Survivor's areas are
  * theirs: only they put cards into them or rename them; anyone manages the Horde's. `here`: the seats of the players who are

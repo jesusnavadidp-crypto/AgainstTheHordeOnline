@@ -39,16 +39,14 @@ test('nothing resolves while the Horde reveals: its upkeep comes before, what it
   assert.equal(resolvable(st([])), false);
 });
 
-test('the tab opens when something arrives, unless another tab is pinned or in use, or it has to wait', () => {
-  const prev = st([]), next = st([item(1)]), go = (panel, held, n = next) => shouldAutoOpen(prev, n, panel, held);
+test('the tab opens for what needs the player, unless another tab is pinned or in use, or it has to wait', () => {
+  const s = st([item(1)]), go = (panel, n = s) => shouldAutoOpen(n, panel);
   assert.equal(go(closed), true);
   assert.equal(go({ open: true, tab: 'tokens', pinned: false, using: false }), true);
   assert.equal(go({ open: true, tab: 'log', pinned: false, using: true }), false);
   assert.equal(go({ open: true, tab: 'tokens', pinned: true, using: false }), false);
   assert.equal(go({ open: true, tab: 'todo', pinned: false, using: false }), false, 'already showing it');
-  assert.equal(go(closed, false, { ...next, phase: 'horde', lastCast: [1] }), false);
-  assert.equal(shouldAutoOpen(next, next, closed), false);
-  assert.equal(shouldAutoOpen(next, next, closed, true), true, 'it had to wait');
+  assert.equal(go(closed, { ...s, phase: 'horde', lastCast: [1] }), false);
 });
 
 test('the badge and the moment the list empties', () => {

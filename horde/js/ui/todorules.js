@@ -49,11 +49,11 @@ export function arrived(prev, next) {
   const had = new Set((prev.stack || []).map(x => x.id)), from = prev.nextStack || 1;
   return next.stack.filter(x => !had.has(x.id) && x.id >= from);
 }
-/** Should the tab open by itself? When something for a player to see to arrives. `held`: it arrived while it had to wait. `panel`:
- *  { open, tab, pinned, using } of the side panel. Not over another tab that is pinned or being used (the pointer or a text field in
- *  it): then only the badge shows. */
-export function shouldAutoOpen(prev, next, panel, held = false) {
-  if (!resolvable(next) || !(held || arrived(prev, next).length)) return false;
+/** Should the tab open by itself, now that the top one needs this player (a choice, a pass, the card to check)? `panel`: { open, tab,
+ *  pinned, using } of the side panel. Not over another tab that is pinned or being used (the pointer or a text field in it): then only
+ *  the badge shows. */
+export function shouldAutoOpen(next, panel) {
+  if (!resolvable(next)) return false;
   return !panel.open || (panel.tab !== 'todo' && !panel.pinned && !panel.using);
 }
 

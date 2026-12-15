@@ -6,7 +6,7 @@ import { zoneOf } from '../game.js';
 import { started } from '../stack.js';
 import { face } from '../rules.js';
 import { WHENS, triggerOf } from '../triggers.js';
-import { automatic, setOff } from '../effects.js';
+import { setOff } from '../effects.js';
 import { stackKey } from '../copies.js';
 import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
@@ -14,7 +14,9 @@ import { dispatch } from './dispatch.js';
 import { editNumber } from './numedit.js';
 import { closeAutoPanel, openPanel, panelInfo, panelOpen } from './sidepanel.js';
 import { afterStack } from './turn.js';
-import { choiceOf, counterSpell, keepChoices, lineOf, mine, resolve, resolveAll, resolving, skip } from './stack.js';
+import { responses } from '../respond.js';
+import { pulse } from './fx.js';
+import { autoResolve, byItself, choiceOf, counterSpell, keepChoices, lineOf, mine, myPasses, pass, pauseAuto, resolve, resolveAll, resolving, skip, waitingFor } from './stack.js';
 import { arrived, badgeText, emptied, groupPool, modeText, normPrefs, resolvable, seatFor, shouldAutoOpen, stackGroups, toggleMode, togglePick } from './todorules.js';
 
 /** From settle (dispatch.js): the steps it took, [{ before, after, a }]. Puts what they set off on the stack. A failure here must
@@ -59,7 +61,7 @@ paintPrefs();
 /** How many things wait on the stack (the badge). */
 export const todoCount = () => store.state?.stack.length || 0;
 
-let lastHtml = '';
+let lastHtml = '', dragging = false;
 const seen = new Set();   // already shown once: only new ones slide in
 const actionable = (st, p) => !!p.ask || p.missing || p.actions?.length > 0 || p.pick?.pool.length > 0;
 // A choice still to make: Resolve waits for it.
@@ -79,6 +81,10 @@ function pickHtml(p, off) {
 }
 
 const whoOf = item => { const seat = seatFor(item); return seat ? store.state.seats?.[seat]?.name || '' : 'Horde'; };
+const orderKey = x => `${x.b}|${x.owner || ''}|${x.kind}`;
+// The handle to drag one of a player's own to another place among those put on with it.
+const gripHtml = (g, gs) => (mine(g[0]) && !started(g[0]) && gs.filter(x => orderKey(x[0]) === orderKey(g[0]) && !started(x[0])).length > 1
+  ? `<button type="button" class="td-grip" aria-label="Change the order: drag, or use the up and down arrows" title="Drag to change the order">⠿</button>` : '');
 function headHtml(item, n, rest = '') {
   const s = store.state, d = face(db, { ref: item.ref, flipped: item.flipped }), art = d.art || d.img, card = item.srcs.find(id => s.cards[id]);
   return `<header class="td-head"><span class="vcard td-art" data-id="${card ?? ''}">${art ? `<img src="${esc(art)}" alt="" draggable="false">` : ''}</span>
@@ -86,12 +92,12 @@ function headHtml(item, n, rest = '') {
         <span class="td-tags"><span class="td-when">${esc(item.kind === 'spell' ? 'Spell' : WHENS[item.when] || item.when)}</span><span class="td-who">${esc(whoOf(item))}</span></span></div>${rest}</header>`;
 }
 // One that waits under the top one: what it is, and its text.
-function waitHtml(g) {
+function waitHtml(g, grip) {
   const item = g[0], text = triggerOf(db, item)?.line || '';
-  return `<article class="td-line td-wait${seen.has(item.id) ? '' : ' new'}" data-id="${item.id}">${headHtml(item, g.length)}${text ? `<p class="td-text" title="${esc(text)}">${esc(text.split('\n')[0])}</p>` : ''}</article>`;
+  return `<article class="td-line td-wait${seen.has(item.id) ? '' : ' new'}" data-id="${item.id}" data-o="${esc(orderKey(item))}">${headHtml(item, g.length, grip)}${text ? `<p class="td-text" title="${esc(text)}">${esc(text.split('\n')[0])}</p>` : ''}</article>`;
 }
 // The top one (and those like it right under it, `g`), with what each step would do now.
-function topHtml(g, off) {
+function topHtml(g, off, grip) {
   const item = g[0], pl = safeLine(item), { trig, steps, plans, check, modal, keys, gone } = pl, from = item.at;
   const rowsOf = steps.map((st, i) => {
     if (i < from) return '';                                  // done
@@ -108,15 +114,20 @@ function topHtml(g, off) {
     return `<button type="button" class="td-mode${on ? ' on' : ''}" data-mode="${k}" role="${many ? 'checkbox' : 'radio'}" aria-checked="${on}"${fixed ? ' disabled' : ''}>${esc(m.text)}</button>${on ? own ? `<div class="td-steps">${own}</div>` : '<p class="td-check">This one is up to you.</p>' : ''}`;
   }).join('')}</div>`;
   const does = plans.some((p, i) => i >= from && actionable(steps[i], p)), dis = off ? ' disabled' : '';
-  const all = g.length > 1 && automatic(pl) ? `<button class="ghost-btn" data-act="all"${dis}>All ${g.length}</button>` : '';
-  const btns = mine(item) ? `<button class="primary td-apply" data-act="resolve"${off || short || plans.some((p, i) => i >= from && undecided(p)) ? ' disabled' : ''}>${does || short || gone || item.kind === 'spell' ? 'Resolve' : 'Done'}</button>${all}<button class="ghost-btn td-skip" data-act="${item.kind === 'spell' ? 'counter' : 'skip'}"${dis}>${item.kind === 'spell' ? 'Countered' : 'Skip'}</button>`
+  const all = g.length > 1 && !modal && plans.every(p => !p.ask && !undecided(p)) ? `<button class="ghost-btn" data-act="all"${dis}>All ${g.length}</button>` : '';
+  // The Horde's, and someone could respond: each of them passes first. The others can go on without them.
+  const wait = waitingFor(item), me = myPasses(item), names = wait.map(x => store.state.seats[x]?.name || 'a player').join(' and ');
+  const could = me.length ? [...new Set(me.flatMap(x => responses(store.state, db, x)))].join(', ') : '';
+  const btns = me.length ? `<button class="primary td-apply" data-act="pass"${dis}>Pass</button><button class="ghost-btn" data-act="pass-all" title="Until the turn ends"${dis}>Pass this turn</button>`
+    : wait.length ? `<button class="ghost-btn" data-act="resolve"${dis}>Don't wait</button>`
+    : mine(item) ? `<button class="primary td-apply" data-act="resolve"${off || short || plans.some((p, i) => i >= from && undecided(p)) ? ' disabled' : ''}>${does || short || gone || item.kind === 'spell' ? 'Resolve' : 'Done'}</button>${all}<button class="ghost-btn td-skip" data-act="${item.kind === 'spell' ? 'counter' : 'skip'}"${dis}>${item.kind === 'spell' ? 'Countered' : 'Skip'}</button>`
     : `<p class="td-check">${esc(whoOf(item))} resolves this one.</p>`;
-  const says = gone ? 'Its condition isn\'t met any more: it does nothing.' : !steps.length && !modal && check ? 'This one is up to you.' : check ? 'Check the card: the table can\'t tell if this applies, or part of it is up to you.' : '';
-  return `<article class="td-line td-topmost${seen.has(item.id) ? '' : ' new'}" data-id="${item.id}" data-n="${g.length}">${headHtml(item, g.length)}
+  const says = me.length ? `You could respond: ${could}.` : wait.length ? `Waiting for ${names} to pass.` : gone ? 'Its condition isn\'t met any more: it does nothing.' : !steps.length && !modal && check ? 'This one is up to you.' : check ? 'Check the card: the table can\'t tell if this applies, or part of it is up to you.' : '';
+  return `<article class="td-line td-topmost${seen.has(item.id) ? '' : ' new'}" data-id="${item.id}" data-o="${esc(orderKey(item))}">${headHtml(item, g.length, grip)}
     ${trig?.line ? `<p class="td-text">${esc(modal ? trig.line.split('•')[0].trim() : trig.line)}</p>` : ''}
     ${modes}
     ${rows ? `<div class="td-steps">${rows}</div>` : ''}
-    ${says ? `<p class="td-check">${says}</p>` : ''}
+    ${says ? `<p class="td-check">${esc(says)}</p>` : ''}
     <div class="td-btns">${btns}</div></article>`;
 }
 const groups = () => stackGroups(store.state.stack, x => triggerOf(db, x)?.effect);
@@ -124,13 +135,13 @@ export const stackOff = () => store.busy || resolving() || !resolvable(store.sta
 
 export function renderTodo() {
   const s = store.state;
-  if (!s) return;
-  paintPrefs();
+  if (!s || dragging) return;
   const gs = groups(), off = stackOff();
   $('#td-skipall').hidden = s.stack.length < 2;
   $('#td-skipall').disabled = off;
+  $('#td-auto').checked = s.opts.auto !== false;
   $('#td-sub').textContent = s.stack.length > 1 ? 'The first one resolves next.' : s.stack.length ? '' : 'Triggered abilities and spells wait here until they resolve, the last one first.';
-  const html = gs.map((g, i) => (i ? waitHtml(g) : topHtml(g, off))).join('');
+  const html = gs.map((g, i) => (i ? waitHtml(g, gripHtml(g, gs)) : topHtml(g, off, gripHtml(g, gs)))).join('');
   if (html !== lastHtml) $('#td-list').innerHTML = lastHtml = html;
   for (const x of s.stack) seen.add(x.id);
 }
@@ -144,27 +155,38 @@ function updateBadges() {
 export function stackPrimary(btn) {
   const s = store.state, g = !store.busy && resolvable(s) && groups()[0], item = g?.[0];
   if (!item) return false;
-  const pl = safeLine(item), wait = !!pl.short || pl.plans.some((p, i) => i >= item.at && undecided(p));
-  btn.textContent = !mine(item) ? `Waiting for ${whoOf(item)}` : wait ? `Choose for ${item.name}` : `Resolve ${item.name}`;
-  btn.disabled = resolving() || !mine(item) || wait;
+  const on = waitingFor(item);
+  btn.textContent = myPasses(item).length ? `Pass: ${item.name}` : on.length ? `Waiting for ${on.map(x => s.seats[x]?.name).join(' and ')}` : !mine(item) ? `Waiting for ${whoOf(item)}`
+    : choosing(item) ? `Choose for ${item.name}` : byItself(item) ? `${item.name} resolves…` : `Resolve ${item.name}`;
+  btn.disabled = resolving();
   return true;
 }
-/** What the primary button does then. */
-export function stackGo() { const item = store.state.stack.at(-1); if (mine(item)) resolve(item.id); }
+const choosing = item => { const pl = safeLine(item); return !!pl.short || pl.plans.some((p, i) => i >= item.at && undecided(p)); };
+/** What the primary button does then: pass, show what it waits for, or resolve it. */
+export function stackGo() {
+  const item = store.state.stack.at(-1);
+  if (myPasses(item).length) pass(item.id);
+  else if (waitingFor(item).length || !mine(item) || choosing(item)) openPanel('todo');
+  else resolve(item.id);
+}
 
-let held = false;   // something arrived while the tab had to wait (resolvable)
-/** After each render: the badges, opening the tab when something was put on the stack, closing it when it is empty again, and going on with
- *  the turn then. On a phone it would cover the whole table: there only the badge tells. */
+let fresh = false;      // something arrived that the tab hasn't opened for yet
+/** After each render: the badges, opening the tab when the top one needs this player, closing it when the stack is empty again, and going
+ *  on: with the next one, or with the turn. On a phone the tab would cover the whole table: there only the badge and the main button tell. */
 export function watchTodo(prev) {
   const s = store.state;
   if (!s) return;
-  keepChoices(); carryPrefs();
+  keepChoices(); carryPrefs(); paintPrefs();
   updateBadges();
-  const open = matchMedia('(min-width: 761px)').matches && shouldAutoOpen(prev, s, panelInfo(), held);
-  held = s.stack.length > 0 && !resolvable(s) && (held || arrived(prev, s).length > 0);
-  if (open) openPanel('todo', 'auto');
-  else if (prev && emptied(prev.stack?.length || 0, s.stack.length) && panelOpen('todo')) closeAutoPanel();
-  afterStack();
+  const top = s.stack.at(-1);
+  fresh = !!top && (fresh || arrived(prev, s).length > 0);
+  if (top && top.id !== prev?.stack?.at(-1)?.id && resolvable(s)) pulse(top.srcs);
+  if (fresh && resolvable(s) && (myPasses(top).length || (mine(top) && !byItself(top) && !waitingFor(top).length))) {
+    if (shouldAutoOpen(s, panelInfo()) && matchMedia('(min-width: 761px)').matches) openPanel('todo', 'auto');
+    fresh = false;
+  }
+  if (prev && emptied(prev.stack?.length || 0, s.stack.length) && panelOpen('todo')) closeAutoPanel();
+  autoResolve(); afterStack();
 }
 
 /* =================== the buttons =================== */
@@ -177,6 +199,8 @@ $('#td-list').addEventListener('click', e => {
   if (!item) return;
   switch (el.dataset.act) {
     case 'resolve': resolve(id); return;
+    case 'pass': pass(id); return;
+    case 'pass-all': pass(id, true); return;
     case 'all': resolveAll(groups()[0].map(x => x.id)); return;
     case 'skip': skip([id]); return;
     case 'counter': counterSpell(item.card); return;
@@ -198,4 +222,48 @@ $('#td-list').addEventListener('click', e => {
   const sign = p.n < 0 ? -1 : 1, set = v => { chosen.vals[at] = sign * v; renderTodo(); };
   if (el.classList.contains('td-n')) editNumber(el, { get: () => Math.abs(p.n), set, min: 0, max: 999 });
   else set(Math.max(0, Math.min(999, Math.abs(p.n) + +el.dataset.d)));
+});
+$('#td-auto').addEventListener('change', e => { e.target.blur(); if (store.state) dispatch({ t: 'SET_OPT', k: 'auto', v: e.target.checked }); });
+
+/* =================== the order of a player's own =================== */
+// `boxes`: the lines that can swap places, as they are to be from the top down.
+function sendOrder(boxes) {
+  const gs = groups(), ids = boxes.flatMap(b => gs.find(g => g[0].id === +b.dataset.id)?.map(x => x.id) || []);
+  dispatch({ t: 'STACK_ORDER', ids: ids.reverse() });
+}
+const mates = box => [...$$('#td-list .td-line')].filter(b => b.dataset.o === box.dataset.o && b.querySelector('.td-grip'));
+$('#td-list').addEventListener('pointerdown', e => {
+  const grip = e.target.closest('.td-grip'), box = grip?.closest('.td-line');
+  if (!box || e.button) return;
+  e.preventDefault();
+  const list = mates(box), mid = list.map(b => { const r = b.getBoundingClientRect(); return r.top + r.height / 2; }), from = list.indexOf(box), y0 = e.clientY;
+  let to = from;
+  dragging = true; pauseAuto(true);
+  grip.setPointerCapture(e.pointerId);
+  box.classList.add('td-drag');
+  const move = ev => {
+    const at = mid[from] + ev.clientY - y0;
+    to = mid.filter((m, k) => k !== from && m < at).length;
+    box.style.transform = `translateY(${ev.clientY - y0}px)`;
+    list.forEach((b, k) => { if (b !== box) b.style.transform = k < from && k >= to ? `translateY(${box.offsetHeight}px)` : k > from && k <= to ? `translateY(${-box.offsetHeight}px)` : ''; });
+  };
+  const end = ev => {
+    grip.removeEventListener('pointermove', move);
+    for (const b of list) b.style.transform = '';
+    box.classList.remove('td-drag');
+    dragging = false;
+    if (ev.type === 'pointerup' && to !== from) { list.splice(from, 1); list.splice(to, 0, box); sendOrder(list); }
+    renderTodo(); pauseAuto(false);
+  };
+  grip.addEventListener('pointermove', move);
+  for (const t of ['pointerup', 'pointercancel']) grip.addEventListener(t, end, { once: true });
+});
+$('#td-list').addEventListener('keydown', e => {
+  const box = e.target.closest('.td-grip')?.closest('.td-line'), by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (!box || !by) return;
+  e.preventDefault();
+  const list = mates(box), k = list.indexOf(box);
+  if (!list[k + by]) return;
+  [list[k], list[k + by]] = [list[k + by], list[k]];
+  sendOrder(list);
 });

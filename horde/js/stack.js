@@ -78,6 +78,13 @@ export function advance(s, a) {
   delete x.passed;
   if (a.more) x.run = (x.run || 0) + 1; else { x.at++; delete x.run; }
 }
+/** STACK_PASS: this player lets the top one resolve; `all`: and the rest of this turn's. */
+export function pass(s, { id, seat, all }) {
+  const x = topOf(s), me = seatOf(s, seat);
+  if (!me || x?.id !== id) return;
+  x.passed = [...new Set([...x.passed || [], seat])];
+  if (all) me.passing = true;
+}
 /** STACK_ORDER: `ids`, from the bottom up, take each other's places. Only a side's own, put on together and not started. */
 export function reorder(s, ids) {
   const items = ids.map(id => s.stack.find(x => x.id === id)), [x0] = items;
