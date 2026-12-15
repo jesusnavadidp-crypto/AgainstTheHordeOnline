@@ -9,6 +9,7 @@ import { pending } from './room.js';
 import { renderAll } from './render.js';
 import { revealPending } from './reveal.js';
 import { noteTriggers } from './todo.js';
+import { cueState } from './sound.js';
 
 /* =================== state plumbing =================== */
 let nonceN = 0;
@@ -31,6 +32,7 @@ function apply(a, undoable) {
   store.state = reduce(store.state, a);
   try { localStorage.setItem(SAVE, JSON.stringify(store.state)); } catch {}
   renderAll(prev);
+  cueState(prev, store.state, a);
   return Promise.resolve({ before: prev, after: store.state });
 }
 export const step = a => dispatch(a, false);

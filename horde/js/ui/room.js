@@ -13,6 +13,7 @@ import { banner, strikeAnimation, survivorStrike, toast } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
 import { closeAutoPanel } from './sidepanel.js';
 import { todoCount } from './todo.js';
+import { cueState } from './sound.js';
 
 const history_ = window.history;  // the browser's, since `history` is our undo stack
 
@@ -65,6 +66,7 @@ async function handleNet(m) {
       const prev = store.state;
       store.state = stampLog(reduce(store.state, m.a), m.by.name);
       renderAll(prev);
+      cueState(prev, store.state, m.a);                // everyone's actions; not undo, resync or joining
       if (!mine) cueRemote(m.a, prev);
       if (mine) { pending.get(m.nonce)({ before: prev, after: store.state }); pending.delete(m.nonce); }
       break;
