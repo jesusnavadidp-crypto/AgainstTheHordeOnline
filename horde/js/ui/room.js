@@ -7,7 +7,7 @@ import { clientId, connectNet } from '../net.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
 import { beginWith, showSetup } from './setup.js';
-import { dispatch } from './dispatch.js';
+import { dispatch, dropRun } from './dispatch.js';
 import { renderAll } from './render.js';
 import { banner, strikeAnimation, survivorStrike, toast } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
@@ -60,7 +60,8 @@ async function handleNet(m) {
       const mine = pending.has(m.nonce);
       if (!mine && m.a.t === 'END_COMBAT' && store.state.phase === 'combat') await strikeAnimation(m.a);
       if (!mine && m.a.t === 'SURVIVOR_ATTACK') { banner('THE SURVIVORS STRIKE'); await survivorStrike(m.a.ids || []); }
-      if (m.a.t === 'CREATE' && !db[m.a.ref]) await ensure([m.a.ref]).catch(() => {});
+      const refs = [m.a, ...m.a.acts || []].flatMap(x => [x.t === 'CREATE' && x.ref, ...(x.plus || []).map(y => y.ref)]).filter(ref => ref && !db[ref]);
+      if (refs.length) await ensure(refs).catch(() => {});
       if (m.a.t === 'SEAT_DECK') await ensure([...new Set(m.a.entries.map(e => e.ref))]).catch(() => {});
       const prev = store.state;
       store.state = stampLog(reduce(store.state, m.a), m.by.name);
@@ -74,7 +75,7 @@ async function handleNet(m) {
       if (m.seq !== store.online.seq + 1) { resync = true; dropPending(); store.net.send({ t: 'join', clientId: clientId(), name: store.online.me.name, room: store.online.room }); break; }
       store.online.seq = m.seq; store.online.canUndo = m.canUndo;
       if (m.reason === 'reset') { beginWith(await withCards(m.state)); toast(`${m.by?.name || 'Someone'} started a new game.`); }
-      else { const prev = store.state; store.state = upgrade(m.state); renderAll(prev); if (m.reason === 'undo') toast(`${m.by?.name || 'Someone'} pressed undo.`); }
+      else { const prev = store.state; dropRun(); store.state = upgrade(m.state); renderAll(prev); if (m.reason === 'undo') toast(`${m.by?.name || 'Someone'} pressed undo.`); }
       break;
     }
     case 'players': if (store.online) { store.online.players = m.players; renderRoom(); } break;

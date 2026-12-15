@@ -1,36 +1,34 @@
-# The stack: design for the rework
+# The stack
 
-Not built yet. This is the plan for replacing the To do list's loose order with a real stack. Read `ABILITIES.md` first for the parts that exist. Rule numbers are from Magic's Comprehensive Rules (November 6, 2026).
+Triggered abilities and spells wait on one stack and resolve from the top, as in the rulebook. This is how it works and why. Read `ABILITIES.md` first for how cards are read. Rule numbers are from Magic's Comprehensive Rules (November 6, 2026).
 
 ## The algorithm
 
 1. **Read the card** into abilities, once per text (cached). Only the face that is up; no reminder or flavor text.
-2. **Something happens**: one action, which can be several events (`times`).
-3. **Replacement effects change the event first** ("instead": Xorn, Chatterfang, "enter tapped"). They are not triggers and never use the stack (614.1). Each applies at most once to an event (614.5).
+2. **Something happens**: one action. A step of something resolving can be several (`eventsOf`).
+3. **Replacement effects change the event first** ("instead": Xorn, Chatterfang). They are not triggers and never use the stack (614.1). Each applies at most once to an event (614.5).
 4. **State-based actions**: 0 toughness dies, and so on, until nothing more happens (704.3).
-5. **Find what triggered**: go through the whole board, before and after the event.
+5. **Find what triggered**: go through the whole board, before and after the event, and the delayed triggers waiting for it.
 6. **Put the triggers on the stack** (603.3b): first those of the side whose turn it is, then the other side's. Each player orders their own.
 7. **Resolve the top one**, its steps in order (608.2c). Each step is an event: back to 2 for each, but triggers wait until this one has finished resolving.
-8. Repeat from 4 until the stack is empty. Only then can the turn go on.
+8. Repeat from 4 until the stack is empty. Only then does the turn go on.
 
 Last in, first out: what a resolving ability sets off goes on top and resolves before what was already waiting.
 
-## What exists and what is missing
+## Where each part is
 
-| Part | Today | To do |
-| --- | --- | --- |
-| Reading cards | `triggers.js`, `effects/read.js` | Nothing new needed |
-| Finding triggers | `newTriggers(prev, s, db, a)`: whole board, before against after | Keep |
-| Steps in order | `effects/resolve.js` | Keep; its progress should move into the state |
-| State-based actions | `settle` in `ui/dispatch.js` | Keep; run before triggers are put on the stack |
-| Order of triggers | None: `s.todo` is a list, the player applies any line | A real stack |
-| Same trigger several times | Merged in one line (`srcs`) | Separate objects, drawn as one group |
-| Replacement effects | To do lines like triggers (`add`, flagged `extra`) | Apply to the event itself |
-| The Horde's spells | Their own zone, `zones.stack` | The same stack as the abilities |
-| The Survivors' spells | Go to the battlefield, with a line | Go on the stack, then to the graveyard |
-| Cascade found by a cascade | Waits for all the first card's cascades | Right by itself once each is an object |
-| "When you do" (603.12), "at the beginning of the next end step" (603.7) | Left to the player | Delayed triggers, kept in the state |
-| "If" between the event and the effect (603.4) | "Check the card" | Check twice: when it triggers and when it resolves |
+| Part | File |
+| --- | --- |
+| The stack's rules: putting on, order, steps, passing, old states | `horde/js/stack.js` (pure, in the reducer) |
+| The actions | `game.js`; their checks in `actions.js` |
+| Replacement effects for tokens | `horde/js/replace.js` (pure), applied in `dispatch` before the action is sent |
+| What triggered | `horde/js/triggers.js`: `newTriggers`; `effects/setoff.js` makes the `STACK_PUSH` |
+| "If …" between the event and the effect (603.4) | `effects/conditions.js`: looked at when it triggers and when it resolves |
+| What an item does now | `effects/line.js`: `planLine`; `automatic` says whether it needs nobody |
+| The next action | `effects/resolve.js`: `nextStep` |
+| Who could respond | `horde/js/respond.js` (pure): `responses`, `mustPass` |
+| Resolving on the page, by itself or by hand | `horde/js/ui/stack.js` |
+| The Stack tab | `horde/js/ui/todo.js`, its rules in `todorules.js` |
 
 ## Decisions
 
@@ -38,43 +36,57 @@ Last in, first out: what a resolving ability sets off goes on top and resolves b
 - **Abilities are data, not functions.** "Callbacks" are steps such as `{ do: 'draw', n: 2 }`. They can be saved, sent to a room, undone and tested; a function can't. `STEPS` has the code for each kind.
 - **The stack lives in the game state**, changed only by actions, so every player sees the same, undo works, and closing a tab halfway loses nothing.
 - **Reading stays in the browser.** The server orders and checks; it has no card texts, and offline play needs the reader in the browser.
-- **Assisted, not automatic**, as now: everything can be skipped, changed or done by hand. Text that can't be read for sure still goes on the stack, as "Check the card".
+- **Assisted, not automatic**: everything can be skipped, changed or done by hand. Text that can't be read for sure still goes on the stack, as "Check the card".
+
+The owner's answers (2026-12-15):
+
+1. **Passing priority.** Everyone passes, but only those who could do something are asked: a player who holds an instant or a flash card, or has an activated ability, that their untapped mana can pay for. If nobody can, it resolves by itself. Only the Horde's things wait: the Survivors don't respond to each other. A player can pass once, or for the rest of the turn. The check doesn't look at colors, so it may ask for nothing, but never skips someone for their colors.
+2. **Auto-resolve.** A switch in the Stack tab, on by default: what needs no choice resolves one after another, about half a second apart. A long run goes faster, and after 200 in a row it stops and asks.
+3. **The order of your own triggers.** The table picks one (what happened first resolves first); drag to change it, or use the arrow keys on the handle.
+4. **Replacement effects** apply by themselves, with a log line. Only a "may" goes on the stack, for the player to decide. A switch in the Abilities tab turns them off.
 
 ## Shape
 
 ```js
 s.stack = [                                   // the last one is the top
-  { id, kind: 'trigger' | 'spell', ref, name, src, owner,    // src: the card; no owner: the Horde's
-    when, i, of, amt,                         // what set it off, as in a to-do item now
-    at: 0, vals: {} } ];                      // the step it is at, and numbers already worked out (X)
+  { id, kind: 'trigger' | 'spell', ref, name, flipped, srcs, owner,   // srcs: the card; no owner: the Horde's
+    when, i, of, amt, part,                   // what set it off (ABILITIES.md)
+    text,                                     // of a trigger another effect made: in no card
+    card,                                     // a spell's card, in a stack zone as long as this is here
+    b,                                        // put on together with the others that have this number
+    at, run, vals, picks, modes,              // the step it is at (and which time of it); the numbers and cards chosen
+    made, on, did,                            // the tokens it made, the cards its last step acted on, whether that did anything
+    passed } ];                               // the seats that let it resolve
+s.pending = [];                               // set off while the top one resolves: they go on after it
+s.delayed = [];                               // "at the beginning of the next end step": { …, text, when, turn }
 ```
 
-Actions: `STACK_PUSH { items }`, `STACK_STEP { id, at }` (does nothing unless the top is at that step, so two players pressing at once do it once), `STACK_POP { id, countered }`, `STACK_ORDER { ids }` (only among a player's own, just put on). `migrate` must turn an old `s.todo` and `zones.stack` into a stack.
+| Action | What it does |
+| --- | --- |
+| `STACK_PUSH { items, side }` | Triggers that happened, in the order they did. `side`: whose turn it was. `stack.js` puts them in order |
+| `STACK_STEP { id, at, run, acts, more, vals, picks, modes }` | Does one step with everything in it (`acts`, ordinary actions), only if the top is at that step: two players pressing at once do it once |
+| `STACK_POP { ids, how }` | Resolved (the top only), or `how: 'skipped'` / `'countered'` (any). A spell's card goes on to its graveyard, exile… |
+| `STACK_PASS { id, seat, all }` | That player lets the top one resolve. `all`: and the rest of this turn's |
+| `STACK_ORDER { ids }` | From the bottom up: only a side's own, put on together and not started |
+| `DELAY { items }` | Keeps triggers for a later step |
 
-## Open questions for the owner
+`settle` runs at the end of every `reduce`: a spell is on the stack exactly while its card is in a `zones.stack`, however it got there. `migrateStack` turns the old `s.todo` into a stack.
 
-1. **Passing priority.** Real rules ask every player before each thing resolves (405.5). Suggested: no. One "Resolve" button for the top, and anyone can respond by playing a card first, which then goes on top.
-2. **Things with nothing to choose** (gain 1 life, a Treasure). Suggested: an "Auto-resolve" switch, on by default, with a short animation for each.
-3. **The order of your own triggers.** Suggested: the table picks one, and you can drag to change it.
-4. **Replacement effects** (Xorn). Suggested: applied by themselves, with a log line. They are never optional unless the card says "may".
+In a room, only a seat's player may resolve, skip or order that seat's items. Once they leave, anyone may.
 
-## Order of work
+One player's tab resolves what goes by itself: the owner's, or the first player's for the Horde. The others step in after a pause if it doesn't. Sending a step twice is harmless.
 
-Each is a change of its own that leaves the game playable.
+## Delayed and "when you do" triggers
 
-1. `s.stack`, its actions and `migrate`, with tests. Pure: nothing on screen changes.
-2. Triggers go on it in the right order, and the To do tab shows it with the top first.
-3. Resolving from the state (`at`, `vals`), one step at a time.
-4. The Horde's spells, then the Survivors', on the same stack.
-5. Replacement effects applied to the event.
-6. Auto-resolve and reordering.
-7. Delayed and "when you do" triggers.
+- "At the beginning of the next end step, …" / "your next upkeep" (603.7): the step `delay` keeps its text in `s.delayed`; `newTriggers` finds it when that step comes, and `STACK_PUSH` takes it off (`from`).
+- "When you do, …" (603.12): the step `when` puts a trigger on the stack after this one, so others can respond to it. Not if the step before did nothing.
+- "It", "them", "those tokens" in their text become `<them>`: the tokens just made, the cards the step before acted on, or the card that caused it. When that can't be told it becomes `<it>`, and the trigger says "Check the card" when it comes.
 
-## Tests to write first
+## Not done
 
-- Apex Devastator finds Bloodbraid Elf with its first cascade: the Elf's cascade resolves before the other three.
-- Ognis, Xorn and three hasty attackers: three triggers, two Treasures each.
-- Blood Artist and a board wipe: one trigger for each creature that died, itself included.
-- A trigger of each side at once on the Horde's turn: the Survivors' resolves first, since it went on last.
-- Soul Warden and three creatures at once, with "whenever you gain life" in play: one gain resolves, then what it set off, then the next gain.
-- Undo halfway, a tab closed halfway, and two players pressing Resolve at once.
+- "When that creature dies this turn", "at end of combat", and other delayed triggers with another event.
+- "Enter tapped" is still done just after entering (`settle` in `dispatch.js`), not as part of it.
+- Activated abilities don't use the stack: they are done by hand.
+- Colors and additional costs when checking who could respond.
+
+`test/scenarios.test.js` plays whole situations with real card texts: Apex Devastator into Bloodbraid Elf, Ognis with Xorn, Blood Artist and a board wipe, both sides at once, Soul Warden with "whenever you gain life", undo and reload halfway, two players pressing at once.

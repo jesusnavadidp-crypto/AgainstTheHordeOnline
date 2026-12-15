@@ -6,7 +6,7 @@ import { planStep, readEffects } from '../horde/js/effects.js';
 import { validAction } from '../horde/js/actions.js';
 import { reduce } from '../horde/js/game.js';
 import { addToRun, sameRun, startsRun } from '../horde/js/ui/todorules.js';
-import { card, game, idOf, idsOf, run, skipSetup } from './helpers.js';
+import { card, game, idOf, idsOf, run, skipSetup, tally } from './helpers.js';
 
 const CRE = 'Creature — Human';
 const DB = Object.fromEntries(Object.entries({
@@ -34,8 +34,8 @@ const board = (...refs) => refs.reduce((s, r) => { const [ref, owner] = r.split(
 const set = (s, a) => {
   assert.ok(validAction(a), JSON.stringify(a));
   const items = newTriggers(s, reduce(s, a), DB, a);
-  if (items.length) assert.ok(validAction({ t: 'TRIGGER', items }));
-  return items.map(x => [x.name, x.srcs.length, x.amt]);
+  if (items.length) assert.ok(validAction({ t: 'STACK_PUSH', items }));
+  return tally(items).map(x => [x.name, x.srcs.length, x.amt]);
 };
 
 test('the wordings on real cards', () => {

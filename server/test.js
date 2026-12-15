@@ -106,6 +106,19 @@ await check('a Survivor\'s areas are theirs: another player is refused, they and
   await A.next(is('act')); await B.next(is('act'));
 });
 
+await check('the stack: a player\'s own triggers are theirs, until they leave', async () => {
+  const C = client(); await C.open;
+  C.send({ t: 'join', clientId: 'ce', name: 'Eve', room: code }); await C.next(is('joined'));
+  const go = async (x, a, nonce) => { x.send({ t: 'act', a, checkpoint: false, nonce }); return x.next(m => m.nonce === nonce); };
+  await go(C, { t: 'SEAT', seat: 'ce', name: 'Eve' }, 's1');
+  await go(C, { t: 'STACK_PUSH', items: [{ ref: 'x', name: 'Warden', when: 'enters', i: 0, owner: 'ce', srcs: [1] }] }, 's2');
+  const skip = { t: 'STACK_POP', ids: [1], how: 'skipped' };
+  assert.equal((await go(A, skip, 's3')).t, 'error');
+  C.ws.close();
+  await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'ce')?.online === false);
+  assert.equal((await go(A, skip, 's4')).t, 'act');
+});
+
 await check('bad JSON -> bad-message, still connected', async () => {
   A.send('{nope');
   const e = await A.next(is('error')); assert.equal(e.code, 'bad-message');
@@ -133,7 +146,7 @@ await check('disconnect -> players online:false; reconnect keeps one entry', asy
   const B2 = client(); await B2.open;
   B2.send({ t: 'join', clientId: 'cb', name: 'Bob', room: code });
   const j = await B2.next(is('joined'));
-  assert.equal(j.players.length, 3);
+  assert.equal(j.players.length, 4);
   assert.equal(j.players.filter(x => x.id === 'cb').length, 1);
   assert.equal(j.players.find(x => x.id === 'cb').online, true);
   await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cb')?.online === true);

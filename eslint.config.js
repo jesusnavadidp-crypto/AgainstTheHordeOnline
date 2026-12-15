@@ -3,7 +3,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 // Code that runs both in the browser and on the room server (or that the tests run in Node): no DOM, no Node APIs.
-const SHARED = ['game', 'rules', 'cardtext', 'combat', 'actions', 'stamp', 'decklist', 'strikes', 'copies', 'stacks', 'counts', 'cardrefs', 'library', 'abilities', 'triggers', 'effects', 'effects/*'].map(f => `horde/js/${f}.js`);
+const SHARED = ['game', 'stack', 'rules', 'cardtext', 'combat', 'actions', 'stamp', 'decklist', 'strikes', 'copies', 'stacks', 'counts', 'cardrefs', 'library', 'abilities', 'triggers', 'replace', 'respond', 'effects', 'effects/*'].map(f => `horde/js/${f}.js`);
 
 export default [
   { ignores: ['**/node_modules/', '.claude/'] },              // .claude/ holds local worktrees

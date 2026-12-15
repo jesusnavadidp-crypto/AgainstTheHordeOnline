@@ -10,12 +10,25 @@ import { combatHits, hordeStalled, renderAll } from './render.js';
 import { banner, strikeAnimation, toast } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
 import { closeAutoPanel } from './sidepanel.js';
-import { todoCount } from './todo.js';
+import { stackGo, todoCount } from './todo.js';
+import { resolvable } from './todorules.js';
 import { survivorAttack, survivorAttackers, survivorHasCreature } from './dock.js';
 import { clickable, survivorPrimary } from './phaserules.js';
+import { mine } from './stack.js';
+import { afterResolve } from './cards.js';
 import { afterContinue, continueReveal, revealAck, revealPending } from './reveal.js';
 
 /* =================== the Horde's turn =================== */
+// The turn waits for the stack to empty: in this phase this player's tab goes on with it then.
+let goOn = null;
+/** After every change (todo.js): goes on with the turn once nothing is left on the stack. */
+export function afterStack() {
+  const s = store.state;
+  if (!goOn || (s.phase === goOn && (s.stack.length || store.busy))) return;
+  const at = goOn;
+  goOn = null;
+  if (s.phase === at) setTimeout(() => { if (store.state?.phase === at && !store.state.stack.length) hordeTurn(at === 'horde'); }, 450);
+}
 const INTERRUPTED = new Error('interrupted');
 // Like step(), but stops the sequence if the action was lost (disconnect, rejoin, rejected).
 async function go(a, checkpoint = false) {
@@ -42,11 +55,13 @@ async function hordeTurn(resume = false) {
       if (r.before.phase !== 'horde-ready') return;            // someone else already started it
       banner(`HORDE TURN ${store.state.turn}`);
       await wait(1000);
-      if (store.state.zones.hand.length || store.state.zones.graveyard.some(id => store.state.cards[id].flashback)) {
-        await go({ t: 'GATHER_CASTS' });
-        await seen();
-      }
+      // What its upkeep set off comes before any card: the turn goes on when the stack is empty (afterStack).
+      if (store.state.stack.length) { goOn = 'horde'; return; }
     } else await seen();            // a card revealed before the stall may still wait for Continue
+    if (!store.state.zones.reveal.length && (store.state.zones.hand.length || store.state.zones.graveyard.some(id => store.state.cards[id].flashback))) {
+      await go({ t: 'GATHER_CASTS' });
+      await seen();
+    }
     const isToken = id => store.state.cards[id]?.token;
     // Reveals from the library so far (not tokens, nor the cards recast from the hand or graveyard).
     const fromLibrary = id => { const c = store.state.cards[id]; return !c.token && !c.castFromGy && !c.castFromHand; };
@@ -62,7 +77,7 @@ async function hordeTurn(resume = false) {
     await go({ t: 'CAST_REVEALED' });
     await wait(650);
     if (store.state.phase !== 'horde') return;
-    if (store.state.zones.stack.length) await go({ t: 'PHASE', phase: 'resolve', from: 'horde' });
+    if (store.state.stack.length) { await go({ t: 'PHASE', phase: 'resolve', from: 'horde' }); afterResolve(); }
     else await enterMain('horde');
   } catch (err) {
     if (err !== INTERRUPTED) throw err;
@@ -99,13 +114,14 @@ export async function endTurn() {
   let r;
   try { r = await dispatch({ t: 'END_SURVIVOR_TURN', setupLeft: store.state.setupLeft }); } finally { store.busy = false; renderAll(store.state); }
   if (r.before?.phase !== p || r.before.setupLeft !== store.state.setupLeft + (p === 'setup' ? 1 : 0)) return; // someone else pressed it first
-  if (store.state.phase === 'horde-ready') hordeTurn();
+  if (store.state.phase === 'horde-ready') { if (store.state.stack.length) goOn = 'horde-ready'; else hordeTurn(); }      // the end step's triggers first
   else banner(`SETUP TURN ${4 - store.state.setupLeft}`);
 }
 
 // A click on a step of the phase bar: the Horde's steps and End do what the primary button does now.
 export async function goStep(id) {
   const s = store.state;
+  if (s && resolvable(s) && s.stack.some(mine)) { toast('Resolve or skip what is on the stack first.'); return; }
   if (!s || !clickable(s, store.busy, revealPending(s)).has(id)) return;
   if (id === 'end' && survivorsTurn(s)) await endTurn();
   else if (survivorsTurn(s)) await step({ t: 'STEP', step: id, from: s.step || 'main1' });
@@ -115,6 +131,7 @@ export async function goStep(id) {
 export async function primary() {
   if (revealPending()) { continueReveal(); return; }
   if (store.busy || !store.state) return;
+  if (resolvable(store.state)) { stackGo(); return; }
   const p = store.state.phase;
   if (survivorsTurn(store.state)) {
     const k = survivorPrimary(store.state.step, survivorAttackers().length, survivorHasCreature());
@@ -125,7 +142,7 @@ export async function primary() {
   }
   if (p === 'horde-ready') hordeTurn();
   else if (p === 'horde' && hordeStalled()) hordeTurn(true);
-  else if (p === 'resolve' && !store.state.zones.stack.length) enterMain('resolve');
+  else if (p === 'resolve') enterMain('resolve');
   else if (p === 'main') { closeAutoPanel(); beginCombat(); }
   else if (p === 'combat') resolveCombat();
 }

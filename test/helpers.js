@@ -21,6 +21,21 @@ export const skipSetup = s => run(s, ...[3, 2, 1].map(n => ({ t: 'END_SURVIVOR_T
 /** Put the top `n` cards of the Horde library onto the battlefield (or the stack, for spells). */
 export const castTop = (s, n = 1) => run(s, ...Array(n).fill({ t: 'REVEAL' }), { t: 'CAST_REVEALED' });
 
+/** Resolve what is on the top of the stack as it is (or `how`: 'countered', 'skipped'). */
+export const pop = (s, how) => run(s, { t: 'STACK_POP', ids: [s.stack.at(-1).id], ...(how && { how }) });
+/** Triggers of the same ability as one entry, with a source for each: what the tests count. `of` and `amt` add up. */
+export function tally(items) {
+  const by = new Map();
+  for (const x of items) {
+    const k = [x.name, x.when, x.i, x.owner, x.part].join('|'), y = by.get(k);
+    if (!y) { by.set(k, { ...x }); continue; }
+    y.srcs = [...y.srcs, ...x.srcs];
+    if (x.of) y.of = [...new Set([...y.of || [], ...x.of])];
+    if (x.amt) y.amt = (y.amt || 0) + x.amt;
+  }
+  return [...by.values()];
+}
+
 /** Ids of the cards with this name, in id order. */
 export const idsOf = (s, name) => Object.values(s.cards).filter(c => c.name === name).map(c => c.id);
 export const idOf = (s, name) => idsOf(s, name)[0];

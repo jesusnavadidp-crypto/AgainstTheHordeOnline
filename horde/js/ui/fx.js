@@ -181,6 +181,14 @@ export function floatNum(anchor, d, good, note = '', strike = false) {
   }
 }
 
+/** What sets something off glows for a moment: its cards on the table. */
+export function pulse(ids) {
+  for (const el of document.querySelectorAll('.table .card, .dock-board .card')) if (el._ids?.some(id => ids.includes(id))) {
+    el.classList.remove('fires'); void el.offsetWidth; el.classList.add('fires');
+    setTimeout(() => el.classList.remove('fires'), 700);
+  }
+}
+
 export function banner(text) {
   const b = $('#banner');
   b.querySelector('span').textContent = text;

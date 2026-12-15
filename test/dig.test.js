@@ -71,12 +71,13 @@ test('Horde tokens survive going back to the library and to the hand, and cease 
   assert.ok(!dig(s, [{ ids: [z, r, i], to: 'exile' }]).cards[z]);
 });
 
-test('a Survivor library: its own top cards, hand, bottom, and stack means battlefield', () => {
+test('a Survivor library: its own top cards, hand, bottom, and a stack of its own', () => {
   const s = seated(), [a, b, c, d] = seatOf(s, 'ann').zones.library;
   const r = dig(s, [{ ids: [a], to: 'hand' }, { ids: [b], to: 'stack' }, { ids: [c], to: 'graveyard' }, { ids: [d], to: 'library', pos: 'bottom' }], { seat: 'ann' });
   const zs = seatOf(r, 'ann').zones;
   assert.deepEqual(zs.hand, [a]);
-  assert.deepEqual(zs.battlefield, [b]);
+  assert.deepEqual(zs.stack, [b]);
+  assert.deepEqual(r.stack.map(x => [x.card, x.owner]), [[b, 'ann']]);
   assert.deepEqual(zs.graveyard, [c]);
   assert.equal(zs.library.at(-1), d);
   assert.equal(zs.library.length, 3);
