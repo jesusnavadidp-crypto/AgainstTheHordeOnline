@@ -42,6 +42,7 @@ const pairs = v => Array.isArray(v) && v.length <= 2000 && v.every(x => Array.is
 // What each field must look like in any action that has it.
 const FIELDS = {
   d: num, damage: num, poison: num,
+  eot: (v, a) => bool(v) && a.t === 'TAKE',                                   // until end of turn
   flipped: bool, times: v => int(v, 1, 500),                                     // `times`: how many events it is (triggers.js)
   sac: (v, a) => bool(v) && a.t === 'MOVE' && a.to === 'graveyard',
   dp: modBy, dt: modBy,

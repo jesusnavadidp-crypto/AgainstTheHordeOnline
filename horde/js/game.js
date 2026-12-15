@@ -188,7 +188,35 @@ function lifelink(s, gain) {
   }
   for (const [who, n] of by) log(s, `${who} ${who === 'You' ? 'gain' : 'gains'} ${n} life (lifelink).`);
 }
+// Card `id` to the side of seat `side` (null: the Horde), keeping whose it is in `orig`.
+function changeSides(s, id, side, to = 'battlefield') {
+  const c = s.cards[id], was = zoneOf(s, id);
+  if (c.orig === undefined) c.orig = c.owner || null;                      // null: the Horde owns it
+  c.owner = side || undefined;
+  if ((c.orig || null) === (c.owner || null)) c.orig = undefined;           // back with its owner
+  if (was !== 'battlefield') { put(s, id, to); return; }
+  detach(s, id);                                                            // a change of control
+  if (c.blocking) dropBlocker(s, c.blocking, id);
+  freeBlockers(s, c);
+  c.attacking = false; c.blocked = false; c.blocking = null; c.lane = null;
+  homeOf(s, c).battlefield.push(id);
+  arrive(s, c);
+}
+// Cards taken "until end of turn" go back to who had them (`c.back`; null: the Horde).
+function giveBack(s) {
+  const by = new Map();
+  for (const id in s.cards) {
+    const c = s.cards[id], to = c.back;
+    if (to === undefined) continue;
+    delete c.back;
+    if (zoneOf(s, c.id) !== 'battlefield' || (to && !seatOf(s, to))) continue;
+    changeSides(s, c.id, to);
+    by.set(to, [...(by.get(to) || []), c.id]);
+  }
+  for (const [to, ids] of by) log(s, `${names(s, ids)} ${ids.length > 1 ? 'go' : 'goes'} back to ${to ? seatName(s, to) : 'the Horde'}.`);
+}
 function turnOver(s, next = false) {
+  giveBack(s);
   for (const id in s.cards) delete s.cards[id].eot;
   for (const o of [s, ...Object.values(s.seats || {})]) { delete o.drew; delete o.gained; }
   s.todo = next ? s.todo.filter(x => x.when === 'end') : [];
@@ -249,6 +277,7 @@ function put(s, id, to, pos) {
     if (!(playFrom(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
   }
   if (to !== 'battlefield') {
+    delete c.back;
     // Leaving the battlefield: it falls off what it was attached to, and what was attached to it
     // falls off too (Auras go to the graveyard with it, Equipment stays).
     if (from === 'battlefield' || c.attachedTo) {
@@ -628,22 +657,13 @@ export function reduce(s0, a) {
       if (!ids.length) break;
       const label = names(s, ids);
       for (const id of ids) {
-        const c = s.cards[id];
-        const was = zoneOf(s, id);
-        if (c.orig === undefined) c.orig = c.owner || null;                      // null: the Horde owns it
-        c.owner = side || undefined;
-        if ((c.orig || null) === (c.owner || null)) c.orig = undefined;           // back with its owner
-        if (was === 'battlefield') {                                              // a change of control
-          detach(s, id);
-          if (c.blocking) dropBlocker(s, c.blocking, id);
-          freeBlockers(s, c);
-          c.attacking = false; c.blocked = false; c.blocking = null; c.lane = null;
-          homeOf(s, c).battlefield.push(id);
-          arrive(s, c);
-        } else put(s, id, a.to);
+        const c = s.cards[id], had = c.owner || null, kept = c.back;
+        delete c.back;                                                            // a new controller, for good…
+        changeSides(s, id, side, a.to);
+        if (a.eot && zoneOf(s, id) === 'battlefield' && kept !== side) c.back = kept === undefined ? had : kept;      // …or until end of turn
       }
       const who = side ? seatName(s, side) : 'The Horde';
-      log(s, `${who} gains control of ${label}.`);
+      log(s, `${who} gains control of ${label}${a.eot ? ' until end of turn' : ''}.`);
       break;
     }
     case 'AREA': {

@@ -192,6 +192,7 @@ export function pickToken(s, db, item, step) → ref | null;
   - `pump` `{ on, p, t, kw: [] }` until end of turn
   - `destroy`, `exile`, `bounce`, `tap` `{ on }` for groups, and for the card itself ("sacrifice this creature")
   - `damage` `{ on, n }` to a group of creatures: those with that much toughness or less die
+  - `control` `{ on, eot, untap, kw }`: gain control (`TAKE`, with `eot`: the reducer gives them back when the turn ends, from `c.back`), then untap them and give them keywords.
   - `pick` `{ on | hand, who, n, upTo, each, then }`: a player chooses `n` cards, and `then` (any step above, or `sacrifice`, `discard`, `fight`) is done to them. Targets have `on` (which cards qualify); sacrifices, discards and "exiles two permanents they control" have `who` (whose cards) too. `each`: every Survivor, not one of them
   - `exiletop` `{ who, n }`: the top of a library
   - `proliferate` `{}`, `ability` `{ key, n }` (an `abilities.js` key: scry, reveal the top 4…)

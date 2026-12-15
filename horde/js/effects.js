@@ -241,6 +241,13 @@ const PATTERNS = [
   [/^sacrifices? (~|this creature|it|that creature|that token)$/i, (m, ctx) => (SELF.test(m[1]) ? ok({ do: 'destroy', on: 'self' }) : ctx.made ? null : ok({ do: 'destroy', on: 'of' })), false],
   [/^proliferate$/i, () => ok({ do: 'proliferate' }), false],
   [/^[Cc]reate an? ([A-Z][A-Za-z ]+?) Role token attached to (.+)$/, (m, ctx) => { const on = onWhat(m[2], ctx); return on && ok(aimed({ do: 'role', name: m[1], on })); }, false],
+  // "Gain control of all creatures with power 4 or greater until end of turn", "Untap all creatures and gain control of them…".
+  // What follows about them ("Untap those creatures. They gain haste…") joins this step: see `follow`.
+  [/^(untap )?(?:(.+) and )?gain control of (.+?)( until end of turn)?$/i, (m, ctx) => {
+    if (!m[1] !== !m[2] || (m[1] && !/^them$|^it$/i.test(m[3]))) return null;
+    const on = onWhat(m[2] || m[3], ctx);
+    return on && typeof on !== 'string' ? ok(aimed({ do: 'control', on, ...((m[4] || ctx.eot) && { eot: true }), ...(m[1] && { untap: true }) })) : null;
+  }, false],
   [/^create that many more of those tokens$/i, () => ok({ do: 'again' }), false],
   [/^create (.+)$/i, (m, ctx) => create(m[1], ctx), false],
   [/^(?:they|it) can'?t be regenerated$/i, noop, true],
@@ -299,9 +306,22 @@ function clause(c, ctx) {
 // Clauses of a sentence: "you lose 1 life and create a Clue token", "…, then proliferate".
 const VERB = '(?:you|each|that|they|it|~|creates?|draws?|gains?|loses?|put|mills?|destroy|exiles?|return|tap|sacrifices?|discards?|proliferate|investigate|scry|surveil|reveal|look|deals?)\\b';
 const SPLIT = new RegExp(`,? then |, and then |; | and (?=${VERB})|, (?=${VERB})`, 'i');
+// After "gain control of…": "Untap those creatures", "They gain haste until end of turn" are about the cards just taken.
+const THEM = '(?:it|they|them|(?:that|those) (?:creature|permanent|artifact)s?)';
+const UNTAP = new RegExp(`^untap ${THEM}$`, 'i'), GIVEN = new RegExp(`^(until end of turn, )?${THEM} gains? (.+?)( until end of turn)?$`, 'i');
+function follow(t, ctx) {
+  const last = ctx.steps.at(-1), st = last?.do === 'pick' ? last.then : last;
+  if (st?.do !== 'control') return false;
+  const both = t.match(/^(untap .+?) and (.+)$/i);
+  if (both && UNTAP.test(both[1]) && GIVEN.test(both[2])) return follow(both[1], ctx) && follow(both[2], ctx);
+  if (UNTAP.test(t)) { st.untap = true; return true; }
+  const m = t.match(GIVEN), kw = m && (m[1] || m[3]) && kwList(m[2]);
+  if (kw) st.kw = [...st.kw || [], ...kw];
+  return !!kw;
+}
 function sentence(text, ctx) {
   let t = text.replace(/\.$/, '').trim();
-  if (!t) return;
+  if (!t || follow(t, ctx)) return;
   if (/\binstead\b|^(?:otherwise|for each|repeat|twice)\b|\bunless\b|\brepeat this process\b/i.test(t)) { ctx.check = true; return; }       // replaces or undoes something: no step of its own
   const cond = t.match(/^(?:if|as long as|when|whenever|at) [^,]+, /i);
   if (cond) { ctx.check = true; t = t.slice(cond[0].length); }
@@ -517,6 +537,18 @@ function plan1(s, db, item, step, n, picked) {
       }
       break;
     }
+    case 'control': {
+      // One step for all of it, on the cards as they are now: taking them changes who "an opponent controls" is.
+      const ids = targets(s, db, item, step.on), theirs = ids.filter(id => (s.cards[id].owner || '') !== (owner || ''));
+      const more = [step.untap && `untap ${ids.length === 1 ? 'it' : 'them'}`, step.kw?.length && `give ${ids.length === 1 ? 'it' : 'them'} ${step.kw.join(' and ')}`].filter(Boolean);
+      r.n = ids.length;
+      r.label = [`Gain control of ${describe(s, item, step.on, theirs)}${step.eot ? ' until end of turn' : ''}`, ...more].join(', ').replace(/, (?=[^,]*$)/, more.length ? ' and ' : ', ');
+      if (!ids.length) break;
+      if (theirs.length) act.push({ t: 'TAKE', ids: theirs, to: 'battlefield', ...(owner && { seat: owner }), ...(step.eot && { eot: true }) });
+      if (step.untap) act.push({ t: 'TAP', ids, v: false });
+      if (step.kw?.length) act.push({ t: 'PUMP', ids, dp: 0, dt: 0, kw: step.kw });
+      break;
+    }
     case 'role': {
       // An Aura token, made on the creature: one face of a double-faced token card.
       const ids = targets(s, db, item, step.on), ref = step.ref || roleToken(db, item, step.name), d = ref && db[ref];
@@ -665,9 +697,9 @@ function planPick(s, db, item, step, n, picked) {
   const kind = step.hand ? 'card' : kindWord(step.on), verb = { sacrifice: 'sacrifice', discard: 'discard', exile: 'exile' }[then.do];
   const subject = who === 'you' ? sideName(s, owner) : owner ? 'Horde' : item.part ? sideName(s, item.part) : 'Survivors';
   if (own) r.label = `${subject} ${verb}${subject === 'Survivors' ? '' : 's'} ${plural(want, kind)}${step.hand ? ' from their hand' : ''}`;
-  else if (!much && !['fight', 'pump', 'role'].includes(then.do)) r.label = `${{ destroy: 'Destroy', exile: 'Exile', bounce: 'Return to hand', tap: 'Tap' }[then.do]} ${step.upTo ? 'up to ' : ''}${plural(want, kind)}`;
+  else if (!much && !['fight', 'pump', 'role', 'control'].includes(then.do)) r.label = `${{ destroy: 'Destroy', exile: 'Exile', bounce: 'Return to hand', tap: 'Tap' }[then.do]} ${step.upTo ? 'up to ' : ''}${plural(want, kind)}`;
   if (step.hand && then.do === 'discard') r.label = r.label.replace(' from their hand', '');
-  if (!much) { r.n = want; r.edit = !['fight', 'pump', 'role'].includes(then.do); r.guess = printed === null; }
+  if (!much) { r.n = want; r.edit = !['fight', 'pump', 'role', 'control'].includes(then.do); r.guess = printed === null; }
   // Sacrificed by choice of one of several Survivors, or a Survivor without cards here: they know who.
   return { ...r, pick: { pool, need, upTo: !!step.upTo, chosen } };
 }
