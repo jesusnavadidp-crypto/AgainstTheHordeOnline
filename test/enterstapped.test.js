@@ -1,7 +1,7 @@
 // "Creatures your opponents control enter tapped" (cardtext.js entersTappedRules, rules.js entersTapped).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entersTappedRules } from '../horde/js/cardtext.js';
+import { entersTappedRules, selfEntersTapped } from '../horde/js/cardtext.js';
 import { entersTapped, hordeAttackers } from '../horde/js/rules.js';
 import { card, castTop, game, run, skipSetup } from './helpers.js';
 
@@ -38,4 +38,16 @@ test('the Horde\'s creatures enter tapped, haste or not, and don\'t attack that 
   const horde = run(start, make('thalia'));                                                            // the Horde's: the Survivors' cards
   const n = ref => entersTapped(horde, run(horde, make(ref, 's1')), db).size;
   assert.deepEqual([n('raptor'), n('tower'), n('forest'), n('rock')], [1, 1, 0, 0]);
+});
+
+test('a card that says it enters tapped itself', () => {
+  for (const yes of ['This land enters tapped.\n{T}: Add {R} or {W}.', 'This land enters tapped. As it enters, choose a color.', 'Boros Guildgate enters the battlefield tapped.', 'Flying\nThis creature enters tapped.'])
+    assert.ok(selfEntersTapped(yes, 'Boros Guildgate'), yes);
+  for (const no of ['This land enters tapped unless you control a Plains.', 'If you control two or more other lands, this land enters tapped.', 'As this land enters, you may pay 2 life. If you don\'t, it enters tapped.', 'Creatures your opponents control enter tapped.', ''])
+    assert.ok(!selfEntersTapped(no, 'X'), no);
+  const all = { ...db, gate: { name: 'Gate', type: 'Land — Gate', text: 'This land enters tapped.' } };
+  const start = run(skipSetup(game([card('raptor')])), { t: 'SEAT', seat: 's1', name: 'Ann' }), make = ref => ({ t: 'CREATE', ref, name: ref, n: 1, owner: 's1' });
+  const s = run(start, make('gate')), id = s.seats.s1.zones.battlefield[0];
+  assert.deepEqual([...entersTapped(start, s, all)], [['gate', [id]]]);
+  assert.equal(entersTapped(s, run(s, make('forest')), all).size, 0, 'not again, and not other lands');
 });
