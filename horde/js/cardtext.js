@@ -141,3 +141,18 @@ export function hasteGrants(text) {
   if (!r) hasteCache.set(text, r = parseHaste(text));
   return r;
 }
+
+/* ---------- maximum hand size ---------- */
+const HAND_N = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const HAND_WHO = { you: 'you', your: 'you', players: 'all', 'each player': 'all', "each player's": 'all', 'each opponent': 'opp', "each opponent's": 'opp', 'your opponents': 'opp' };
+/** What a card's text does to maximum hand sizes: [{ who: 'you' | 'opp' | 'all', none | set: n | by: ±n }]. A size it can't
+ * work out ("equal to…") counts as none: the players know better. */
+export function handLimits(text) {
+  const t = (text || '').toLowerCase().replace(/[’]/g, "'").replace(/"[^"]*"/g, ''), out = [];      // (quoted: what an emblem or token would have)
+  for (const m of t.matchAll(/\b(you|players|each player|each opponent|your opponents) (?:have|has) no maximum hand size/g)) out.push({ who: HAND_WHO[m[1]], none: true });
+  for (const m of t.matchAll(/\b(your|each player's|each opponent's) maximum hand size is (?:(increased|reduced) by )?([a-z]+|\d+)/g)) {
+    const n = /^\d+$/.test(m[3]) ? +m[3] : HAND_N.indexOf(m[3]), who = HAND_WHO[m[1]];
+    out.push(n < 0 ? { who, none: true } : m[2] ? { who, by: m[2] === 'increased' ? n : -n } : { who, set: n });
+  }
+  return out;
+}

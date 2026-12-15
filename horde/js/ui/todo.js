@@ -12,10 +12,10 @@ import { mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
 import { toast } from './fx.js';
 import { editNumber } from './numedit.js';
-import { closeAutoPanel, openPanel, panelInfo, panelOpen, roomBeside } from './sidepanel.js';
+import { closeAutoPanel, openPanel, panelInfo, panelOpen } from './sidepanel.js';
 import { findToken, runAbility } from './abilitymenu.js';
 import { afterResolve } from './cards.js';
-import { badgeText, emptied, groupPool, mustWait, newHordeLines, normPrefs, numKey, pruneKept, shouldAutoOpen, togglePick, visible } from './todorules.js';
+import { badgeText, emptied, groupPool, mustWait, newLines, normPrefs, numKey, pruneKept, shouldAutoOpen, togglePick, visible } from './todorules.js';
 
 /* =================== finding what an action set off =================== */
 const QUIET = new Set(['TRIGGER', 'TRIGGER_DONE', 'NOTE']);   // these never set anything off
@@ -152,17 +152,15 @@ function updateBadges() {
   for (const b of [$('#td-badge'), $('#sp-tabs [data-tab="todo"] .td-badge')]) if (b) { if (b.textContent === t) continue; if (t) b.classList.remove('pop'); b.textContent = t; b.hidden = !t; if (t) { void b.offsetWidth; b.classList.add('pop'); } }
 }
 
-let held = false;   // Horde lines arrived while the tab had to wait (mustWait)
-/** After each render: the badges, opening the tab when a spell went on the stack or a Horde line arrived, closing it when
- *  the list is empty again. On a screen too narrow for it to sit beside the board it waits while it would cover the spells
- *  or the attackers (mustWait), and on a small one only the badge tells. */
+let held = false;   // lines arrived while the tab had to wait (mustWait)
+/** After each render: the badges, opening the tab when something triggered or a spell went on the stack, closing it when the
+ *  list is empty again. On a phone it would cover the whole table: there only the badge tells. */
 export function watchTodo(prev) {
   const s = store.state;
   if (!s) return;
   updateBadges();
-  const beside = roomBeside(), room = beside || matchMedia('(min-width: 900px)').matches;
-  const open = room && shouldAutoOpen(prev, s, mySeat(), !!store.online, prefs, panelInfo(), held, beside);
-  held = mustWait(s, beside) && (held || newHordeLines(prev, s, mySeat(), !!store.online, prefs).length > 0) && lines(s).some(x => !x.owner);
+  const open = matchMedia('(min-width: 761px)').matches && shouldAutoOpen(prev, s, mySeat(), !!store.online, prefs, panelInfo(), held);
+  held = mustWait(s) && (held || newLines(prev, s, mySeat(), !!store.online, prefs).length > 0) && todoCount() > 0;
   if (open) openPanel('todo', 'auto');
   else if (prev && !s.zones.stack.length && (emptied(lines(prev).length, todoCount()) || (prev.zones.stack.length && !todoCount())) && panelOpen('todo')) closeAutoPanel();
 }

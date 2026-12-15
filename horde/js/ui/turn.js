@@ -1,12 +1,13 @@
 // The Horde's turn sequence, combat and the primary button.
 import { db } from '../scryfall.js';
 import { survivorsTurn } from '../game.js';
-import { attackTaps, hordeAttackers } from '../rules.js';
+import { attackTaps, handsOver, hordeAttackers } from '../rules.js';
 import { $, wait } from './dom.js';
-import { store } from './store.js';
+import { mySeat, store } from './store.js';
+import { discardDown } from './mydeck.js';
 import { dispatch, step } from './dispatch.js';
 import { combatHits, hordeStalled, renderAll } from './render.js';
-import { banner, strikeAnimation } from './fx.js';
+import { banner, strikeAnimation, toast } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
 import { closeAutoPanel } from './sidepanel.js';
 import { todoCount } from './todo.js';
@@ -81,9 +82,18 @@ async function beginCombat() {
   if (ids.length && r.before?.phase !== 'combat') banner('THE HORDE ATTACKS');
 }
 
-// End the Survivors' turn (or a setup turn), from any step, attackers marked or not.
-async function endTurn() {
+// End the Survivors' turn (or a setup turn), from any step, attackers marked or not. A hand over its limit waits in the
+// 'end' step until its player discards (mydeck.js); once there, another player may go on without them.
+export async function endTurn() {
   if (store.busy) return;
+  const over = handsOver(store.state, db), mine = over.find(x => x.seat === mySeat()), waiting = store.state.step === 'end';
+  if (over.length && (mine || !waiting)) {
+    if (mine) store.viewSeat = mySeat();
+    if (!waiting) { await step({ t: 'STEP', step: 'end', from: store.state.step || 'main1' }); return; }
+    if (store.mullPick?.size === mine.n) await discardDown();
+    else toast(`Choose ${mine.n} card${mine.n > 1 ? 's' : ''} in your hand to discard.`);
+    return;
+  }
   const p = store.state.phase;
   store.busy = true;
   let r;

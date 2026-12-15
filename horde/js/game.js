@@ -54,6 +54,7 @@ function migrate(s) {
   s.nextArea ||= 1;
   s.todo ||= [];                       // triggered abilities waiting in the To do tab
   s.nextTodo ||= 1;
+  s.overkill ??= null;                 // damage past the Horde's last card (null: it isn't beaten by damage)
   for (const o of [s, ...Object.values(s.seats)]) {
     delete o.autoKw;                   // old "apply abilities from card text" switches: text always counts now
     if (o.allKw) {                     // old "every creature has it" switches: Active now
@@ -102,6 +103,7 @@ export function initState({ deck, entries, opts }) {
     revealSeen: 0,              // how many revealed cards the players have pressed Continue on
     seats: {}, sTurn: 1,        // sTurn counts Survivor turns (setup ones included), for summoning sickness
     areas: {}, nextArea: 1,     // drop areas (see areasOf)
+    overkill: null,             // see hordeHp
     todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
     log: [], nextId: 1, startSize: entries.length,
   };
@@ -138,7 +140,7 @@ function seatDraw(s, seat, n) {
   zs.hand.push(...ids);
   return ids.length;
 }
-export const SURVIVOR_STEPS = ['main1', 'combat', 'main2'];
+export const SURVIVOR_STEPS = ['main1', 'combat', 'main2', 'end'];      // 'end': waiting for someone to discard down to their hand limit
 /** Whether it's a Survivors' turn: the three setup turns are full turns too, attacks included. */
 export const survivorsTurn = s => s.phase === 'survivors' || s.phase === 'setup';
 // Leaving combat: Survivor creatures marked to attack are taken back out (a mark doesn't tap; the attack does).
@@ -290,8 +292,11 @@ function attackTap(s, ids, tap) {
   }
 }
 
+/** The Horde's life: the cards in its library; below zero by the damage that was left over when the last one went. */
+export const hordeHp = s => s.zones.library.length || -(s.overkill || 0);
 export function status(s) {
   if (s.life <= 0) return 'lose';
+  if (s.overkill != null) return 'win';             // dealt its last damage, whatever is still on its battlefield
   // Normal Magic: 10 poison loses. The Phyrexian Horde replaces that with exiling cards.
   if (!s.deck.poison && s.poison >= 10) return 'lose';
   const z = s.zones;
@@ -531,6 +536,10 @@ export function reduce(s0, a) {
         const label = names(s, ids);
         for (const id of ids) put(s, id, 'graveyard');
         log(s, ids.length ? `Horde takes ${n} damage and mills ${ids.length}: ${label}.` : `Horde takes ${n} damage (library already empty).`);
+        if (!z.library.length) {
+          if (s.overkill == null) log(s, 'The Horde has no life left: the Survivors win.');
+          s.overkill = (s.overkill || 0) + n - ids.length;
+        }
       }
       break;
     }
@@ -840,6 +849,14 @@ export function reduce(s0, a) {
       log(s, `${names(s, ids)}: ${kwName(a.kw)} ${a.on === true ? 'on' : a.on === false ? 'off' : 'back to its side\'s setting'}.`);
       break;
     }
+    case 'HAND_LIMIT': {
+      // A Survivor's own setting: no maximum hand size (an emblem or a resolved spell the table can't see), or back to the cards' text.
+      const seat = seatOf(s, a.seat);
+      if (!seat || !!seat.noHandLimit === a.on) break;
+      if (a.on) seat.noHandLimit = true; else delete seat.noHandLimit;
+      log(s, `${seat.name} ${a.on ? 'has no maximum hand size' : 'has a maximum hand size again'}.`);
+      break;
+    }
     case 'SIDE_KW': {
       // A side's setting for one keyword (a seat, or the Horde without one): true (Active: every creature on
       // that side has it), false (Inactive: none has it) or null (Auto: each card follows its text). Stored as
@@ -903,7 +920,7 @@ export function reduce(s0, a) {
         if (old) {
           old.srcs = [...old.srcs, ...x.srcs].slice(0, 200);
           if (x.amt) old.amt = Math.min(99999, (old.amt || 0) + x.amt);
-          if (x.of || old.of) old.of = [...new Set([...old.of || [], ...x.of || []])].slice(0, 100);
+          if (x.of || old.of) old.of = [...new Set([...old.of || [], ...x.of || []])].slice(0, 500);
         } else s.todo.push({ ...x, id: s.nextTodo++ });
       }
       if (s.todo.length > TODO_MAX) s.todo = s.todo.slice(-TODO_MAX);
@@ -913,6 +930,7 @@ export function reduce(s0, a) {
     case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;
     case 'NOTE': log(s, a.msg); break;
   }
+  if (z.library.length && s.overkill != null) s.overkill = null;         // cards put back into its library: it lives on
   // Cards seen on the reveal can't outnumber the cards there (it empties when they're cast).
   if (s.revealSeen > z.reveal.length) s.revealSeen = z.reveal.length;
   // An area that lost its last card is gone.

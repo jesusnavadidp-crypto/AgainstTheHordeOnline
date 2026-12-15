@@ -33,29 +33,27 @@ export function togglePick(chosen, group, need) {
   return need > 0 && free.length ? [...chosen, free[0]].slice(-need) : chosen;
 }
 
-/** Horde lines that arrived with this change. An id below `prev.nextTodo` existed once: an undo brings it back, which isn't news. */
-export function newHordeLines(prev, next, me, online, prefs) {
+/** Lines that arrived with this change, or that happened again. An id below `prev.nextTodo` existed once: an undo brings it back, which isn't news. */
+export function newLines(prev, next, me, online, prefs) {
   if (!prev || !next) return [];
-  const had = new Set((prev.todo || []).map(x => x.id)), from = prev.nextTodo || 1;
-  return visible(next.todo, me, online, prefs).filter(x => !x.owner && !had.has(x.id) && x.id >= from);
+  const had = new Map((prev.todo || []).map(x => [x.id, x.srcs?.length || 0])), from = prev.nextTodo || 1;
+  return visible(next.todo, me, online, prefs).filter(x => (had.has(x.id) ? (x.srcs?.length || 0) > had.get(x.id) : x.id >= from));
 }
 
-/** Not while the Horde reveals (nothing can be applied then). Where the panel would cover the board (`beside` false), not
- *  over the spells to resolve or the attackers either. The badge counts meanwhile, and the tab opens right after. */
-export const mustWait = (s, beside = true) => s.phase === 'horde' || (!beside && (s.phase === 'combat' || (s.phase === 'resolve' && (s.zones?.stack || []).length > 0)));
+/** Not while the Horde reveals: nothing can be applied then. The badge counts meanwhile, and the tab opens right after. */
+export const mustWait = s => s.phase === 'horde';
 
-/** Spells just went on the stack: the first render they can be resolved in. Beside the board only. */
+/** Spells just went on the stack: the first render they can be resolved in. */
 export const spellsArrived = (prev, next) => !!prev && next.phase === 'resolve' && (next.zones?.stack || []).length > 0
   && (prev.phase !== 'resolve' || next.zones.stack.some(id => !prev.zones.stack.includes(id)));
 
-/** Should the tab open by itself? `held`: lines arrived while it had to wait. `panel`: { open, tab, by, pinned } of the side panel. Not while a player is using
- *  another tab of it: then only the badge shows. */
-export function shouldAutoOpen(prev, next, me, online, prefs, panel, held = false, beside = true) {
-  const spells = beside && normPrefs(prefs).horde && spellsArrived(prev, next);
-  if (mustWait(next, beside) || !(held || spells || newHordeLines(prev, next, me, online, prefs).length)) return false;
-  if (!panel.open) return true;
-  if (panel.tab === 'todo') return false;
-  return panel.by === 'auto' && !panel.pinned;
+/** Should the tab open by itself? Whenever something triggers, the Horde's or the player's own. `held`: lines arrived while it had
+ *  to wait. `panel`: { open, tab, pinned, using } of the side panel. Not over another tab that is pinned or being used (the pointer
+ *  or a text field in it): then only the badge shows. */
+export function shouldAutoOpen(prev, next, me, online, prefs, panel, held = false) {
+  const spells = normPrefs(prefs).horde && spellsArrived(prev, next);
+  if (mustWait(next) || !(held || spells || newLines(prev, next, me, online, prefs).length)) return false;
+  return !panel.open || (panel.tab !== 'todo' && !panel.pinned && !panel.using);
 }
 
 /** The last line just went. */

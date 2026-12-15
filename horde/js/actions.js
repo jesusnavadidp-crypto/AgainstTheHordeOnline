@@ -19,12 +19,12 @@ const plain = o => o && typeof o === 'object' && (Object.getPrototypeOf(o) === O
 const pile = p => plain(p) && Object.keys(p).every(k => ['ids', 'to', 'pos'].includes(k)) && idList(p.ids) && p.ids.length >= 1
   && DIG_TO.includes(p.to) && (p.to === 'library' ? p.pos === 'top' || p.pos === 'bottom' : p.pos === undefined);
 const piles = v => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(pile) && v.reduce((n, p) => n + p.ids.length, 0) <= 5000;
-const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end'];
+const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end', 'tokens'];
 const TODO_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part'];
 // A line for the To do tab (see triggers.js).
 const todo = x => plain(x) && Object.keys(x).every(k => TODO_KEYS.includes(k)) && str(x.ref, 64) && str(x.name, 200) && CAUSES.includes(x.when)
   && int(x.i, 0, 50) && seatId(x.owner) && (x.flipped === undefined || bool(x.flipped)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
-  && (x.of === undefined || (idList(x.of) && x.of.length <= 100))
+  && (x.of === undefined || (idList(x.of) && x.of.length <= 500))
   && (x.amt === undefined || int(x.amt, 1, 99999)) && (x.part === undefined || x.part === '' || seatId(x.part));
 // Keywords a PUMP may give until end of turn.
 export const PUMP_KW = ['trample', 'flying', 'haste', 'vigilance', 'menace', 'reach', 'lifelink', 'deathtouch', 'first strike', 'double strike',
@@ -38,12 +38,12 @@ const FIELDS = {
   d: num, damage: num, poison: num,
   dp: (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -99, 99), dt: (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -99, 99),
   v: (v, a) => num(v) || bool(v) || (a.t === 'SIDE_KW' && v === null),          // null: Auto
-  n: v => int(v, 0, 500), hand: v => int(v, 0, 30), setupLeft: v => int(v, 0, 3),
+  n: (v, a) => int(v, 0, a.t === 'DAMAGE_HORDE' ? 1e6 : 500), hand: v => int(v, 0, 30), setupLeft: v => int(v, 0, 3),
   ids: idList, order: idList, kill: idList, tap: idList,
   also: (v, a) => idList(v) && v.length <= 20 && a.t === 'BLOCK' && a.by != null,                // further blockers, only with `by`
   id: idOrNull, by: idOrNull, host: idOrNull, target: idOrNull, of: idOrNull,
   area: (v, a) => int(v, 1, 1e7) || (a.t === 'AREA' && v === null),              // null: a new area
-  tapped: bool, attacking: bool, aura: bool, after: bool, dfc: bool, freeMull: bool,
+  tapped: bool, attacking: bool, extra: bool, aura: bool, after: bool, dfc: bool, freeMull: bool,
   lane: v => [null, 'cre', 'oth', 'land'].includes(v), kind: v => ['loyalty', 'generic'].includes(v),
   to: v => str(v), pos: v => str(v), phase: v => str(v), from: v => str(v), ref: v => str(v), name: v => str(v), msg: v => str(v), deckName: v => str(v),
   seat: seatId, owner: seatId,
@@ -83,6 +83,7 @@ const RULES = {
   // Survivor seats
   SEAT: any, SEAT_DECK: any, SEAT_DRAW: any, SEAT_SHUFFLE: any, SEAT_MULLIGAN: any, SEAT_KEEP: any, UNTAP_ALL: any,
   SEAT_TOP: a => bool(a.on), SEAT_MOD: a => typeof a.seat === 'string',
+  HAND_LIMIT: a => typeof a.seat === 'string' && bool(a.on),
 };
 export const ACTIONS = new Set(Object.keys(RULES));
 
@@ -93,7 +94,7 @@ export function validAction(a) {
 }
 
 // Actions that change one Survivor's seat: a player may only send them for their own seat.
-export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_TOP', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP', 'SEAT_MOD']);
+export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_TOP', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP', 'SEAT_MOD', 'HAND_LIMIT']);
 
 /** Why a room refuses action `a` from player `me` on state `s` (null: it doesn't). A Survivor's areas are
  * theirs: only they put cards into them or rename them; anyone manages the Horde's. */

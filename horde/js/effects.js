@@ -240,6 +240,7 @@ const PATTERNS = [
   [/^return (all|each|every) (.+?) to (?:their|its) owners?'? hands?(,? except for .+)?$/i, (m) => { const on = parseGroup(`${m[1]} ${m[2]}${m[3] || ''}`); return on ? ok({ do: 'bounce', on }) : null; }, false],
   [/^sacrifices? (~|this creature|it|that creature|that token)$/i, (m, ctx) => (SELF.test(m[1]) ? ok({ do: 'destroy', on: 'self' }) : ctx.made ? null : ok({ do: 'destroy', on: 'of' })), false],
   [/^proliferate$/i, () => ok({ do: 'proliferate' }), false],
+  [/^create that many more of those tokens$/i, () => ok({ do: 'again' }), false],
   [/^create (.+)$/i, (m, ctx) => create(m[1], ctx), false],
   [/^(?:they|it) can'?t be regenerated$/i, noop, true],
   [/^(?:it|they|those tokens?|that token|each of them|the tokens?) (?:gains?|has|have) haste(?: until end of turn)?$/i, noop, true],    // the table does haste
@@ -404,6 +405,12 @@ function thatPlayer(s, item) {
 /** What a step does now: { label, n, edit, guess, actions, missing }. `n`: the number to use (left out: the printed or counted one,
  * times how many times it triggered). `step.ref`: the token's card, found by the panel when `missing`. */
 export function planStep(s, db, item, step, n, picked = []) {
+  const r = plan1(s, db, item, step, n, picked);
+  // Tokens that come from "those tokens plus…" or "twice that many" don't bring more by the same rules.
+  if (item.when === 'tokens' && triggerOf(db, item)?.add) r.actions = r.actions.map(a => (a.t === 'CREATE' ? { ...a, extra: true } : a));
+  return r;
+}
+function plan1(s, db, item, step, n, picked) {
   if (step.do === 'pick') return planPick(s, db, item, step, n, picked);
   if (step.who === 'that') step = { ...step, who: thatPlayer(s, item) };
   const times = item.srcs?.length || 1, owner = item.owner, seat = owner ? seatOf(s, owner) : null;
@@ -431,7 +438,7 @@ export function planStep(s, db, item, step, n, picked = []) {
       if (!d) break;
       if (survivorsHit(step.who)) act.push({ t: 'LIFE', d });
       if (hordeHit(step.who)) {
-        if (d < 0) act.push({ t: 'DAMAGE_HORDE', n: clamp(-d, 0, 500) });
+        if (d < 0) act.push({ t: 'DAMAGE_HORDE', n: clamp(-d, 0, 1e6) });
         else if (s.hordeLife !== null && s.hordeLife !== undefined) act.push({ t: 'HORDE_LIFE', d });
       }
       break;
@@ -475,6 +482,20 @@ export function planStep(s, db, item, step, n, picked = []) {
         if (owner) a.owner = owner;
         act.push(a);
       }
+      break;
+    }
+    case 'again': {
+      // More of the tokens just made, kind by kind, as they are now: tapped, attacking.
+      const made = onBoard(s, item.of || []).map(id => s.cards[id]), kinds = new Map();
+      for (const c of made) { const k = [c.ref, c.tapped, c.attacking].join('|'); kinds.set(k, [...(kinds.get(k) || []), c]); }
+      const times1 = (item.amt || 0) / (item.of?.length || 1);
+      const groups = [...kinds.values()].map(cs => [cs[0], Math.round(cs.length * times1)]);
+      r.edit = groups.length === 1;
+      if (r.edit && n !== undefined) groups[0][1] = n;
+      r.n = clamp(groups.reduce((t, g) => t + g[1], 0), 0, 500);
+      r.label = groups.length ? `Create ${groups.map(([c, k]) => `${k} more ${c.name}`).join(', ')}` : 'Create more of those tokens: they are gone';
+      for (const [c, k] of groups) if (k > 0) act.push({ t: 'CREATE', ref: c.ref, name: c.name, n: clamp(k, 1, 500), creature: !!c.creature,
+        ...(c.tapped && { tapped: true }), ...(c.attacking && { attacking: true }), ...(owner && { owner }) });
       break;
     }
     case 'counters': {

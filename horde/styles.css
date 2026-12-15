@@ -855,8 +855,9 @@ body.split .seat-hand-wrap { --cw: clamp(44px, 6.4vh, 84px); }
 body.mull-picking #seat-hand .card { cursor: pointer; }
 #seat-hand .card.picked .tilt { transform: translateY(-14px); }
 #seat-hand .card.picked .face.front { box-shadow: 0 0 0 2px var(--blood2), 0 8px 18px rgba(0,0,0,.6); filter: brightness(.75); }
-#seat-hand .card.picked::after { content: 'Bottom'; position: absolute; left: 50%; top: -30px; transform: translateX(-50%); font-size: 10px; font-weight: 700;
+#seat-hand .card.picked::after { content: var(--pick, 'Bottom'); position: absolute; left: 50%; top: -30px; transform: translateX(-50%); font-size: 10px; font-weight: 700;
   background: var(--blood2); color: #fff; border-radius: 6px; padding: 1px 6px; }
+body.discarding #seat-hand .card.picked::after { --pick: 'Discard'; }
 
 /* hand carousel: the hovered card grows, the others slide aside */
 #seat-hand .card .tilt { transition: transform .28s var(--ease); }

@@ -5,6 +5,7 @@
 import { $ } from './dom.js';
 import { store } from './store.js';
 import { floatNum } from './fx.js';
+import { hordeHp } from '../game.js';
 import { countSteps, lifeChange } from '../counts.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -43,8 +44,7 @@ function flash(kind) {
 let struck = { cards: 0, life: 0 };
 export const strikeStart = () => { struck = { cards: 0, life: 0 }; };
 export function strikeLibrary(n) {
-  const left = (target ?? 0) - struck.cards;
-  n = Math.min(n, left);
+  const left = (target ?? 0) - struck.cards;          // it may go below zero
   if (n <= 0) return;
   struck.cards += n;
   countTo(left - n);
@@ -58,11 +58,11 @@ export function lifeStruck(prev, s) { const was = struck.life; if (!store.striki
 // `animate`: the change came from an action (not a reload or a resize), so show it happening.
 export function renderHordeLife(s, animate) {
   if (store.striking) return;                       // the hits are moving it
-  const n = s.zones.library.length;
+  const n = hordeHp(s), lib = s.zones.library.length;
   most = Math.max(most, n);
   const start = Math.max(s.startSize || 0, n) || most || 1;
   $('#horde-hp').classList.toggle('low', n <= start * 0.25);
-  $('#pile-library').title = `The Horde's library: ${n} card${n === 1 ? '' : 's'}, its life. Click for library actions, M to mill one.`;
+  $('#pile-library').title = `The Horde's library: ${lib} card${lib === 1 ? '' : 's'}, its life. Click for library actions, M to mill one.`;
   const out0 = out;
   out = s.zones.graveyard.length + s.zones.exile.length;
   const was = target;
@@ -78,5 +78,5 @@ export function renderHordeLife(s, animate) {
   }
   countTo(n);
   floatNum($('#hp-num'), n - was, 'signed');                   // milled or hit: red like damage; cards put back: green
-  if (kind !== 'count') flash(kind);
+  if (kind !== 'count' || n < 0) flash(kind === 'gain' ? 'gain' : 'hit');
 }

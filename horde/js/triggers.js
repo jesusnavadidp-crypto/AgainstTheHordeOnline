@@ -7,7 +7,7 @@ import { face, hasKw, isFaceDown, isSpellCard, power, reaches, sidesOf } from '.
 
 /** Every kind of event, with the tag the To do tab shows. */
 export const WHENS = { spell: 'Resolves', cast: 'Cast', enters: 'Enters', attacks: 'Attacks', dies: 'Dies', damaged: 'Damaged',
-  hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step' };
+  hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step', tokens: 'Tokens' };
 
 /* ---------- reading card text ---------- */
 // What a subject does, at the end of "Whenever <subject> …" ('~' is the card itself).
@@ -23,6 +23,8 @@ const FIXED = [
   [/^a source deals damage to ~$/, { when: 'damaged' }],
   [/^you cast this spell$/, { when: 'cast' }],
   [/^you attack$/, { when: 'attacks', subj: { other: false, who: 'you', filter: null, creature: true }, once: true }],
+  [/^you create one or more tokens$/, { when: 'tokens', once: true }],
+  [/^you create a token$/, { when: 'tokens' }],
   [/^your upkeep$/, { when: 'upkeep', turn: 'you' }],
   [/^each (?:player's )?upkeep$/, { when: 'upkeep', turn: 'each' }],
   [/^your end step$/, { when: 'end', turn: 'you' }],
@@ -112,6 +114,17 @@ function parseEvent(e) {
   }
   return null;
 }
+// "If one or more tokens would be created under your control, those tokens plus that many Squirrels are created instead" (and
+// "twice that many"). Not triggers, but to the players it is the same: tokens were made, so these come too. `add`: 'same' (more
+// of those tokens) or 'plus' (others).
+function moreTokens(line) {
+  const m = line.match(/^If (?:an effect would create one or more( creature)? tokens|(?:one or more|a)( creature)? tokens? would be created|you would create one or more( creature)? tokens)( under your control)?, (.+?)\.?$/i);
+  if (!m) return null;
+  const r = { when: 'tokens', who: m[4] || /^If you/i.test(line) ? 'you' : 'all', ...((m[1] || m[2] || m[3]) && { creature: true }) };
+  if (/\btwice that many\b/i.test(m[5])) return { ...r, add: 'same', effect: 'create that many more of those tokens.' };
+  const p = m[5].match(/\bthose tokens plus (that many|an additional|a) (.+? tokens?)(?: (?:is|are) created)?(?: instead)?$/i);
+  return p && { ...r, add: 'plus', effect: `create ${/^that/i.test(p[1]) ? 'that many' : 'a'} ${p[2]}.` };
+}
 const entry = (r, effect, line) => ({ when: r.when, subj: r.subj || null, ...(r.turn && { turn: r.turn }), ...(r.once && { once: true }), effect, line });
 const isSpellType = type => /\b(?:Instant|Sorcery)\b/.test(type) && !/\b(?:Creature|Artifact|Enchantment|Land|Planeswalker|Battle)\b/.test(type.split(' // ')[0]);
 
@@ -135,6 +148,8 @@ function parseTriggers(text, type, name) {
       }
       continue;
     }
+    const more = moreTokens(line);
+    if (more) { const { effect, ...r } = more; out.push({ ...entry(r, effect, line), add: r.add, who: r.who, ...(r.creature && { creature: true }) }); continue; }
     if (/^cumulative upkeep/i.test(line)) { out.push(entry({ when: 'upkeep', turn: 'you' }, 'pay its cumulative upkeep or sacrifice it', line)); continue; }
     const items = line.toLowerCase().replace(/\.$/, '').split(/[,;] */);
     if (!items.every(x => KEYWORD_ITEM.test(x))) continue;
@@ -180,7 +195,7 @@ export function newTriggers(prev, s, db, a) {
     if (!it) items.set(key, it = { ref: src.ref, name: src.name, ...(src.flipped && { flipped: true }), when: t.when, i, ...(src.owner && { owner: src.owner }), srcs: [] });
     if (it.srcs.length < 200) it.srcs.push(src.id);
     if (amt > 0) it.amt = Math.min(99999, (it.amt || 0) + amt);
-    if (of.length) it.of = [...new Set([...it.of || [], ...of])].slice(0, 100);
+    if (of.length) it.of = [...new Set([...it.of || [], ...of])].slice(0, 500);
   };
   // Who watches: the cards on a battlefield, as they are now, or as they were (they see what dies with them).
   const watchers = (st, ids) => [...ids].flatMap(id => { const c = st.cards[id], ts = c ? triggersOf(db, c) : NONE; return ts.length ? [{ c, ts }] : []; });
@@ -212,6 +227,19 @@ export function newTriggers(prev, s, db, a) {
   fire('spell', [...now].filter(id => !was.has(id) && s.cards[id].owner && isSpellCard(db, s.cards[id])).map(id => s.cards[id]));
 
   fire('enters', [...now].filter(id => !was.has(id)).map(id => s.cards[id]).filter(c => !isSpellCard(db, c)));
+  // Tokens made by an effect (not `extra`: those already come from one of these). What doubles them counts for the ones after
+  // it too: with two doublers, one token becomes four, and "plus that many" is four more.
+  if (a.t === 'CREATE' || a.t === 'CLONE') {
+    const made = [...now].filter(id => !prev.cards[id]).map(id => s.cards[id]), n = made.length, ids = made.map(c => c.id);
+    const mine = watch(true).filter(({ c: w }) => n && (w.owner || '') === (made[0].owner || '')), every = watch(true);
+    const fits = (w, t) => (t.who === 'all' || (w.owner || '') === (made[0].owner || '')) && (!t.creature || isCreature(db, made[0]));
+    let k = 1;
+    if (n && !a.extra) {
+      const each = add0 => every.forEach(({ c: w, ts }) => ts.forEach((t, i) => { if (t.when === 'tokens' && t.add === add0 && fits(w, t)) { add(w, i, t, ids, n * k); if (add0 === 'same') k *= 2; } }));
+      each('same'); each('plus');
+    }
+    for (const { c: w, ts } of mine) ts.forEach((t, i) => { if (t.when === 'tokens' && !t.add) for (let j = t.once ? 1 : n; j > 0; j--) add(w, i, t, ids, t.once ? n : 1); });
+  }
   const left = [...was].filter(id => !now.has(id) && (s.cards[id] ? zoneOf(s, id) === 'graveyard' : killed(a))).map(id => prev.cards[id]);
   // Any card's own "put into a graveyard" counts; others watch creatures.
   fireDead(left);

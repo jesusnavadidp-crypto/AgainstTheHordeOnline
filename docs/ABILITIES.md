@@ -136,7 +136,7 @@ The player whose action caused it (the one client that settles it, see `settle` 
 
 ```js
 export const WHENS = { spell: 'Resolves', cast: 'Cast', enters: 'Enters', attacks: 'Attacks', dies: 'Dies', damaged: 'Damaged',
-  hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step' };
+  hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step', tokens: 'Tokens' };
 export function readTriggers(text, type = '', name = '') → [{ when, subj, turn, once, effect, line }];
 export function triggerOf(db, item) → that entry for a to-do item, or null;
 export function newTriggers(prev, s, db, a) → [item];
@@ -145,6 +145,7 @@ export function newTriggers(prev, s, db, a) → [item];
 - An entry: `when` (a `WHENS` key). `subj`: whose event: null for the card itself, else `{ self, other, who, filter }`, a `parseSubject` result (`cardtext.js`) plus `self: true` when the card itself counts too ("this creature or another Zombie"). `turn`: for upkeep, combat and end: `'you'` or `'each'`. `once`: one event however many cards did it ("Whenever you attack", "Whenever one or more…"). `effect`: the text after the comma. `line`: the sentence or sentences as printed, without reminder text, for display.
 - "Enters or attacks" is two entries. An instant or sorcery is one entry, `when: 'spell'`, its effect the whole text without its keyword lines (flashback, convoke, devoid, buyback, cycling, storm…).
 - Keyword abilities that are triggers become entries with the text they stand for (annihilator, ingest, battle cry, melee, afterlife, persist, undying, cumulative upkeep…), from one table, easy to extend.
+- `tokens`: an effect made tokens (`CREATE`, `CLONE`). Besides "whenever you create…", it covers replacement effects, which to the players look the same: `add: 'plus'` ("those tokens plus that many Squirrels") and `add: 'same'` ("twice that many"), with `who` (`'you'` or `'all'`) and `creature`. All of them are worked out at once, from the first tokens: each doubler counts for the ones after it, and the "plus" ones for all of them. What their lines make carries `extra: true`, so it brings no more of them (it still sets off "whenever a creature enters").
 - Left out: what isn't understood; effects that only add mana or only give haste (the table already does haste); "enters with" counters (`entryCounters` does them).
 - A **to-do item**: `{ ref, name, flipped, when, i, owner, srcs, of, amt, part }`. `amt`: the damage dealt, or how many cards did it, added up ("that many"). `part`: see `splitHands`. `i`: the entry's index in `readTriggers`. `owner`: the controller's seat, left out for the Horde. `srcs`: the card ids it triggered on, one per time (the same card twice: twice), so `srcs.length` is how many times it happened. `of`: the cards that caused it, when not the card itself (the creature that entered). Cards with the same `ref`, `when`, `i`, `owner` and `flipped` are one item.
 
