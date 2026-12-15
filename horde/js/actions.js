@@ -19,7 +19,7 @@ const plain = o => o && typeof o === 'object' && (Object.getPrototypeOf(o) === O
 const pile = p => plain(p) && Object.keys(p).every(k => ['ids', 'to', 'pos'].includes(k)) && idList(p.ids) && p.ids.length >= 1
   && DIG_TO.includes(p.to) && (p.to === 'library' ? p.pos === 'top' || p.pos === 'bottom' : p.pos === undefined);
 const piles = v => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(pile) && v.reduce((n, p) => n + p.ids.length, 0) <= 5000;
-const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end', 'tokens'];
+const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end', 'tokens', 'gain', 'draw', 'sacrifice', 'counter'];
 const TODO_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part'];
 // A line for the To do tab (see triggers.js).
 const todo = x => plain(x) && Object.keys(x).every(k => TODO_KEYS.includes(k)) && str(x.ref, 64) && str(x.name, 200) && CAUSES.includes(x.when)
@@ -39,6 +39,7 @@ const modBy = (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -2 * MOD_MA
 // What each field must look like in any action that has it.
 const FIELDS = {
   d: num, damage: num, poison: num,
+  sac: (v, a) => bool(v) && a.t === 'MOVE' && a.to === 'graveyard',
   dp: modBy, dt: modBy,
   v: (v, a) => num(v) || bool(v) || (a.t === 'SIDE_KW' && v === null),          // null: Auto
   n: (v, a) => int(v, 0, a.t === 'DAMAGE_HORDE' ? 1e9 : 500), hand: v => int(v, 0, 30), setupLeft: v => int(v, 0, 3),

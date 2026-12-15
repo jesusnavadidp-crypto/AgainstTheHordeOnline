@@ -140,6 +140,13 @@ function seatDraw(s, seat, n) {
   zs.hand.push(...ids);
   return ids.length;
 }
+// A draw that counts ("whenever you draw your second card each turn"): not an opening hand. `drew` and `gained` (times life
+// was gained) are this turn's, on each seat and on `s` for the Horde; turnOver clears them.
+function turnDraw(s, seat, n) {
+  const k = seatDraw(s, seat, n);
+  if (k) s.seats[seat].drew = (s.seats[seat].drew || 0) + k;
+  return k;
+}
 export const SURVIVOR_STEPS = ['main1', 'combat', 'main2', 'end'];      // 'end': waiting for someone to discard down to their hand limit
 /** Whether it's a Survivors' turn: the three setup turns are full turns too, attacks included. */
 export const survivorsTurn = s => s.phase === 'survivors' || s.phase === 'setup';
@@ -167,6 +174,7 @@ function dropBlocker(s, aid, bid) {
 // `next`: the Horde's turn follows the Survivors' at once, so what their end step set off stays for it.
 function turnOver(s, next = false) {
   for (const id in s.cards) delete s.cards[id].eot;
+  for (const o of [s, ...Object.values(s.seats || {})]) { delete o.drew; delete o.gained; }
   s.todo = next ? s.todo.filter(x => x.when === 'end') : [];
 }
 export const TODO_MAX = 60;
@@ -180,7 +188,7 @@ function survivorsUpkeep(s) {
   for (const k in s.seats || {}) {
     const zs = s.seats[k].zones;
     for (const id of zs.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocking = null; }
-    seatDraw(s, k, 1);
+    turnDraw(s, k, 1);
   }
   if (Object.keys(s.seats || {}).length) log(s, 'Survivors untap and draw a card.');
 }
@@ -326,7 +334,9 @@ export function reduce(s0, a) {
       if (!where) where = a.to;
       if (owner) where = a.to === 'library' ? `the ${a.pos === 'bottom' ? 'bottom' : 'top'} of ${seatName(s, owner)}'s library`
         : a.to === 'battlefield' ? 'the battlefield' : `${seatName(s, owner)}'s ${a.to === 'command' ? 'command zone' : a.to}`;
-      log(s, gone === ids.length && ids.length
+      // `sac`: sacrificed, which other cards may care about (a plain move to the graveyard isn't).
+      if (a.sac && a.to === 'graveyard') log(s, `${label} ${ids.length > 1 ? 'are' : 'is'} sacrificed.`);
+      else log(s, gone === ids.length && ids.length
         ? `${label} left the battlefield (token${gone > 1 ? 's' : ''} cease to exist).`
         : `${label} → ${where}.`);
       break;
@@ -345,6 +355,7 @@ export function reduce(s0, a) {
     case 'DRAW': {
       const ids = z.library.splice(0, a.n || 1);
       z.hand.push(...ids);
+      if (ids.length) s.drew = (s.drew || 0) + ids.length;
       if (ids.length) log(s, `Horde draws ${names(s, ids)}.`);
       break;
     }
@@ -481,12 +492,19 @@ export function reduce(s0, a) {
       s.phase = 'horde-ready'; delete s.step;
       break;
     }
-    case 'LIFE': { const was = s.life; s.life += a.d; logTotal(s, 'life', "Survivors' life", was, s.life); break; }
+    // `seat`: whose effect it is (the life is shared, but "whenever you gain life" isn't). Without it: every Survivor.
+    case 'LIFE': {
+      const was = s.life; s.life += a.d;
+      if (a.d > 0) for (const k in s.seats) if (a.seat === undefined || a.seat === k) s.seats[k].gained = (s.seats[k].gained || 0) + 1;
+      logTotal(s, 'life', "Survivors' life", was, s.life);
+      break;
+    }
     case 'POISON': { const was = s.poison; s.poison = Math.max(0, s.poison + a.d); logTotal(s, 'poison', 'Poison', was, s.poison); break; }
     case 'HORDE_LIFE': {
       if (s.hordeLife === null) break;
       const was = s.hordeLife;
       s.hordeLife = Math.max(0, s.hordeLife + a.d);
+      if (a.d > 0) s.gained = (s.gained || 0) + 1;
       logTotal(s, 'hordeLife', 'Horde life', was, s.hordeLife);
       break;
     }
@@ -654,7 +672,7 @@ export function reduce(s0, a) {
       for (const id of ids) put(s, id, 'library', 'bottom');
       log(s, `${seat.name} keeps ${seat.zones.hand.length}${ids.length ? ` (${ids.length} on the bottom)` : ''}.`);
       // Their first turn draws a card too, once the opening hand is settled. (Keeping during the Horde's turn: the next one does.)
-      if (!seat.kept && survivorsTurn(s) && seatDraw(s, a.seat, 1)) log(s, `${seat.name} draws a card for the turn.`);
+      if (!seat.kept && survivorsTurn(s) && turnDraw(s, a.seat, 1)) log(s, `${seat.name} draws a card for the turn.`);
       seat.kept = true;
       break;
     }
@@ -750,7 +768,7 @@ export function reduce(s0, a) {
     }
     case 'SEAT_DRAW': {
       if (!seatOf(s, a.seat)) break;
-      const n = seatDraw(s, a.seat, a.n || 1);
+      const n = turnDraw(s, a.seat, a.n || 1);
       if (n) log(s, `${seatName(s, a.seat)} draws ${n} card${n > 1 ? 's' : ''}.`);
       break;
     }

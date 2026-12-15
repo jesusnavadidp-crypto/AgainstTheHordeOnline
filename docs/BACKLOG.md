@@ -198,6 +198,8 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] "Those tokens plus that many…" (Chatterfang) and "twice that many of those tokens" (Parallel Lives, Doubling Season) show as a line when tokens are made, with the counts Magic gives when there are several. "Whenever you create a token" too.
 - [x] The first turn draws a card too, when the opening hand is kept (`SEAT_KEEP`).
 - [x] +N/+N set by hand (your creatures, the Horde's, until end of turn) goes to ±9999 (`MOD_MAX`); it stopped at 99.
+- [x] The To do tab reacts to life gained, cards drawn ("your second card each turn" too), permanents sacrificed and +1/+1 counters. Sacrifice is its own menu item and key (S). Not yet: life lost, discards, -1/-1 counters, tapping, becoming a target, abilities outside the battlefield.
+- [x] "This creature or another creature dies" (Blood Artist) saw only its own death.
 
 ## Noticed, not yet planned
 

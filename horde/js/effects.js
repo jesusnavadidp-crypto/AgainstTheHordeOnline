@@ -436,7 +436,7 @@ function plan1(s, db, item, step, n, picked) {
       const d = v, subject = names(step.who);
       r.label = `${subject} ${d < 0 ? pl(step.who, 'loses', 'lose') : pl(step.who, 'gains', 'gain')} ${Math.abs(d)} life`;
       if (!d) break;
-      if (survivorsHit(step.who)) act.push({ t: 'LIFE', d });
+      if (survivorsHit(step.who)) act.push({ t: 'LIFE', d, ...(step.who === 'you' && owner && { seat: owner }) });
       if (hordeHit(step.who)) {
         if (d < 0) act.push({ t: 'DAMAGE_HORDE', n: clamp(-d, 0, 1e6) });
         else if (s.hordeLife !== null && s.hordeLife !== undefined) act.push({ t: 'HORDE_LIFE', d });
@@ -531,7 +531,7 @@ function plan1(s, db, item, step, n, picked) {
       const verb = { destroy: typeof step.on === 'string' ? 'Sacrifice' : 'Destroy', sacrifice: 'Sacrifice', discard: 'Discard', exile: 'Exile', bounce: 'Return to hand', tap: 'Tap' }[step.do];
       r.label = `${verb} ${describe(s, item, step.on, ids)}`;
       if (!ids.length) break;
-      act.push(step.do === 'tap' ? { t: 'TAP', ids, v: true } : { t: 'MOVE', ids, to: step.do === 'exile' ? 'exile' : step.do === 'bounce' ? 'hand' : 'graveyard' });
+      act.push(step.do === 'tap' ? { t: 'TAP', ids, v: true } : { t: 'MOVE', ids, to: step.do === 'exile' ? 'exile' : step.do === 'bounce' ? 'hand' : 'graveyard', ...(verb === 'Sacrifice' && { sac: true }) });
       break;
     }
     case 'damage': {

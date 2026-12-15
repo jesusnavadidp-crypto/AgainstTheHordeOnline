@@ -61,3 +61,13 @@ export const emptied = (before, after) => before > 0 && after === 0;
 
 /** The badge text: nothing at 0. */
 export const badgeText = n => (n > 0 ? (n > 99 ? '99+' : String(n)) : '');
+
+/* Life and counters are often clicked in one at a time: + five times is one gain of 5, not five. Such a run is looked at for
+ * triggers once it ends: a pause (RUN_MS), or the player doing something else. */
+export const RUN_MS = 1000;
+/** Whether action `a` continues the run `b` (null: none): the same player's life, or the same counters on the same cards. */
+export const sameRun = (a, b) => !!a && !!b && a.t === b.t && (a.t === 'LIFE' || a.t === 'HORDE_LIFE' ? a.seat === b.seat
+  : a.t === 'COUNTER' && (a.kind || '') === (b.kind || '') && a.ids.join() === b.ids.join());
+export const startsRun = a => ['LIFE', 'HORDE_LIFE', 'COUNTER'].includes(a.t);
+/** The run with one more step ({ before, after, a }) in it, as if it had been one action. */
+export const addToRun = (run, x) => (run ? { before: run.before, after: x.after, a: { ...x.a, d: run.a.d + x.a.d } } : x);

@@ -151,7 +151,7 @@ function hudClick(e) {
   const b = e.target.closest('button');
   if (!b || !store.state) return;
   const mult = e.shiftKey ? 5 : 1;
-  if (b.dataset.life) dispatch({ t: 'LIFE', d: +b.dataset.life * mult });
+  if (b.dataset.life) dispatch({ t: 'LIFE', d: +b.dataset.life * mult, seat: mySeat() || undefined });
   else if (b.dataset.poison) dispatch({ t: 'POISON', d: +b.dataset.poison });
   else if (b.dataset.hlife) dispatch({ t: 'HORDE_LIFE', d: +b.dataset.hlife * mult });
   else if (b.dataset.anthem) dispatch({ t: 'ANTHEM', d: +b.dataset.anthem });
@@ -173,9 +173,9 @@ $('#hlife-box').addEventListener('click', hudClick);
 // Click a number to type it. Changes go out as a difference (like the +/− buttons), so they animate and log the same way.
 const typed = (get, t, min, max) => ({ min, max,
   get: () => store.state ? get(store.state) : null,
-  set: v => { const d = v - get(store.state); if (d) dispatch({ t, d }); } });
+  set: v => { const d = v - get(store.state); if (d) dispatch({ t, d, ...(t === 'LIFE' && mySeat() && { seat: mySeat() }) }); } });
 numberField($('#life-num'), typed(s => s.life, 'LIFE', -999, 9999));
 numberField($('#hlife-num'), typed(s => s.hordeLife, 'HORDE_LIFE', 0, 999));
 numberField($('#poison-num'), typed(s => s.poison, 'POISON', 0, 99));
 numberField($('#anthem-num'), typed(s => s.anthem, 'ANTHEM', -MOD_MAX, MOD_MAX));
-$('#life-box').addEventListener('wheel', e => { e.preventDefault(); if (store.state) dispatch({ t: 'LIFE', d: e.deltaY < 0 ? 1 : -1 }); }, { passive: false });
+$('#life-box').addEventListener('wheel', e => { e.preventDefault(); if (store.state) dispatch({ t: 'LIFE', d: e.deltaY < 0 ? 1 : -1, seat: mySeat() || undefined }); }, { passive: false });

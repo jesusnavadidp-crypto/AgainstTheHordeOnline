@@ -136,7 +136,8 @@ The player whose action caused it (the one client that settles it, see `settle` 
 
 ```js
 export const WHENS = { spell: 'Resolves', cast: 'Cast', enters: 'Enters', attacks: 'Attacks', dies: 'Dies', damaged: 'Damaged',
-  hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step', tokens: 'Tokens' };
+  hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step', tokens: 'Tokens',
+  gain: 'Life gained', draw: 'Card drawn', sacrifice: 'Sacrificed', counter: 'Counters' };
 export function readTriggers(text, type = '', name = '') → [{ when, subj, turn, once, effect, line }];
 export function triggerOf(db, item) → that entry for a to-do item, or null;
 export function newTriggers(prev, s, db, a) → [item];
@@ -146,6 +147,11 @@ export function newTriggers(prev, s, db, a) → [item];
 - "Enters or attacks" is two entries. An instant or sorcery is one entry, `when: 'spell'`, its effect the whole text without its keyword lines (flashback, convoke, devoid, buyback, cycling, storm…).
 - Keyword abilities that are triggers become entries with the text they stand for (annihilator, ingest, battle cry, melee, afterlife, persist, undying, cumulative upkeep…), from one table, easy to extend.
 - `tokens`: an effect made tokens (`CREATE`, `CLONE`). Besides "whenever you create…", it covers replacement effects, which to the players look the same: `add: 'plus'` ("those tokens plus that many Squirrels") and `add: 'same'` ("twice that many"), with `who` (`'you'` or `'all'`) and `creature`. All of them are worked out at once, from the first tokens: each doubler counts for the ones after it, and the "plus" ones for all of them. What their lines make carries `extra: true`, so it brings no more of them (it still sets off "whenever a creature enters").
+- `gain`, `draw`, `sacrifice`, `counter`: what players do (`playerEvent`). `by` says who and when: `who` (`'you'`, `'opp'`, `'all'`), `nth` (`[2]`: "your second card each turn"), `during` (whose turn), `notStep` (not the turn's own draw), `each` (once per counter), `any` (any kind of counter).
+  - `gain`: `LIFE` (its `seat` is who gained; without it, every Survivor) and `HORDE_LIFE`. `draw`: cards drawn, the turn's own included, never an opening hand. The reducer counts both per turn (`drew`, `gained`).
+  - `sacrifice`: a `MOVE` to the graveyard with `sac: true` (the menu's Sacrifice, S, and effects that say so). Any other move to the graveyard isn't one.
+  - `counter`: +1/+1 counters put on, entering with them included. Taking a -1/-1 counter off isn't. "You put" is read as "on one of yours".
+  - Life and counters clicked in one at a time are one event: `dispatch.js` waits for the run of clicks to end (`sameRun`, `addToRun` in `todorules.js`).
 - Left out: what isn't understood; effects that only add mana or only give haste (the table already does haste); "enters with" counters (`entryCounters` does them).
 - A **to-do item**: `{ ref, name, flipped, when, i, owner, srcs, of, amt, part }`. `amt`: the damage dealt, or how many cards did it, added up ("that many"). `part`: see `splitHands`. `i`: the entry's index in `readTriggers`. `owner`: the controller's seat, left out for the Horde. `srcs`: the card ids it triggered on, one per time (the same card twice: twice), so `srcs.length` is how many times it happened. `of`: the cards that caused it, when not the card itself (the creature that entered). Cards with the same `ref`, `when`, `i`, `owner` and `flipped` are one item.
 
