@@ -192,51 +192,12 @@ test('"that many": the damage dealt, or the cards that did it, adding up', () =>
   assert.ok(validAction({ t: 'STACK_PUSH', items }));
 });
 
-/* ----- tokens: "those tokens plus…", "twice that many", "whenever you create" ----- */
-const TOK = {
-  chatter: { name: 'Chatterfang, Squirrel General', type: 'Legendary Creature — Squirrel Warrior', parts: ['squirrel'],
-    text: "Forestwalk (This creature can't be blocked as long as defending player controls a Forest.)\nIf one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.\n{B}, Sacrifice X Squirrels: Target creature gets +X/-X until end of turn." },
-  lives: { name: 'Parallel Lives', type: 'Enchantment', text: 'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.' },
-  guard: { name: 'Guard', type: 'Creature — Human', text: 'Whenever another creature enters, you gain 1 life.' },
-  faerie: { name: 'Faerie', type: 'Token Creature — Faerie', power: '1', toughness: '1', text: 'Flying' },
-  squirrel: { name: 'Squirrel', type: 'Token Creature — Squirrel', power: '1', toughness: '1', colors: ['G'], text: '' },
-};
-const boardOf = (...refs) => refs.reduce((s, ref) => run(s, { t: 'CREATE', owner: 's1', ref, name: TOK[ref].name, n: 1, creature: ref !== 'lives' }), run(skipSetup(game([card('X')])), { t: 'SEAT', seat: 's1', name: 'Ann' }));
-// Make `n` faeries, then apply every line about tokens as the To do tab does. Returns the state and the lines of the first action.
-function makeTokens(s, n) {
-  const a = { t: 'CREATE', owner: 's1', ref: 'faerie', name: 'Faerie', n, creature: true }, t = reduce(s, a), lines = newTriggers(s, t, TOK, a);
-  let u = t;
-  const later = [];
-  for (const item of lines.filter(x => x.when === 'tokens')) for (const step of readEffects(triggerOf(TOK, item).effect, item.name).steps) for (const b of planStep(u, TOK, item, step).actions) {
-    assert.ok(validAction(b), JSON.stringify(b));
-    const v = reduce(u, b); later.push(...newTriggers(u, v, TOK, b)); u = v;
-  }
-  return { s: u, lines, later };
-}
-
-test('Chatterfang: a token made by another card brings that many Squirrels, once', () => {
-  const r = makeTokens(boardOf('chatter'), 1);
-  assert.deepEqual(r.lines.map(x => [x.name, x.when, x.amt]), [['Chatterfang, Squirrel General', 'tokens', 1]]);
-  assert.ok(validAction({ t: 'STACK_PUSH', items: r.lines }));
-  assert.equal(idsOf(r.s, 'Squirrel').length, 1);
-  assert.deepEqual(r.later, [], 'its own Squirrels bring no more');
-  assert.equal(idsOf(makeTokens(boardOf('chatter'), 5).s, 'Squirrel').length, 5);
-});
-
-test('tokens doubled, twice, and with Chatterfang: the counts Magic gives', () => {
-  const count = (refs, n) => { const r = makeTokens(boardOf(...refs), n).s; return [idsOf(r, 'Faerie').length, idsOf(r, 'Squirrel').length]; };
-  assert.deepEqual(count(['lives'], 3), [6, 0]);
-  assert.deepEqual(count(['lives', 'lives'], 1), [4, 0]);
-  assert.deepEqual(count(['chatter', 'lives'], 2), [4, 4]);
-});
-
-test('what an applied line makes sets off the other cards: enters, and the Horde\'s tokens are not yours', () => {
-  const r = makeTokens(boardOf('chatter', 'guard'), 2);
-  assert.deepEqual(tally(r.lines).filter(x => x.when === 'enters').map(x => x.srcs.length), [2]);
-  assert.deepEqual(tally(r.later).map(x => [x.name, x.srcs.length]), [['Guard', 2]]);
-  const s = boardOf('chatter'), a = { t: 'CREATE', ref: 'faerie', name: 'Faerie', n: 2, creature: true };
-  assert.deepEqual(newTriggers(s, reduce(s, a), TOK, a), []);
-  assert.deepEqual(read('Whenever you create one or more tokens, draw a card.').map(t => [t.when, t.once]), [['tokens', true]]);
+test('"whenever you create": one or more, once; a token, each; yours only', () => {
+  const D = { one: { name: 'One', type: CRE, text: 'Whenever you create one or more tokens, draw a card.' }, each: { name: 'Each', type: CRE, text: 'Whenever you create a token, draw a card.' }, z: { name: 'Z', type: 'Token Creature — Zombie', text: '' } };
+  const s = run(skipSetup(game([card('X')])), { t: 'SEAT', seat: 's1', name: 'Ann' }, ...['one', 'each'].map(ref => ({ t: 'CREATE', owner: 's1', ref, name: ref, n: 1, creature: true })));
+  const set = a => tally(newTriggers(s, reduce(s, a), D, a)).map(x => [x.name, x.srcs.length, x.amt]), a = { t: 'CREATE', owner: 's1', ref: 'z', name: 'Z', n: 3, creature: true };
+  assert.deepEqual(set(a), [['one', 1, 3], ['each', 3, 3]]);
+  assert.deepEqual(set({ ...a, owner: undefined }), []);
 });
 
 test('"a creature you control with haste attacks" (Ognis): its own haste, given or switched on; not the others', () => {

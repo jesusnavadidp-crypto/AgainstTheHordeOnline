@@ -359,6 +359,12 @@ export function status(s) {
   return 'win';
 }
 
+// Other tokens made in the same event (`a.plus`, see replace.js): puts them on the battlefield `bf` and returns them in words.
+function withThem(s, a, owner, bf) {
+  const list = a.plus || [];
+  for (const x of list) for (let i = 0; i < x.n; i++) { const id = s.nextId++; arrive(s, s.cards[id] = mkCard(id, { ref: x.ref, name: x.name, type: 'token', creature: x.creature }, owner)); bf.push(id); }
+  return list.map((x, i) => `${i === list.length - 1 ? ' and' : ','} ${x.n}× ${x.name}`).join('');
+}
 // A spell leaves the stack: to its owner's graveyard, or to exile after a flashback. `how`: it was countered or skipped.
 function spellDone(s, x, how) {
   const c = s.cards[x.card];
@@ -724,7 +730,7 @@ export function reduce(s0, a) {
         if (s.cards[a.host] && zoneOf(s, a.host) === 'battlefield') { c.attachedTo = a.host; c.aura = true; }       // a Role, made on a creature
         bf.push(id);
       }
-      log(s, `Created ${a.n}× ${a.name} for ${owner ? seatName(s, owner) : 'the Horde'}${attacking ? ', attacking' : a.tapped ? ', tapped' : ''}.`);
+      log(s, `Created ${a.n}× ${a.name}${withThem(s, a, owner, bf)} for ${owner ? seatName(s, owner) : 'the Horde'}${attacking ? ', attacking' : a.tapped ? ', tapped' : ''}${a.why ? ` (${a.why})` : ''}.`);
       break;
     }
     case 'CLONE': {
@@ -740,7 +746,7 @@ export function reduce(s0, a) {
         arrive(s, c);
         bf.push(id);
       }
-      log(s, `Cloned ${a.n}× ${src.name} for ${owner ? seatName(s, owner) : 'the Horde'}.`);
+      log(s, `Cloned ${a.n}× ${src.name}${withThem(s, a, owner, bf)} for ${owner ? seatName(s, owner) : 'the Horde'}${a.why ? ` (${a.why})` : ''}.`);
       break;
     }
     case 'COPY': {
@@ -890,6 +896,11 @@ export function reduce(s0, a) {
         if (!o || (o.triggers !== false) === a.v) break;
         o.triggers = a.v;
         log(s, `${a.seat ? `${o.name}'s` : "The Horde's"} triggered abilities ${a.v ? 'go on the stack by themselves' : 'are done by hand'}.`);
+        break;
+      }
+      if (a.k === 'replace') {                              // "twice that many tokens" and the like, by themselves (replace.js)
+        s.opts.replace = a.v;
+        log(s, a.v ? 'Cards that change what tokens are made apply by themselves.' : 'Cards that change what tokens are made are applied by hand.');
         break;
       }
       if (a.k !== 'tokensPersist') break;

@@ -43,6 +43,9 @@ const modBy = (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -2 * MOD_MA
 // [[card, number]], at most a few per creature in a very big combat.
 const pairs = v => Array.isArray(v) && v.length <= 2000 && v.every(x => Array.isArray(x) && cardId(x[0]) && num(x[1]));
 
+// Tokens made with others by the same effect (replace.js).
+const plus = v => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(x => plain(x) && Object.keys(x).length === 4 && str(x.ref, 64) && str(x.name, 200) && int(x.n, 1, 500) && bool(x.creature));
+
 // What each field must look like in any action that has it.
 const FIELDS = {
   d: num, damage: num, poison: num,
@@ -56,7 +59,7 @@ const FIELDS = {
   also: (v, a) => idList(v) && v.length <= 20 && a.t === 'BLOCK' && a.by != null,                // further blockers, only with `by`
   id: idOrNull, by: idOrNull, host: idOrNull, target: idOrNull, of: idOrNull,
   area: (v, a) => int(v, 1, 1e7) || (a.t === 'AREA' && v === null),              // null: a new area
-  tapped: bool, attacking: bool, extra: bool, aura: bool, after: bool, dfc: bool, freeMull: bool,
+  tapped: bool, attacking: bool, aura: bool, after: bool, dfc: bool, freeMull: bool,
   lane: v => [null, 'cre', 'oth', 'land'].includes(v), kind: v => ['loyalty', 'generic'].includes(v),
   to: v => str(v), pos: v => str(v), phase: v => str(v), from: v => str(v), ref: v => str(v), name: v => str(v), msg: v => str(v), deckName: v => str(v),
   seat: seatId, owner: seatId,
@@ -64,6 +67,7 @@ const FIELDS = {
   acts: (v, a) => a.t === 'STACK_STEP' && Array.isArray(v) && v.length <= 200 && v.every(x => STEP_ACTIONS.has(x?.t) && validAction(x)),
   at: v => int(v, 0, 200), run: v => int(v, 0, 200), more: bool, side: v => ['horde', 'survivors'].includes(v), how: v => ['countered', 'skipped'].includes(v),
   vals: byStep(num), picks: byStep(v => idList(v) && v.length <= 500), modes: v => Array.isArray(v) && v.length <= 20 && v.every(k => int(k, 0, 20)),
+  plus: (v, a) => ['CREATE', 'CLONE'].includes(a.t) && plus(v), why: v => str(v, 300),
   piles, title: v => str(v, 60), open: bool,
   entries: v => Array.isArray(v) && v.length <= 400 && v.every(entry),
   counters: pairs, gain: (v, a) => ['END_COMBAT', 'SURVIVOR_ATTACK'].includes(a.t) && pairs(v),
@@ -95,7 +99,7 @@ const RULES = {
   // Totals and settings
   LIFE: any, POISON: any, HORDE_LIFE: any, ANTHEM: any, NOTE: any,
   SIDE_KW: a => KW_TOGGLES.includes(a.kw) && (a.v === null || bool(a.v)),
-  SET_OPT: a => bool(a.v) && (a.seat === undefined ? ['tokensPersist', 'triggers'] : ['triggers']).includes(a.k),
+  SET_OPT: a => bool(a.v) && (a.seat === undefined ? ['tokensPersist', 'triggers', 'replace'] : ['triggers']).includes(a.k),
   // Survivor seats
   SEAT: any, SEAT_DECK: any, SEAT_DRAW: any, SEAT_SHUFFLE: any, SEAT_MULLIGAN: any, SEAT_KEEP: any, UNTAP_ALL: any,
   SEAT_TOP: a => bool(a.on), SEAT_MOD: a => typeof a.seat === 'string',

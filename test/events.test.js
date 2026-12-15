@@ -9,17 +9,13 @@ import { card, game, idsOf, run, skipSetup } from './helpers.js';
 
 const cre = (name, text, more = {}) => ({ name, type: 'Creature — Human', power: '2', toughness: '2', text, ...more });
 const DB = {
-  ognis: cre('Ognis', 'Whenever a creature you control with haste attacks, create a tapped Treasure token.', { parts: ['treasure'] }),
-  xorn: cre('Xorn', 'If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token.', { parts: ['treasure'] }),
-  chatter: cre('Chatter', 'If one or more tokens would be created under your control, those tokens plus that many Food tokens are created instead.', { parts: ['food'] }),
   arti: cre('Arti', 'Whenever one or more artifacts you control enter, draw a card.'),
   daily: cre('Daily', 'Whenever one or more artifacts you control enter, draw a card. This ability triggers only once each turn.'),
   warden: cre('Warden', 'Whenever another creature enters, you gain 1 life.'),
-  pride: cre('Pride', 'Whenever you gain life, put a +1/+1 counter on this creature.'),
   many: cre('Many', 'Whenever one or more +1/+1 counters are put on this creature, draw a card.'),
   morbid: cre('Morbid', 'Whenever one or more other creatures die, draw a card.'),
   pair: cre('Pair', 'Whenever you attack with two or more creatures, draw a card.'),
-  hasty: cre('Hasty', 'Haste'), bear: cre('Bear', ''),
+  bear: cre('Bear', ''),
   treasure: { name: 'Treasure', type: 'Token Artifact — Treasure', text: '' }, food: { name: 'Food', type: 'Token Artifact — Food', text: '' },
 };
 const make = (ref, n = 1) => ({ t: 'CREATE', ref, name: DB[ref].name, n, creature: /Creature/.test(DB[ref].type), owner: 's1' });

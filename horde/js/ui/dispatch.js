@@ -8,6 +8,8 @@ import { SAVE, store } from './store.js';
 import { pending } from './room.js';
 import { renderAll } from './render.js';
 import { revealPending } from './reveal.js';
+import { makesTokens, replaceTokens } from '../replace.js';
+import { tokenRef } from './abilitymenu.js';
 import { noteTriggers } from './todo.js';
 import { eventsOf } from '../effects.js';
 import { RUN_MS, addToRun, sameRun, startsRun } from './todorules.js';
@@ -18,6 +20,21 @@ let nonceN = 0;
 // which sends it back to everyone. Resolves with { before, after }: the state it was applied to and the state it made
 // (both null if it was lost).
 export function dispatch(a, undoable = true) {
+  return [a, ...a.acts || []].some(makesTokens) ? replaced(a).then(x => send(x, undoable)) : send(a, undoable);
+}
+// Cards that change what tokens are made (replace.js), applied before it happens. A token that can't be loaded is left out.
+async function replaced(a) {
+  if (a.acts) return { ...a, acts: await Promise.all(a.acts.map(replaced)) };
+  const found = {};
+  let r = replaceTokens(store.state, db, a);
+  for (const { ref, step } of r.missing) {
+    const id = await tokenRef(ref, { ref, srcs: [] }, step);
+    if (id) found[step.name] = id; else toast(`Couldn't load the ${step.name} token: check the connection.`);
+  }
+  if (r.missing.length && store.state) r = replaceTokens(store.state, db, a, found);
+  return r.a;
+}
+function send(a, undoable) {
   if (run && a.t !== 'STACK_PUSH' && !sameRun(a, run.a)) endRun();
   return apply(a, undoable).then(r => settle(r, a, undoable));
 }

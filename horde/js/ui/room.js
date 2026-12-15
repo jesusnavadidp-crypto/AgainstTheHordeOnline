@@ -60,7 +60,7 @@ async function handleNet(m) {
       const mine = pending.has(m.nonce);
       if (!mine && m.a.t === 'END_COMBAT' && store.state.phase === 'combat') await strikeAnimation(m.a);
       if (!mine && m.a.t === 'SURVIVOR_ATTACK') { banner('THE SURVIVORS STRIKE'); await survivorStrike(m.a.ids || []); }
-      const refs = [m.a, ...m.a.acts || []].filter(x => x.t === 'CREATE' && !db[x.ref]).map(x => x.ref);
+      const refs = [m.a, ...m.a.acts || []].flatMap(x => [x.t === 'CREATE' && x.ref, ...(x.plus || []).map(y => y.ref)]).filter(ref => ref && !db[ref]);
       if (refs.length) await ensure(refs).catch(() => {});
       if (m.a.t === 'SEAT_DECK') await ensure([...new Set(m.a.entries.map(e => e.ref))]).catch(() => {});
       const prev = store.state;

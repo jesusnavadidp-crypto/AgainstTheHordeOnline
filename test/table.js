@@ -2,6 +2,7 @@
 // dispatch.js and stack.js do it on the page.
 import { reduce } from '../horde/js/game.js';
 import { validAction } from '../horde/js/actions.js';
+import { replaceTokens } from '../horde/js/replace.js';
 import { settleBoard } from '../horde/js/rules.js';
 import { eventsOf, nextStep, planLine, setOff } from '../horde/js/effects.js';
 import { topOf } from '../horde/js/stack.js';
@@ -9,6 +10,8 @@ import { topOf } from '../horde/js/stack.js';
 /** Does `a`, then puts what it set off on the stack. `send`: each action as it goes to a room (the tests of one collect them). */
 export function act(s, db, a, send = () => {}) {
   const go = (s0, x) => { if (!validAction(x)) throw new Error('A room would refuse ' + JSON.stringify(x)); send(x); return reduce(s0, x); };
+  const change = x => (x.acts ? { ...x, acts: x.acts.map(change) } : replaceTokens(s, db, x).a);
+  a = change(a);
   const steps = eventsOf(s, s = go(s, a), a);
   for (let before = steps[0]?.before; before;) {
     const { die } = settleBoard(before, s, db);

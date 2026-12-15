@@ -151,7 +151,6 @@ const PATTERNS = [
     const on = onWhat(m[2] || m[3], ctx);
     return on && typeof on !== 'string' ? ok(aimed({ do: 'control', on, ...((m[4] || ctx.eot) && { eot: true }), ...(m[1] && { untap: true }) })) : null;
   }, false],
-  [/^create that many more of those tokens$/i, () => ok({ do: 'again' }), false],
   [/^create (.+)$/i, (m, ctx) => create(m[1], ctx), false],
   [/^(?:they|it) can'?t be regenerated$/i, noop, true],
   [/^(?:it|they|those tokens?|that token|each of them|the tokens?) (?:gains?|has|have) haste(?: until end of turn)?$/i, noop, true],    // the table does haste

@@ -2,7 +2,6 @@
 import { MOD_MAX, seatOf, signedPT } from '../game.js';
 import { abilityByKey } from '../abilities.js';
 import { kwOn, power } from '../rules.js';
-import { triggerOf } from '../triggers.js';
 import { plural } from './words.js';
 import { count, isAmount } from './amounts.js';
 import { describe, isCreature, kindWord, onBoard, select, sideName, targets, thatPlayer } from './groups.js';
@@ -23,10 +22,7 @@ function spread(total, ids) {
 /** What a step does now: { label, n, edit, guess, actions, missing, ask }. `n`: the number to use (left out: the printed or counted one,
  * times how many times it triggered). `step.ref`: the token's card, found by the panel when `missing`. */
 export function planStep(s, db, item, step, n, picked = []) {
-  const r = plan1(s, db, item, step, n, picked);
-  // Tokens that come from "those tokens plus…" or "twice that many" don't bring more by the same rules.
-  if (item.when === 'tokens' && triggerOf(db, item)?.add) r.actions = r.actions.map(a => (a.t === 'CREATE' ? { ...a, extra: true } : a));
-  return r;
+  return plan1(s, db, item, step, n, picked);
 }
 function plan1(s, db, item, step, n, picked) {
   if (step.do === 'pick') return planPick(s, db, item, step, n, picked);
@@ -187,19 +183,6 @@ export const STEPS = {
     if (!d) { r.missing = true; return; }
     const back = d.name?.split(' // ')[0].toLowerCase() !== step.name.toLowerCase();
     for (const id of ids) act.push({ t: 'CREATE', ref, name: step.name, n: 1, creature: false, host: id, ...(back && { flipped: true }), ...(owner && { owner }) });
-  } },
-  again: { plan({ s, item, n, owner, r, act }) {
-    // More of the tokens just made, kind by kind, as they are now: tapped, attacking.
-    const made = onBoard(s, item.of || []).map(id => s.cards[id]), kinds = new Map();
-    for (const c of made) { const k = [c.ref, c.tapped, c.attacking].join('|'); kinds.set(k, [...(kinds.get(k) || []), c]); }
-    const times1 = (item.amt || 0) / (item.of?.length || 1);
-    const groups = [...kinds.values()].map(cs => [cs[0], Math.round(cs.length * times1)]);
-    r.edit = groups.length === 1;
-    if (r.edit && n !== undefined) groups[0][1] = n;
-    r.n = clamp(groups.reduce((t, g) => t + g[1], 0), 0, 500);
-    r.label = groups.length ? `Create ${groups.map(([c, k]) => `${k} more ${c.name}`).join(', ')}` : 'Create more of those tokens: they are gone';
-    for (const [c, k] of groups) if (k > 0) act.push({ t: 'CREATE', ref: c.ref, name: c.name, n: clamp(k, 1, 500), creature: !!c.creature,
-      ...(c.tapped && { tapped: true }), ...(c.attacking && { attacking: true }), ...(owner && { owner }) });
   } },
   counters: { plan({ s, db, item, step, n, times, r, act, value }) {
     const ids = targets(s, db, item, step.on), self = typeof step.on === 'string';

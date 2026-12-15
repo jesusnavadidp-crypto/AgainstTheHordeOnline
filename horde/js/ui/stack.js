@@ -1,12 +1,12 @@
 // Resolving the stack: the top one's next step, again and again, until it's done (what comes next: effects/resolve.js). What a
 // player chose on the screen is kept here until the first step sends it with the game. The tab that shows it: todo.js.
-import { db, ensure } from '../scryfall.js';
+import { db } from '../scryfall.js';
 import { topOf } from '../stack.js';
-import { nextStep, pickToken, planLine } from '../effects.js';
+import { nextStep, planLine } from '../effects.js';
 import { mySeat, store } from './store.js';
 import { dispatch, era } from './dispatch.js';
 import { toast } from './fx.js';
-import { findToken, runAbility } from './abilitymenu.js';
+import { runAbility, tokenRef } from './abilitymenu.js';
 import { afterResolve } from './cards.js';
 import { renderAll } from './render.js';
 import { mayAct, pruneChoices, resolvable } from './todorules.js';
@@ -23,12 +23,6 @@ export const mine = item => !store.online || mayAct(item, mySeat(), present());
 /** After every change of the state. */
 export function keepChoices() { choices = pruneChoices(choices, store.state?.stack); }
 
-// The token's card data, loaded: from the card's related tokens, else a search.
-async function tokenRef(item, st) {
-  await ensure(db[item.ref]?.parts || []).catch(() => {});
-  return pickToken(store.state, db, item, st) || (await findToken(st.name, st.p, st.t))?.id || null;
-}
-
 /** Resolves the one with this id if it's the top one, up to its end or to a choice a player must make first. Returns whether it's
  *  done. `byHand`: a player pressed it, so it is an undo step of its own. */
 export async function resolve(id, byHand = true) {
@@ -44,7 +38,7 @@ export async function resolve(id, byHand = true) {
       const next = nextStep(item, lineOf(item));
       if (next.need === 'choice') return false;
       if (next.need) {
-        const ref = await tokenRef(item, next.step).catch(() => null);
+        const ref = await tokenRef(item.ref, item, next.step);
         if (!ref) { toast(`Couldn't load the ${next.step.name || 'token'}: check the connection.`); return false; }
         choiceOf(id).refs[next.key] = ref;
         continue;

@@ -33,8 +33,8 @@ const prefs = normPrefs((() => { try { return JSON.parse(localStorage.getItem(PR
 const holder = k => (k === 'mine' ? store.state?.seats?.[mySeat()] : store.state?.opts);
 const setTriggers = (k, v) => dispatch({ t: 'SET_OPT', k: 'triggers', v, ...(k === 'mine' && { seat: mySeat() }) }, false);
 function paintPrefs() {
-  for (const g of $$('#td-remind [data-pref]')) {
-    const on = (holder(g.dataset.pref)?.triggers ?? prefs[g.dataset.pref]) !== false;
+  for (const g of $$('#td-remind .kw-seg')) {
+    const on = g.dataset.opt ? store.state?.opts[g.dataset.opt] !== false : (holder(g.dataset.pref)?.triggers ?? prefs[g.dataset.pref]) !== false;
     g.style.setProperty('--i', on ? 0 : 1);
     for (const b of g.querySelectorAll('button')) { const sel = (b.dataset.v === '1') === on; b.classList.toggle('on', sel); b.setAttribute('aria-checked', sel); }
   }
@@ -44,8 +44,9 @@ function carryPrefs() {
   for (const k in prefs) { const o = holder(k); if (o && o.triggers === undefined && !prefs[k] && (k === 'mine' || !store.online)) setTriggers(k, false); }
 }
 $('#td-remind').addEventListener('click', e => {
-  const b = e.target.closest('[data-v]'), g = b?.closest('[data-pref]');
+  const b = e.target.closest('[data-v]'), g = b?.closest('.kw-seg');
   if (!g) return;
+  if (g.dataset.opt) { if (store.state) dispatch({ t: 'SET_OPT', k: g.dataset.opt, v: b.dataset.v === '1' }); return; }
   const k = g.dataset.pref;
   prefs[k] = b.dataset.v === '1';
   try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch {}

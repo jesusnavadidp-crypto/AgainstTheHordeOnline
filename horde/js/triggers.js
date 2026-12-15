@@ -1,6 +1,7 @@
 // Triggered abilities ("When this creature enters, …"): reading them from card text, and finding which ones an action
 // set off by comparing the state before and after it. Pure. What their effects do: effects.js. See docs/ABILITIES.md.
 import { parseSubject } from './cardtext.js';
+import { moreTokens } from './replace.js';
 import { condition, holds } from './effects/conditions.js';
 import { combatStrikes } from './combat.js';
 import { KW_TOGGLES, blockersOf, isArea, seatOf, survivorsTurn, zoneOf } from './game.js';
@@ -179,25 +180,6 @@ function parseEvent(e) {
   }
   return null;
 }
-// "If one or more tokens would be created under your control, those tokens plus that many Squirrels are created instead" (and
-// "twice that many"; "If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure
-// token"). Not triggers, but to the players it is the same: tokens were made, so these come too. `add`: 'same' (more of those
-// tokens, `mult` times as many in all) or 'plus' (others). `kind`: only tokens of this type ("creature", "treasure").
-function moreTokens(line) {
-  const one = line.match(/^If you would create an? ([a-z]+) token, instead create an? \1 token and an? (.+?) token\.?$/i);       // Bilbo
-  if (one) return [{ when: 'tokens', who: 'you', kind: one[1].toLowerCase(), add: 'plus', effect: `create that many ${one[2]} tokens.` }];
-  const each = line.match(/^If you would create an? (\w+), (\w+), or (\w+) token, instead create one of each\.?$/i);             // Academy Manufactor
-  if (each) return each.slice(1).map((k, i, all) => ({ when: 'tokens', who: 'you', kind: k.toLowerCase(), add: 'plus',
-    effect: `create ${all.filter(x => x !== k).map(x => `that many ${x} tokens`).join(' and ')}.` }));
-  const m = line.match(/^If (?:an effect would create one or more( [a-z]+)? tokens|(?:one or more|a)( [a-z]+)? tokens? would be created|you would create one or more( [a-z]+)? tokens)( under your control)?, (.+?)\.?$/i);
-  if (!m) return null;
-  const kind = (m[1] || m[2] || m[3] || '').trim().toLowerCase();
-  const r = { when: 'tokens', who: m[4] || /^If you/i.test(line) ? 'you' : 'all', ...(kind && { kind }) };
-  const x = m[5].match(/\b(twice|three times) that many of those tokens\b/i);
-  if (x) return [{ ...r, add: 'same', mult: /^twice/i.test(x[1]) ? 2 : 3, effect: 'create that many more of those tokens.' }];
-  const p = m[5].match(/\bthose tokens plus (that many|an additional|an?) (.+? tokens?(?: with [a-z ]+?)?)(?: (?:is|are) created)?(?: instead)?$/i);
-  return p && [{ ...r, add: 'plus', effect: `create ${/^that/i.test(p[1]) ? 'that many' : 'a'} ${p[2]}.` }];
-}
 // `cap`: at most once each turn.
 const CAP = /\s*\bThis ability triggers only once each turn\.?/i;
 const entry = (r, effect, line) => ({ when: r.when, subj: r.subj || null, ...(r.turn && { turn: r.turn }), ...(r.once && { once: true }), ...(r.min && { min: r.min }), ...(r.by && { by: r.by }),
@@ -236,8 +218,7 @@ function parseTriggers(text, type, name) {
       }
       continue;
     }
-    const more = moreTokens(line);
-    if (more) { for (const { effect, ...r } of more) out.push({ ...entry(r, effect, line), add: r.add, who: r.who, ...(r.mult && { mult: r.mult }), ...(r.kind && { kind: r.kind }) }); continue; }
+    if (moreTokens(line)) { if (/\bmay\b/i.test(line)) out.push(entry({ when: 'tokens', once: true }, line, line)); continue; }      // the others apply by themselves (replace.js)
     if (/^cumulative upkeep/i.test(line)) { out.push(entry({ when: 'upkeep', turn: 'you' }, 'pay its cumulative upkeep or sacrifice it', line)); continue; }
     out.push(...keywordEntries(line));
   }
@@ -315,20 +296,12 @@ export function newTriggers(prev, s, db, a) {
 
   const came = [...now].filter(id => !was.has(id)).map(id => s.cards[id]).filter(c => !isSpellCard(db, c));
   fire('enters', came);
-  // Tokens made by an effect (not `extra`: those already come from one of these). What doubles them counts for the ones after
-  // it too: with two doublers, one token becomes four, and "plus that many" is four more.
+  // Tokens made by one effect, the ones a replacement added among them.
   if (a.t === 'CREATE' || a.t === 'CLONE') {
-    const all = [...now].filter(id => !prev.cards[id]).map(id => s.cards[id]), every = watch(true);
-    for (const made of all.length ? [all] : []) {
-      const n = made.length, ids = made.map(c => c.id), mine = every.filter(({ c: w }) => (w.owner || '') === (made[0].owner || ''));
-      const fits = (w, t) => (t.who === 'all' || (w.owner || '') === (made[0].owner || '')) && (!t.kind || (t.kind === 'creature' ? isCreature(db, made[0]) : new RegExp(`\\b${t.kind}\\b`, 'i').test(face(db, made[0]).type || made[0].name)));
-      let k = 1;
-      if (!a.extra) {
-        const each = add0 => every.forEach(({ c: w, ts }) => ts.forEach((t, i) => { if (t.when === 'tokens' && t.add === add0 && fits(w, t)) { add(w, i, t, ids, n * k * (t.mult ? t.mult - 1 : 1)); if (add0 === 'same') k *= t.mult; } }));
-        each('same'); each('plus');
-      }
-      for (const { c: w, ts } of mine) ts.forEach((t, i) => { if (t.when === 'tokens' && !t.add) for (let j = t.once ? 1 : n; j > 0; j--) add(w, i, t, ids, t.once ? n : 1); });
-    }
+    const made = [...now].filter(id => !prev.cards[id]).map(id => s.cards[id]), ids = made.map(c => c.id);
+    for (const { c: w, ts } of made.length ? watch(true) : []) if ((w.owner || '') === (made[0].owner || '')) ts.forEach((t, i) => {
+      if (t.when === 'tokens') for (let j = t.once ? 1 : made.length; j > 0; j--) add(w, i, t, t.once ? ids : [ids[ids.length - j]], t.once ? ids.length : 1);
+    });
   }
   const left = [...was].filter(id => !now.has(id) && (s.cards[id] ? zoneOf(s, id) === 'graveyard' : killed(a))).map(id => prev.cards[id]);
   // Any card's own "put into a graveyard" counts; others watch creatures.

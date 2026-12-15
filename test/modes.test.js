@@ -1,8 +1,8 @@
-// "Choose one —" (effects.js readModes, the To do tab's options) and what brings more tokens of a kind (Xorn).
+// "Choose one —" (effects.js readModes, the Stack tab's options).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planStep, readModes } from '../horde/js/effects.js';
-import { newTriggers, readTriggers, triggerOf } from '../horde/js/triggers.js';
+import { newTriggers, triggerOf } from '../horde/js/triggers.js';
 import { validAction } from '../horde/js/actions.js';
 import { reduce } from '../horde/js/game.js';
 import { power } from '../horde/js/rules.js';
@@ -12,34 +12,12 @@ import { card, game, idOf, idsOf, run, skipSetup } from './helpers.js';
 const cre = (name, text, more = {}) => ({ name, type: 'Creature — Human', power: '2', toughness: '2', text, ...more });
 const DB = {
   scoundrel: cre('Charming Scoundrel', 'Haste\nWhen this creature enters, choose one —\n• Discard a card, then draw a card.\n• Create a Treasure token.\n• Create a Wicked Role token attached to target creature you control.', { parts: ['role', 'treasure'] }),
-  xorn: cre('Xorn', 'If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token.', { parts: ['treasure'] }),
-  maker: cre('Maker', 'If you would create a Clue, Food, or Treasure token, instead create one of each.'),
-  taq: cre('Taq', 'If one or more creature tokens would be created under your control, three times that many of those tokens are created instead.'),
   bear: cre('Bear', ''), treasure: { name: 'Treasure', type: 'Token Artifact — Treasure', text: '' }, food: { name: 'Food', type: 'Token Artifact — Food', text: '' },
   role: { name: 'Cursed // Wicked', type: 'Token Enchantment — Aura Role', text: 'Enchanted creature is 1/1.', back: { name: 'Wicked', type: 'Token Enchantment — Aura Role', text: 'Enchanted creature gets +1/+1.' } },
 };
 const make = (ref, n = 1, owner = 's1') => ({ t: 'CREATE', ref, name: DB[ref].name, n, creature: /Creature/.test(DB[ref].type), ...(owner && { owner }) });
 const start = (...refs) => run(skipSetup(game([card('X')])), { t: 'SEAT', seat: 's1', name: 'Ann' }, ...refs.map(r => make(r)));
 const set = (s, a) => newTriggers(s, reduce(s, a), DB, a);
-
-test('Xorn: one more Treasure each time Treasures are made, and not for other tokens', () => {
-  const s = start('xorn'), one = a => set(s, a).map(x => [x.name, x.srcs.length]);
-  assert.deepEqual(one(make('treasure')), [['Xorn', 1]]);
-  assert.deepEqual(one(make('treasure', 3)), [['Xorn', 1]], 'one more, however many');
-  assert.deepEqual(one(make('food')), []);
-  assert.deepEqual(one(make('treasure', 1, null)), [], 'the Horde\'s');
-  assert.deepEqual(one({ ...make('treasure'), extra: true }), [], 'not for the one it makes');
-  assert.equal(readTriggers(DB.xorn.text, DB.xorn.type, 'Xorn')[0].effect, 'create a Treasure token.');
-});
-
-test('one of each, three times as many', () => {
-  const m = set(start('maker'), make('food', 2));
-  assert.equal(m.length, 1);
-  assert.equal(triggerOf(DB, m[0]).effect, 'create that many Clue tokens and that many Treasure tokens.');
-  assert.equal(m[0].amt, 2);
-  assert.equal(set(start('taq'), make('bear', 2))[0].amt, 4, '2 made, 4 more');
-  assert.deepEqual(set(start('taq'), make('food')), []);
-});
 
 test('reading the options and how many to choose', () => {
   const r = (h, n = 3) => { const { min, max, check } = readModes(`${h}\n${'• Draw a card.\n'.repeat(n).trim()}`); return [min, max, check]; };
