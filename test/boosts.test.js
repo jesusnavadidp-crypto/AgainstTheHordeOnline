@@ -7,7 +7,7 @@ import { combatHits } from '../horde/js/combat.js';
 import { reduce } from '../horde/js/game.js';
 import { validAction, SEAT_ACTIONS } from '../horde/js/actions.js';
 import { stackKey } from '../horde/js/copies.js';
-import { game, run, skipSetup } from './helpers.js';
+import { card, game, run, skipSetup } from './helpers.js';
 
 const shape = text => boosts(text).map(b => `${b.p}/${b.t}${b.other ? ' other' : ''} ${b.who} ${b.filter ? b.filter.map(alt => alt.map(a => a[1] || a[0]).join('+')).join('|') : '*'}`);
 
@@ -52,8 +52,6 @@ test('conditional, timed, counted, triggered and unclear text is left alone', ()
     'Whenever Hamlet Captain attacks or blocks, other Humans you control get +1/+1 until end of turn.',
     'At the beginning of combat on your turn, creatures you control get +1/+1.',
     '{T}: Creatures you control get +1/+1.',
-    'Enchanted creature gets +2/+2.',
-    'Equipped creature gets +1/+1.',
     'This creature gets +1/+1.',
     'Attacking creatures you control get +1/+0.',
     'Creatures you control with flying get +1/+1.',
@@ -372,4 +370,35 @@ test('per-counter wordings: the card by name, any counter, X; and what stays unr
     '{5}{G}: Until end of turn, other Elves you control gain vigilance and get +1/+1 for each +1/+1 counter on this creature.',
     'Enchanted creature gets +1/+1 for each +1/+1 counter on this Aura.', 'Other creatures you control get +X/+X, where X is the number of Elves you control.'])
     assert.equal(boosts(t).length, 0, t);
+});
+
+test('Auras and Equipment: their bonus goes to the creature they are on, and combat counts it', () => {
+  const b = t => boosts(t).map(x => [x.p, x.t, !!x.attached]);
+  assert.deepEqual(b('Enchanted creature gets +2/+0 and has trample.'), [[2, 0, true]]);
+  assert.deepEqual(b('Equipped creature gets +1/+1 and has vigilance, trample, and lifelink.'), [[1, 1, true]]);
+  assert.deepEqual(b('Equipped creature has first strike and gets +2/+2.'), [[2, 2, true]]);
+  assert.deepEqual(b('Enchanted creature gets -2/-2.'), [[-2, -2, true]]);
+  for (const no of ['As long as equipped creature is a Human, it gets +1/+1.', 'Equipped creature gets +1/+0 for each artifact you control.', 'During your turn, equipped creature gets +2/+0.'])
+    assert.deepEqual(b(no), [], no);
+  assert.equal(describeBoost(boosts('Equipped creature gets +1/+1.')[0]), "+1/+1 to the creature it's attached to");
+  const cre = (p, t) => ({ type: 'Creature — Elf', power: String(p), toughness: String(t), text: '' });
+  const d = { elf: cre(2, 2), germ: cre(0, 0), rancor: { type: 'Enchantment — Aura', text: 'Enchanted creature gets +2/+0 and has trample.' },
+    skull: { type: 'Artifact — Equipment', text: 'Equipped creature gets +4/+4 and has vigilance and lifelink.' }, weak: { type: 'Enchantment — Aura', text: 'Enchanted creature gets -2/-2.' } };
+  const make = (ref, creature) => ({ t: 'CREATE', ref, name: ref, n: 1, creature });
+  let s = run(skipSetup(game([card('X')])), { t: 'SEAT', seat: 's1', name: 'Ann' }, make('elf', true), make('elf', true), make('germ', true), make('rancor'), make('skull'), make('weak'),
+    { t: 'CREATE', owner: 's1', ref: 'elf', name: 'elf', n: 1, creature: true });
+  const [e1, e2, germ, rancor, skull, weak] = s.zones.battlefield, pt = (st, id) => { const { p, t } = power(st, d, st.cards[id]); return `${p}/${t}`; };
+  const on = (st, id, host) => run(st, { t: 'ATTACH', id, host });
+  s = on(s, rancor, e1);
+  assert.deepEqual([pt(s, e1), pt(s, e2)], ['4/2', '2/2']);
+  assert.deepEqual(bonusParts(s, d, s.cards[e1]).map(x => x.label), ['from rancor']);
+  const fight = run(s, { t: 'START_HORDE_TURN' }, { t: 'PHASE', phase: 'main' }, { t: 'BEGIN_COMBAT', ids: [e1] }, { t: 'BLOCK', ids: [e1], v: true, by: s.seats.s1.zones.battlefield[0] });
+  assert.equal(combatHits(fight, d).damage, 2, '4 trample over a 2/2');
+  assert.equal(pt(on(s, rancor, e2), e1), '2/2', 'moved to another creature');
+  // Toughness: it can kill, and losing it can too.
+  const weaker = on(s, weak, e2);
+  assert.deepEqual(settleBoard(s, weaker, d).die, [e2]);
+  const g = on(s, skull, germ);
+  assert.equal(pt(g, germ), '4/4');
+  assert.deepEqual(settleBoard(g, on(g, skull, e1), d).die, [germ]);
 });

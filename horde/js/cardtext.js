@@ -4,7 +4,7 @@ import { signedPT } from './game.js';
 
 /* ---------- static +N/+N from card text ("Other Zombies you control get +1/+1") ---------- */
 // boosts(text) lists the bonuses a card's text gives while it's on the battlefield:
-// [{ p, t, other, who: 'you'|'all'|'opp', filter }]. `other`: not itself. `filter`: null (any creature) or a list
+// [{ p, t, other, who: 'you'|'all'|'opp', filter }], or { p, t, attached: true } for an Aura's or Equipment's. `other`: not itself. `filter`: null (any creature) or a list
 // of alternatives, each a list of atoms that must all hold: ['sub', typed, singular], ['token'], ['nontoken'],
 // ['color', 'W'] ('': colorless), ['type', 'artifact'], ['super', 'legendary']. Only plain, permanent statements count: anything
 // conditional, timed, triggered or activated, or about a qualifier it doesn't understand is skipped, and so is
@@ -83,6 +83,7 @@ function parseBoosts(text, name) {
     if (!m || !/^(?:and\b.*|,.*)?$/.test(m[4].trim())) continue;
     const cnt = per ? { per: per.per, on: per.on } : {};
     if (per && m[1] === '~') { out.push({ p: +m[2], t: +m[3], self: true, other: false, who: 'you', filter: null, ...cnt }); continue; }
+    if (!per && /^(?:equipped|enchanted) creature(?: has .+ and)?$/.test(m[1])) { out.push({ p: +m[2], t: +m[3], attached: true }); continue; }
     const subs = m[1].split(/(?<=\bcontrols?) and /).map(parseSubject);
     // Who gets it isn't understood ("of the chosen type"): its numbers are still right for the card's own setting (BOOST).
     if (subs.includes(null)) { if (per?.on === 'src') out.nums ||= { p: +m[2], t: +m[3], ...cnt }; continue; }
@@ -105,6 +106,7 @@ export function describeBoost(b) {
   const per = b.n !== undefined ? ` (${b.n} counter${b.n === 1 ? '' : 's'})`
     : b.per ? ` for each ${{ plus: '+1/+1 counter', minus: '−1/−1 counter' }[b.per] || 'counter'} on it` : '';
   if (b.self) return `${signedPT(b.p, b.t)} to itself${per}`;
+  if (b.attached) return `${signedPT(b.p, b.t)} to the creature it's attached to`;
   const what = b.filter ? b.filter.map(alt => alt.map(atom).join(' ')).join(' and ') : 'creatures';
   return `${signedPT(b.p, b.t)} to ${b.other ? 'other ' : ''}${what}${b.who === 'you' ? ' you control' : b.who === 'opp' ? ' your opponents control' : ''}${per}`;
 }

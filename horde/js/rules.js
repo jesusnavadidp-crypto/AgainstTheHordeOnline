@@ -161,7 +161,7 @@ export function textBonus(s, db, c) {
     const src = s.cards[id];
     if (!src) continue;
     for (const b of givenBy(db, src)) {
-      if (!reaches(db, src, c, f, b)) continue;
+      if (b.attached ? src.attachedTo !== c.id : !reaches(db, src, c, f, b)) continue;
       const k = b.per ? countOn(c, b.per) : 1, p = b.p * k, t = b.t * k;
       if (!p && !t) continue;                                // no counters yet
       r.p += p; r.t += t; r.parts.push({ p, t, name: src.name });
