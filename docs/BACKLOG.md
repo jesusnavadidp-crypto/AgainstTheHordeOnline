@@ -211,7 +211,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Bug: a trampler killed by a first striker still dealt its damage past it.
 - [x] Lifelink gains life in combat and on attacks on the Horde.
 - [x] Auras and Equipment give their printed +N/+N to the creature they're on.
-- [x] "Creatures your opponents control enter tapped" (Kinjalli's Sunwing, Authority of the Consuls, Thalia, Kismet…): they enter tapped, haste or not (`entersTapped` in `rules.js`). A card's own "this land enters tapped" isn't done yet.
+- [x] "Creatures your opponents control enter tapped" (Kinjalli's Sunwing, Authority of the Consuls, Thalia, Kismet…): they enter tapped, haste or not (`entersTapped` in `rules.js`). So do cards that say it of themselves ("This land enters tapped."); with "unless" or "if" it's up to the player.
 - [x] A real stack: triggers and spells, the Survivors' too, in the rulebook's order, resolved from the top, one object for each trigger. See `docs/STACK.md`.
 - [x] Replacement effects (Xorn, Chatterfang, doublers) change the tokens as they're made, with a log line.
 - [x] What needs no choice resolves by itself; a Survivor who could respond is asked first (Pass, Pass this turn).
