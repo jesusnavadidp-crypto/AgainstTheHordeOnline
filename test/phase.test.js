@@ -1,10 +1,10 @@
 // The Survivors' turn steps (STEP and what moves them) and the phase bar's rules (ui/phaserules.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reduce, status } from '../horde/js/game.js';
+import { hordeHp, reduce, status } from '../horde/js/game.js';
 import { validAction } from '../horde/js/actions.js';
 import { combatStep, clickable, path, survivorPrimary, track } from '../horde/js/ui/phaserules.js';
-import { card, token, game, run, skipSetup } from './helpers.js';
+import { card, castTop, token, game, run, skipSetup } from './helpers.js';
 
 const zombie = token('Zombie');
 const titan = card('Grave Titan', { creature: true });
@@ -81,7 +81,7 @@ test('Horde attackers marked with ATTACK do not touch the step', () => {
 
 test('STEP validation', () => {
   assert.ok(validAction({ t: 'STEP', step: 'combat', from: 'main1' }));
-  for (const bad of [{ t: 'STEP' }, { t: 'STEP', step: 'end', from: 'main1' }, { t: 'STEP', step: 'combat', from: 'upkeep' },
+  for (const bad of [{ t: 'STEP' }, { t: 'STEP', step: 'draw', from: 'main1' }, { t: 'STEP', step: 'combat', from: 'upkeep' },
     { t: 'STEP', step: 'combat' }, { t: 'STEP', step: 7, from: 'main1' }, { t: 'STEP', step: '__proto__', from: 'main1' }])
     assert.ok(!validAction(bad), JSON.stringify(bad));
 });
@@ -190,4 +190,38 @@ test('combat has its own steps: attackers, blockers, damage', () => {
   assert.equal(combatStep({ phase: 'setup', step: 'main1' }, true), 'damage');         // attacking straight from a main phase
   assert.equal(combatStep({ phase: 'survivors', step: 'main1' }), null);
   assert.equal(combatStep({ phase: 'main' }), null);
+});
+
+test('damage that takes the Horde\'s last card ends the game, whatever it still has in play; the rest shows below zero', () => {
+  const s = castTop(run(skipSetup(game([titan, zombie, zombie, zombie])), { t: 'START_HORDE_TURN' }), 1);
+  assert.equal(hordeHp(s), 3);
+  const hit = run(s, { t: 'DAMAGE_HORDE', n: 10 });
+  assert.equal(status(hit), 'win');
+  assert.equal(hordeHp(hit), -7);
+  assert.equal(hordeHp(run(hit, { t: 'DAMAGE_HORDE', n: 2 })), -9);
+  assert.equal(status(run(s, { t: 'DAMAGE_HORDE', n: 3 })), 'win', 'exactly lethal');
+  assert.equal(status(run(s, { t: 'DAMAGE_HORDE', n: 2 })), null);
+  assert.equal(status(run(s, { t: 'MILL', n: 3 })), null, 'milled, not damaged: its creatures fight on');
+  const back = run(hit, { t: 'MOVE', ids: [hit.zones.battlefield[0]], to: 'library' });                // cards put back
+  assert.deepEqual([status(back), hordeHp(back)], [null, 1]);
+  const { overkill, ...old } = s;                                                                      // saved before this existed
+  assert.equal(overkill, null);
+  assert.equal(status(old), null);
+});
+
+test('Horde life goes first; damage over 500 is allowed', () => {
+  const s = run(skipSetup(game([zombie, zombie], { hordeLife: true })), { t: 'DAMAGE_HORDE', n: 936 });
+  assert.deepEqual([s.hordeLife, hordeHp(s), status(s)], [0, -914, 'win']);
+  assert.ok(validAction({ t: 'DAMAGE_HORDE', n: 936 }));
+  assert.ok(!validAction({ t: 'MILL', n: 936 }));
+});
+
+test('the end step waits in the turn, and the turn ends from it', () => {
+  let s = withWall(game([titan]));
+  s = run(s, { t: 'STEP', step: 'end', from: 'main1' });
+  assert.equal(s.step, 'end');
+  assert.equal(track(s).at, 'end');
+  s = run(s, { t: 'END_SURVIVOR_TURN', setupLeft: 3 });
+  assert.equal(s.step, 'main1');
+  assert.equal(s.setupLeft, 2);
 });

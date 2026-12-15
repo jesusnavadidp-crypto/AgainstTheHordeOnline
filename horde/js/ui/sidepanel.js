@@ -27,8 +27,8 @@ $('#sp-tabs').innerHTML = TABS.map(t =>
 showTab(tab);
 
 export const panelOpen = id => panel.classList.contains('on') && (!id || id === tab);
-// For the game's own decisions about opening it: is it open, on which tab, who opened it, is it pinned.
-export const panelInfo = () => ({ open: panel.classList.contains('on'), tab, by: openedBy, pinned });
+// For the game's own decisions about opening it: is it open, on which tab, is it pinned or being used.
+export const panelInfo = () => ({ open: panel.classList.contains('on'), tab, pinned, using: hovering || typing() });
 export function renderPanel() {
   if (!panelOpen() || !store.state) return;
   TABS.find(t => t.id === tab)?.render?.();
@@ -81,7 +81,6 @@ function setPin(on) {
   $('#sp-pin').title = on ? 'Unpin' : 'Keep the panel open';
   dock();
 }
-export const roomBeside = () => matchMedia('(min-width: 1280px)').matches;   // same width as .sp-docked in styles.css
 // On a wide screen the panel takes its own column instead of covering the board: when pinned, and when the game opened
 // To do (`beside`), since its lines are worked through while looking at the board.
 function dock() {

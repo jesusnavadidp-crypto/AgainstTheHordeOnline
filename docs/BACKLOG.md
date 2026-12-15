@@ -186,9 +186,20 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Attack by clicking the creature in the Survivors' combat step (in other steps a click still taps; T always does).
 - [x] Combat's own steps on the phase bar: Attackers, Blockers, Damage (worked out from the game, `combatStep`; nothing new in the state).
 - [x] Damage one by one: blocked attackers strike each blocker, with the damage both take, and the Survivors' attackers strike the Horde in turn and come back.
-- [x] To do opens as soon as a Horde spell is on the stack, with its text and Resolved / Countered. From 900 to 1280 px, where it covers the board, it waits for the spells and for combat to end; smaller screens keep the badge.
+- [x] To do opens as soon as a Horde spell is on the stack, with its text and Resolved / Countered. From 900 to 1280 px, where it covers the board, it waits for the spells and for combat to end; smaller screens keep the badge. (Changed in Wave 8.)
 - [x] "Look at the top N": a card put on the bottom leaves the box, and a shuffle closes it.
 - [x] Every new game starts with the Horde's Haste on Active, also for the decks whose own rule gives it only to tokens (Eldrazi, Nature). Auto in the Abilities tab goes back to the deck's rule.
+
+## Wave 8: playtest (2026-12-15)
+
+- [x] Damage that takes the Horde's last card ends the game, even with creatures still on its battlefield, and its life shows below zero (`overkill`, `hordeHp`). Milling or revealing its last card still follows the Horde rule: its creatures fight on until they are gone.
+- [x] End of turn: a Survivor with more than 7 cards discards down first, in the bar over their hand. The limit follows cards in play ("no maximum hand size", "reduced by one": `handLimits`, `maxHand`). An emblem or a resolved spell can't be seen: "I have no hand limit", or the Abilities tab. In a room the turn waits in its End step; once it does, a player who is done can go on without the others.
+- [x] The To do tab opens whenever something triggers: your own cards too, in combat too, from 761 px wide. Not over another tab that is pinned or being used, and not while the Horde reveals (it opens right after). Phones keep the badge: it would cover the table.
+- [x] "Those tokens plus that many…" (Chatterfang) and "twice that many of those tokens" (Parallel Lives, Doubling Season) show as a line when tokens are made, with the counts Magic gives when there are several. "Whenever you create a token" too.
+- [x] The first turn draws a card too, when the opening hand is kept (`SEAT_KEEP`).
+- [x] +N/+N set by hand (your creatures, the Horde's, until end of turn) goes to ±9999 (`MOD_MAX`); it stopped at 99.
+- [x] The To do tab reacts to life gained, cards drawn ("your second card each turn" too), permanents sacrificed and +1/+1 counters. Sacrifice is its own menu item and key (S). Not yet: life lost, discards, -1/-1 counters, tapping, becoming a target, abilities outside the battlefield.
+- [x] "This creature or another creature dies" (Blood Artist) saw only its own death.
 
 ## Noticed, not yet planned
 

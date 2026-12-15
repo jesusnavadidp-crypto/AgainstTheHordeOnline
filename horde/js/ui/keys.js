@@ -85,6 +85,7 @@ function letterKey(k) {
     switch (k) {
       case 't': if (ok) { dispatch({ t: 'TAP', ids, v: !c.tapped }); return true; } break;
       case 'd': if (ok) { mv('graveyard').then(afterResolve); return true; } break;
+      case 's': if (ok) { dispatch({ t: 'MOVE', ids, to: 'graveyard', sac: true }); return true; } break;
       case 'e': if (ok) { mv('exile').then(afterResolve); return true; } break;
       case 'h': if (ok) { mv('hand'); return true; } break;
       case 'p': if (!ok) break;

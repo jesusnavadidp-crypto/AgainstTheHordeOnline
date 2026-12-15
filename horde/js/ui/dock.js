@@ -4,7 +4,7 @@ import { db } from '../scryfall.js';
 import { esc } from '../view.js';
 import { attackTaps } from '../rules.js';
 import { survivorStrikes } from '../combat.js';
-import { areasOf } from '../game.js';
+import { MOD_MAX, areasOf } from '../game.js';
 import { $ } from './dom.js';
 import { mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
@@ -93,9 +93,9 @@ $('#my-mod').addEventListener('click', e => {
   const n = e.target.closest('[data-mod-edit]');
   if (n) {
     const k = n.dataset.modEdit;
-    editNumber(n, { get: () => (store.state?.seats?.[me] ? now(k) : null), min: -99, max: 99, set: v => {
-      // The server takes at most ±99 at a time, so a jump across the whole range goes in two steps.
-      for (let d = v - now(k); d; d -= Math.sign(d) * Math.min(99, Math.abs(d))) dispatch({ t: 'SEAT_MOD', seat: me, [key(k)]: Math.sign(d) * Math.min(99, Math.abs(d)) });
+    editNumber(n, { get: () => (store.state?.seats?.[me] ? now(k) : null), min: -MOD_MAX, max: MOD_MAX, set: v => {
+      const d = v - now(k);
+      if (d) dispatch({ t: 'SEAT_MOD', seat: me, [key(k)]: d });
     } });
     return;
   }

@@ -101,8 +101,12 @@ export function renderAbilities() {
       return `<div class="kw-row"><span class="kw-name">${kwName(kw)}</span>
         <div class="kw-seg" role="radiogroup" aria-label="${kwName(kw)}" style="--i:${KW_MODES.findIndex(([m]) => m === v)}">${segs}</div></div>`;
     }).join('');
+    const free = !!seat?.noHandLimit, limit = !seat ? '' : `<div class="kw-row"><span class="kw-name">Hand limit</span>
+        <div class="kw-seg two" role="radiogroup" aria-label="Hand limit" style="--i:${free ? 1 : 0}">${[['Auto', false], ['None', true]].map(([label, v]) =>
+    `<button type="button" role="radio" aria-checked="${v === free}" class="${v === free ? 'on' : ''}" data-hand-seat="${id}" data-v="${v}"${mine ? '' : ' disabled'}
+          title="${v ? 'Keep any number of cards at the end of your turn' : '7 cards at the end of your turn, unless a card in play changes it'}">${label}</button>`).join('')}</div></div>`;
     return `<div class="kw-side${mine ? '' : ' locked'}"${mine ? '' : ` title="Only ${esc(name)} can change this"`}>
-      <div class="kw-who"><b>${esc(name)}</b><small>${sub}</small></div>${rows}</div>`;
+      <div class="kw-who"><b>${esc(name)}</b><small>${sub}</small></div>${rows}${limit}</div>`;
   };
   const html = card(null, 'The Horde', 'anyone can change it') +
     seats.map(x => card(x, x.id === me ? `${x.name || 'You'} (you)` : x.name || 'Survivor', x.id === me ? 'your cards' : 'only they can change it')).join('');
@@ -110,6 +114,12 @@ export function renderAbilities() {
 }
 let kwHtml = '';
 $('#kw-sides').addEventListener('click', e => {
+  const h = e.target.closest('[data-hand-seat]');
+  if (h && !h.disabled && store.state) {
+    const seat = h.dataset.handSeat, go = () => dispatch({ t: 'HAND_LIMIT', seat, on: h.dataset.v === 'true' });
+    if (!store.state.seats?.[seat]) dispatch({ t: 'SEAT', seat, name: myDisplayName() }, false).then(go); else go();
+    return;
+  }
   const b = e.target.closest('[data-kw-seat]');
   if (!b || b.disabled || !store.state) return;
   const seat = b.dataset.kwSeat, kw = b.dataset.kw, v = JSON.parse(b.dataset.v);

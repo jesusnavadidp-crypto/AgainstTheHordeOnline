@@ -87,7 +87,8 @@ function buildItems(ids, zone, pile, many) {
     if (!many) abilities.push(boostItem(ids));
     out.push(...group('Abilities and bonus', 'Abilities and bonus', abilities));
     out.push('sep');
-    out.push(I(c.creature ? 'Destroy' : 'Destroy / sacrifice', mv('graveyard'), { danger: true, kbd: 'D' }));
+    out.push(I('Destroy', mv('graveyard'), { danger: true, kbd: 'D' }));
+    out.push(I('Sacrifice', k => dispatch({ t: 'MOVE', ids: ids.slice(0, k), to: 'graveyard', sac: true }), { danger: true, kbd: 'S' }));
     out.push(I('Exile', mv('exile'), { kbd: 'E' }));
     const move = [c.owner ? I('Return to hand', mv('hand')) : I('Return to Horde hand', mv('hand'), { hint: 'recast next turn' }),
       I('Top of library', mv('library', 'top')), I('Bottom of library', mv('library', 'bottom')), 'sep'];
