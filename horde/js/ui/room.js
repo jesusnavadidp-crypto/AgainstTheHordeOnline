@@ -13,6 +13,7 @@ import { banner, strikeAnimation, survivorStrike, toast } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
 import { closeAutoPanel } from './sidepanel.js';
 import { todoCount } from './todo.js';
+import { voiceMessage, voiceRoom, voiceStatus } from './voice.js';
 
 const history_ = window.history;  // the browser's, since `history` is our undo stack
 
@@ -28,8 +29,8 @@ function myName() { return ($('#net-name').value.trim() || 'Survivor').slice(0, 
 function ensureNet() {
   if (store.net) return store.net;
   store.net = connectNet({
-    onMessage: m => { inbox = inbox.then(() => handleNet(m)).catch(err => console.error(err)); },
-    onStatus: st => { netStatus = st; if (st !== 'online') dropPending(); renderRoom(); if (st === 'unreachable' && !store.online) setNetMsg('Can\'t reach the room server. Online play needs it running (see README).'); },
+    onMessage: m => { voiceMessage(m); if (m.t === 'signal') return; inbox = inbox.then(() => handleNet(m)).catch(err => console.error(err)); },
+    onStatus: st => { netStatus = st; voiceStatus(st); if (st !== 'online') dropPending(); renderRoom(); if (st === 'unreachable' && !store.online) setNetMsg('Can\'t reach the room server. Online play needs it running (see README).'); },
   });
   return store.net;
 }
@@ -120,12 +121,13 @@ function renderRoom() {
   const chip = $('#room-chip');
   chip.hidden = !store.online;
   document.body.classList.toggle('in-room', !!store.online);
-  if (!store.online) return;
+  if (!store.online) { voiceRoom(); return; }
   chip.querySelector('.code').textContent = store.online.room;
   chip.querySelector('.dot').className = 'dot ' + (netStatus === 'online' ? 'ok' : 'bad');
   chip.querySelector('.dot').title = netStatus === 'online' ? 'Connected' : 'Reconnecting…';
   $('#room-players').innerHTML = store.online.players.map(p =>
-    `<span class="pl ${p.online ? '' : 'off'} ${p.id === store.online.me.id ? 'me' : ''}" title="${esc(p.name)}${p.online ? '' : ' (offline)'}">${esc(p.name.slice(0, 1).toUpperCase())}</span>`).join('');
+    `<span class="pl ${p.online ? '' : 'off'} ${p.id === store.online.me.id ? 'me' : ''}" data-id="${esc(p.id)}" title="${esc(p.name)}${p.online ? '' : ' (offline)'}">${esc(p.name.slice(0, 1).toUpperCase())}</span>`).join('');
+  voiceRoom();   // glow and muted marks go on the avatars just built
   $('#btn-start').textContent = 'Start a new game for the room';
   $('#join-row').hidden = true;
   $('#btn-leave').hidden = false;

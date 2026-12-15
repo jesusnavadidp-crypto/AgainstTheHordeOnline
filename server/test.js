@@ -155,6 +155,73 @@ await check('outdated build -> told to reload', async () => {
   C.ws.close();
 });
 
+await check('voice: flags in players, signals relayed with matching sids only, nothing saved', async () => {
+  const B3 = client(), D = client(); await Promise.all([B3.open, D.open]);
+  B3.send({ t: 'join', clientId: 'cb', name: 'Bob', room: code });
+  const j = await B3.next(is('joined'));
+  assert.deepEqual(j.ice, [{ urls: 'stun:stun.cloudflare.com:3478' }]);
+  assert.ok(j.players.every(p => p.voice === null && p.muted === false));
+  D.send({ t: 'join', clientId: 'cd', name: 'Dee', room: code });
+  await D.next(is('joined'));
+  const seq = j.seq;
+  // Not in voice yet: a signal goes nowhere.
+  A.send({ t: 'signal', to: 'cb', sid: 's-a', toSid: 's-b', data: { x: 1 } });
+  A.send({ t: 'voice', sid: 's-a', muted: false });
+  B3.send({ t: 'voice', sid: 's-b', muted: true });
+  const pl = await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cb')?.voice === 's-b');
+  assert.equal(pl.players.find(x => x.id === 'cb').muted, true);
+  assert.equal(pl.players.find(x => x.id === 'ca').voice, 's-a');
+  assert.equal(pl.players.find(x => x.id === 'cd').voice, null);
+  const data = { desc: { type: 'offer', sdp: 'v=0' } };
+  A.send({ t: 'signal', to: 'cb', sid: 's-a', toSid: 's-b', data, from: 'evil' });
+  const got = await B3.next(is('signal'));
+  assert.deepEqual(got, { t: 'signal', from: 'ca', sid: 's-a', toSid: 's-b', data });
+  // Wrong sids, a player not in voice, oversize data, yourself: all dropped. Then a good one proves the order.
+  A.send({ t: 'signal', to: 'cb', sid: 'wrong', toSid: 's-b', data });
+  A.send({ t: 'signal', to: 'cb', sid: 's-a', toSid: 'old', data });
+  A.send({ t: 'signal', to: 'cd', sid: 's-a', toSid: 's-d', data });
+  A.send({ t: 'signal', to: 'cb', sid: 's-a', toSid: 's-b', data: { big: 'x'.repeat(17000) } });
+  A.send({ t: 'signal', to: 'ca', sid: 's-a', toSid: 's-a', data });
+  A.send({ t: 'signal', to: 'cb', sid: 's-a', toSid: 's-b', data: { n: 2 } });
+  assert.deepEqual((await B3.next(is('signal'))).data, { n: 2 });
+  // A bad sid type is refused.
+  A.send({ t: 'voice', sid: 5, muted: false });
+  assert.equal((await A.next(is('error'))).code, 'bad-message');
+  // Leaving voice, and a socket drop, clear the flag.
+  B3.send({ t: 'voice', sid: null });
+  await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cb')?.voice === null);
+  A.send({ t: 'signal', to: 'cb', sid: 's-a', toSid: 's-b', data });
+  B3.send({ t: 'voice', sid: 's-b2', muted: false });
+  await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cb')?.voice === 's-b2');
+  B3.ws.close();
+  await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cb')?.online === false);
+  const after = client(); await after.open;
+  after.send({ t: 'join', clientId: 'cb', name: 'Bob', room: code });
+  const j2 = await after.next(is('joined'));
+  assert.equal(j2.players.find(x => x.id === 'cb').voice, null, 'the server forgets voice after a reconnect');
+  assert.equal(j2.seq, seq, 'voice never touches seq');
+  after.ws.close(); D.ws.close();
+  await A.next(m => m.t === 'players' && m.players.find(x => x.id === 'cd')?.online === false);
+  A.send({ t: 'voice', sid: null });
+});
+
+await check('ICE_SERVERS env: valid list is handed out, invalid falls back to the default', async () => {
+  const ask = async (env) => {
+    const p = await new Promise(r => { const s = net.createServer().listen(0, () => { const x = s.address().port; s.close(() => r(x)); }); });
+    const ch = spawn('node', ['server.js'], { cwd: here, env: { ...process.env, PORT: p, ROOMS_FILE: path.join(tmp, `ice${p}.json`), ...env }, stdio: ['ignore', 'pipe', 'ignore'] });
+    await new Promise(r => ch.stdout.on('data', d => String(d).includes('Horde Table on') && r()));
+    const b = (await (await fetch(`http://localhost:${p}/`)).text()).match(/content="([0-9a-f]{12})"/)[1];
+    const ws = new WebSocket(`ws://localhost:${p}/ws`);
+    const j = await new Promise(r => { ws.on('open', () => ws.send(JSON.stringify({ t: 'create', clientId: 'x', name: 'X', state, build: b }))); ws.on('message', d => { const m = JSON.parse(d); if (m.t === 'joined') r(m); }); });
+    ws.close(); ch.kill();
+    return j.ice;
+  };
+  const turn = [{ urls: ['turn:t.example:3478'], username: 'u', credential: 'c' }];
+  assert.deepEqual(await ask({ ICE_SERVERS: JSON.stringify(turn) }), turn);
+  assert.deepEqual(await ask({ ICE_SERVERS: '{nope' }), [{ urls: 'stun:stun.cloudflare.com:3478' }]);
+  assert.deepEqual(await ask({ ICE_SERVERS: '[1]' }), [{ urls: 'stun:stun.cloudflare.com:3478' }]);
+});
+
 const get = (p) => fetch(`http://localhost:${port}${p}`);
 await check('static: / serves index.html', async () => {
   const r = await get('/'); assert.equal(r.status, 200);

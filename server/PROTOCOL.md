@@ -27,6 +27,8 @@ Each browser keeps a random `clientId` (string, ≤ 64 chars) in localStorage an
 | `undo` | — | Pop the last undo snapshot and make it the state. Broadcast `state` with `reason: 'undo'`. If history is empty, reply `error` with `code: 'no-undo'`. |
 | `reset` | `state` | New game in the same room: replace state, clear undo history. Broadcast `state` with `reason: 'reset'`. |
 | `ping` | — | Reply `pong`. |
+| `voice` | `sid, muted` | Voice chat: `sid` is a random string (1–64 chars) naming this voice session, or `null` to leave voice. `muted` is a boolean. Runtime only (kept on the socket, never saved, no `seq`/undo). Broadcasts `players`. |
+| `signal` | `to, sid, toSid, data` | WebRTC signalling to player `to` (a clientId) in the same room. Relayed only if both sides are in voice and `sid` is the sender's current sid and `toSid` the target's; otherwise dropped silently. `data` is an object of at most 16 KB of JSON. About 300 per 10 s per socket; extra ones are dropped. |
 
 `build` is the hash the server wrote into `index.html` (`<meta name="build">`). If it isn't the server's current build, the reply is `error` with `code: 'outdated'` and the client should reload the page.
 
@@ -38,10 +40,10 @@ If `reduce` throws, reply `error` with `code: 'bad-action'` to the sender only; 
 
 | t | fields | meaning |
 |---|---|---|
-| `joined` | `room, you: {id, name}, state, seq, players, canUndo` | You are in. `you.id` is your clientId. Replace local state with `state`. |
+| `joined` | `room, you: {id, name}, state, seq, players, canUndo, ice` | You are in. `you.id` is your clientId. Replace local state with `state`. `ice` is the ICE server list for voice chat (see Voice chat). |
 | `act` | `a, by: {id, name}, seq, nonce, checkpoint, canUndo` | Broadcast to **everyone in the room including the sender** after the server applied it. Clients apply `reduce(local, a)` themselves (deterministic) — the full state is not sent. |
 | `state` | `state, seq, reason, by, canUndo` | Full state replacement (undo, reset). |
-| `players` | `players: [{id, name, online}]` | Sent to the room whenever someone joins, leaves, or reconnects. Ordered by join time. |
+| `players` | `players: [{id, name, online, voice, muted}]` | Sent to the room whenever someone joins, leaves, or reconnects. Ordered by join time. |
 | `error` | `code, msg` | See above. |
 | `pong` | — | |
 
@@ -60,6 +62,18 @@ it, to the sender's name. Clients run the exact same `stampLog(state, name)` aft
 broadcast `act`, so their copies stay identical. Export it from a tiny shared module
 `../horde/js/stamp.js` (`export function stampLog(state, name)`, mutates and returns state)
 that both server and client import. The log drawer shows "Name: message".
+
+## Voice chat
+
+Audio is a WebRTC mesh between the players' browsers; the server only relays signalling and
+never touches game state for it. `voice` (the player's current voice `sid` or `null`) and `muted`
+come from the live socket, so the server forgets them when a socket drops or is replaced: a client
+that is still in voice re-sends `voice` with the same `sid` after every `joined`.
+`signal` is forwarded as `{ t:'signal', from, sid, toSid, data }`; `from` is set by the server.
+`data` is `{ desc }` (an SDP offer or answer) or `{ cand }` (an ICE candidate).
+`ice` comes from the `ICE_SERVERS` env var (a JSON array such as `[{"urls":"stun:..."}]`, TURN entries
+may carry `username` and `credential`). If it is missing or invalid (logged), the default is
+`[{ "urls": "stun:stun.cloudflare.com:3478" }]`. No TURN by default, so some network pairs can't connect.
 
 ## Rooms
 

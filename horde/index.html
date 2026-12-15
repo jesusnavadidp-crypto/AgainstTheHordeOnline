@@ -18,6 +18,15 @@
   <div class="brand"><span class="sigil"></span><span id="deck-title">Horde Table</span></div>
   <div class="rules-chip" id="rules-chip" title="Deck special rules"></div>
   <button class="room-chip" id="room-chip" hidden title="Copy the room code"><span class="dot"></span>Room <b class="code"></b><span class="players" id="room-players"></span></button>
+  <div class="voice" id="voice" hidden>
+    <button class="tb" id="btn-voice" aria-label="Join voice chat">Join voice</button><button class="tb voice-more" id="btn-voice-more" aria-label="Voice chat settings" aria-expanded="false" aria-controls="voice-pop">&#9662;</button>
+    <div class="voice-pop" id="voice-pop" role="dialog" aria-label="Voice chat" hidden>
+      <p class="voice-note">Voice connects players directly, so they can see each other's IP address.</p>
+      <ul id="voice-list"></ul>
+      <p class="voice-msg" id="voice-msg" role="status"></p>
+      <button class="tb" id="btn-voice-leave" hidden>Leave voice</button>
+    </div>
+  </div>
   <div class="top-actions">
     <button class="tb" id="btn-deck">Your deck</button>
     <button class="tb" id="btn-log">Log</button>
