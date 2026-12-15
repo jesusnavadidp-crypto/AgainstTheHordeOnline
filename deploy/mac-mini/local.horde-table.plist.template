@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: install.sh fills in the @NAME@ values (XML-escaped) and writes ~/Library/LaunchAgents/local.horde-table.plist. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.horde-table</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@NODE@</string>
+    <string>server/server.js</string>
+  </array>
+  <key>WorkingDirectory</key><string>@REPO@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- Only Tailscale (same Mac) needs to reach the server, so listen on loopback. -->
+    <key>HOST</key><string>127.0.0.1</string>
+    <key>PORT</key><string>8787</string>
+    <key>ROOMS_FILE</key><string>@DATA@/rooms.json</string>
+    <key>IMAGE_CACHE_DIR</key><string>@DATA@/card-images</string>
+    <key>IMAGE_CACHE_MAX_MB</key><string>5000</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>@LOGS@/horde-table.log</string>
+  <key>StandardErrorPath</key><string>@LOGS@/horde-table.err.log</string>
+</dict>
+</plist>

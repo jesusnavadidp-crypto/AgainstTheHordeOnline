@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { importDeck } from './importers.js';
+import { createImageCache } from './images.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.resolve(here, '../horde');
@@ -27,6 +28,8 @@ const BUILD = hashDir(WEB, crypto.createHash('sha256')).digest('hex').slice(0, 1
 
 const PORT = process.env.PORT ?? 8787;
 const ROOMS_FILE = process.env.ROOMS_FILE ?? path.join(here, 'rooms.json'); // env override is for tests
+// Optional card image cache on disk (images.js); off unless IMAGE_CACHE_DIR is set, so Render is unchanged.
+const images = process.env.IMAGE_CACHE_DIR ? createImageCache({ dir: process.env.IMAGE_CACHE_DIR, maxBytes: (Number(process.env.IMAGE_CACHE_MAX_MB) || 5000) * 1048576 }) : null;
 const IDLE_MS = 12 * 3600e3, MAX_PLAYERS = 8, MAX_UNDO = 40;
 
 // ---------- static files ----------
@@ -49,6 +52,7 @@ async function deckRoute(req, res, u) {
 
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url.startsWith('/api/deck?')) return deckRoute(req, res, new URL(req.url, 'http://x'));
+  if (images && req.url.startsWith('/cards/')) return images.handle(req, res);
   const fail = (code) => { res.writeHead(code, { 'Cache-Control': 'no-store' }); res.end(code === 404 ? 'Not found' : 'Bad request'); };
   let rel;
   try { rel = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return fail(400); }
@@ -63,7 +67,7 @@ const server = http.createServer((req, res) => {
     if (err || !st.isFile()) return fail(404);
     if (file === path.join(WEB, 'index.html')) {
       res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store' });
-      return res.end(fs.readFileSync(file, 'utf8').replace('<meta name="build" content="dev">', `<meta name="build" content="${BUILD}">`));
+      return res.end(fs.readFileSync(file, 'utf8').replace('<meta name="build" content="dev">', `<meta name="build" content="${BUILD}">`).replace('<meta name="images" content="off">', `<meta name="images" content="${images ? 'local' : 'off'}">`));
     }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
@@ -218,4 +222,4 @@ wss.on('connection', (ws) => {
   ws.on('error', () => {});
 });
 
-server.listen(PORT, () => console.log(`Horde Table on http://localhost:${PORT} (build ${BUILD})`));
+server.listen(PORT, ...(process.env.HOST ? [process.env.HOST] : []), () => console.log(`Horde Table on http://localhost:${PORT} (build ${BUILD})`));

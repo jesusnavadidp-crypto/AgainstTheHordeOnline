@@ -15,7 +15,17 @@ const canCache = typeof caches !== 'undefined';
 
 let job = null;                              // { abort: AbortController } while downloading
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(err => console.warn('Image cache unavailable:', err));
+// The server says (meta tag) whether it keeps its own copy of the images; the worker reads it from its address.
+const LOCAL = document.querySelector('meta[name="images"]')?.content === 'local';
+if ('serviceWorker' in navigator) navigator.serviceWorker.register(LOCAL ? 'sw.js?images=local' : 'sw.js').catch(err => console.warn('Image cache unavailable:', err));
+
+// Downloads only pass through the worker (and so fill the server's copy) once it controls this page:
+// not on a first visit until it has claimed the page, nor while an older worker without ?images=local still does.
+async function workerReady() {
+  if (!LOCAL || !('serviceWorker' in navigator)) return;
+  const end = Date.now() + 5000;
+  while (Date.now() < end && !navigator.serviceWorker.controller?.scriptURL.includes('images=local')) await sleep(150);
+}
 
 const msg = (text, cls = '') => { const m = $('#prep-msg'); m.textContent = text; m.className = cls; };
 const bar = f => { $('#prep-bar').hidden = f == null; $('#prep-bar i').style.width = `${Math.round((f || 0) * 100)}%`; };
@@ -70,7 +80,8 @@ async function download() {
   const btn = $('#btn-prep');
   btn.textContent = 'Cancel'; btn.classList.add('busy');
   bar(0);
-  try { await navigator.storage?.persist?.(); } catch {}   // ask the browser not to clear it when space runs low
+  try { await navigator.storage?.persist?.(); } catch {}
+  await workerReady();   // ask the browser not to clear it when space runs low
   let done = 0, failed = 0, total = 0, full = false;
   try {
     const ids = await allCards(signal);

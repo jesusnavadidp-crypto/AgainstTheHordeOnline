@@ -32,6 +32,10 @@ The project root has `render.yaml`, `package.json` (`npm run build` installs the
 
 Free-tier notes: the server sleeps after 15 minutes with no one playing and takes about a minute to wake. Its disk is temporary, so rooms are lost when it sleeps or redeploys (while anyone has a room open, their browser pings the server every 4 minutes, so a room stays alive through long pauses; close every tab and it can sleep).
 
+## Host it at home (optional)
+
+The game can also run on an always-on Mac behind Tailscale Funnel, with its own on-disk card image cache (env `IMAGE_CACHE_DIR`, off by default; `HOST` sets the listen address). Scripts and a launchd template are in `deploy/mac-mini/`; the step-by-step guide is in [docs/HOSTING.md](docs/HOSTING.md). Render keeps working unchanged.
+
 ## What's in it
 
 - **Decks:** the 7 Horde decks from against-the-horde.com, stored in `horde/decks/` in that site's format (each line includes the Scryfall ID). You can also paste a custom list ("40 Zombie token", "2 Grave Titan").
