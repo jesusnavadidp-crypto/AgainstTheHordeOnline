@@ -433,7 +433,15 @@ export function planStep(s, db, item, step, n, picked = []) {
   const r = plan1(s, db, item, step, n, picked);
   // Tokens that come from "those tokens plus…" or "twice that many" don't bring more by the same rules.
   if (item.when === 'tokens' && triggerOf(db, item)?.add) r.actions = r.actions.map(a => (a.t === 'CREATE' ? { ...a, extra: true } : a));
+  r.actions = r.actions.flatMap(a => apart(a, item.srcs?.length || 1, step.do === 'pick'));
   return r;
+}
+// A line that triggered `k` times does it all in one action, with `times` for what watches: each time is an event of its own.
+function apart(a, k, picked) {
+  if (k < 2 || a.times) return [a];
+  if (picked && a.t === 'COUNTER' && a.ids.length > 1) return a.ids.map(id => ({ ...a, ids: [id] }));
+  const most = ['CREATE', 'CLONE', 'DRAW', 'SEAT_DRAW'].includes(a.t) ? a.n : ['LIFE', 'HORDE_LIFE', 'COUNTER'].includes(a.t) ? Math.abs(a.d) : a.t === 'MOVE' && picked ? a.ids.length : 1;
+  return [most > 1 ? { ...a, times: Math.min(k, most) } : a];
 }
 function plan1(s, db, item, step, n, picked) {
   if (step.do === 'pick') return planPick(s, db, item, step, n, picked);
@@ -538,8 +546,8 @@ function plan1(s, db, item, step, n, picked) {
       const what = !step.kind ? (v < 0 ? '-1/-1' : '+1/+1') : step.word || '';
       r.label = `Put ${Math.abs(v)} ${what} counter${Math.abs(v) === 1 ? '' : 's'} on ${describe(s, item, step.on, ids)}`.replace('  ', ' ');
       if (!v || !ids.length) break;
-      const put = (d, list) => act.push({ t: 'COUNTER', ids: list, d, ...(step.kind ? { kind: step.kind } : {}) });
-      if (self) for (const [d, list] of spread(v, ids)) put(d, list); else put(v, ids);
+      const put = (d, list, k) => act.push({ t: 'COUNTER', ids: list, d, ...(step.kind ? { kind: step.kind } : {}), ...(k > 1 && Math.abs(d) > 1 && { times: Math.min(k, Math.abs(d)) }) });
+      if (self) for (const [d, list] of spread(v, ids)) put(d, list, ids.filter(x => x === list[0]).length); else put(v, ids, times);
       break;
     }
     case 'pump': {

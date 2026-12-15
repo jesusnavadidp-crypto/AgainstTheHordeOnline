@@ -54,6 +54,7 @@ function migrate(s) {
   s.sTurn ||= 1;
   s.areas ||= {};
   s.nextArea ||= 1;
+  s.fired ||= null;                    // "triggers only once each turn": what did, this turn
   s.todo ||= [];                       // triggered abilities waiting in the To do tab
   s.nextTodo ||= 1;
   s.overkill ??= null;                 // damage past the Horde's last card (null: it isn't beaten by damage)
@@ -106,7 +107,7 @@ export function initState({ deck, entries, opts }) {
     seats: {}, sTurn: 1,        // sTurn counts Survivor turns (setup ones included), for summoning sickness
     areas: {}, nextArea: 1,     // drop areas (see areasOf)
     overkill: null,             // see hordeHp
-    todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
+    fired: null, todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
     log: [], nextId: 1, startSize: entries.length,
   };
   if (opts.haste) s.sideKw = { haste: true };        // the Horde's Haste starts Active (the Abilities tab changes it)
@@ -955,7 +956,14 @@ export function reduce(s0, a) {
     }
     case 'TRIGGER': {
       // Triggered abilities for the To do tab. The same one again before it's dealt with counts up on its line.
-      for (const x of a.items || []) {
+      for (let x of a.items || []) {
+        if (x.cap) {                                        // "only once each turn": not the cards that already did, this turn
+          if (s.fired?.turn !== x.cap) s.fired = { turn: x.cap, keys: [] };
+          const key = id => [id, x.when, x.i, x.part ?? '-'].join('|'), srcs = [...new Set(x.srcs)].filter(id => !s.fired.keys.includes(key(id)));
+          if (!srcs.length) continue;
+          s.fired.keys = [...s.fired.keys, ...srcs.map(key)].slice(-1000);
+          x = { ...x, srcs };
+        }
         const old = s.todo.find(y => sameTodo(x, y));
         if (old) {
           old.srcs = [...old.srcs, ...x.srcs].slice(0, 200);

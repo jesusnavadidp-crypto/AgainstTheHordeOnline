@@ -1,7 +1,7 @@
 // Card sizes that fit a space, and spreading stacks of identical cards over the free space.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_PILES, chunks, flowNeed, lanesNeed, largest, perLine, splitStacks, spreadIn } from '../horde/js/stacks.js';
+import { MAX_PILES, chunks, flowNeed, lanesNeed, largest, mostPiles, perLine, splitStacks, spreadIn } from '../horde/js/stacks.js';
 
 test('cards per line: tapped cards take more room, and there is always at least one', () => {
   assert.equal(perLine(1000, 88), 10);                 // 10 × (88 + 12) = 1000 + the last gap
@@ -51,18 +51,16 @@ test('spreading: at the comfortable size while there is room, never onto more li
   assert.ok(k > 1 && need([k], 58) === need([1], 58), String(k));
 });
 
-test('a stack spreads to at most 5 piles: 5 copies side by side, 21 Zombies in 5 even piles', () => {
-  assert.equal(MAX_PILES, 5);
-  const roomy = () => true;
-  assert.deepEqual(splitStacks([5], roomy), [5]);
-  assert.deepEqual(splitStacks([21], roomy), [5]);
-  assert.deepEqual(chunks([...Array(21).keys()], 5).map(p => p.length), [5, 4, 4, 4, 4]);
-  assert.deepEqual(splitStacks([21, 3, 8], roomy), [5, 3, 5]);          // each stack on its own
+test('tokens: 2 side by side, 3 or more in one pile; lands: at most 3 piles', () => {
+  assert.deepEqual([1, 2, 3, 21].map(n => mostPiles(n, true)), [1, 2, 1, 1]);
+  assert.deepEqual([1, 2, 3, 4, 21].map(n => mostPiles(n, false)), [1, 2, 3, 3, 3]);
+  const roomy = () => true, caps = (sizes, token) => sizes.map((n, i) => mostPiles(n, token[i]));
+  assert.deepEqual(splitStacks([21, 2, 8], roomy, caps([21, 2, 8], [true, true, false])), [1, 2, 3]);
+  assert.deepEqual(splitStacks([8], roomy), [MAX_PILES]);
   // On a big empty board too, and still fewer piles when space runs out.
   const W = 1000, need = (k, cw) => flowNeed([{ n: k.reduce((a, b) => a + b, 0), tapped: 0 }], cw, W);
-  assert.deepEqual(spreadIn([30], need, 2000, 58, 92), [5]);
-  assert.deepEqual(spreadIn([30, 30], need, 10, 58, 92), [5, 5]);       // 10 piles: one line of small cards
-  assert.deepEqual(splitStacks([21, 21], k => k[0] + k[1] <= 6), [3, 3]);
+  assert.deepEqual(spreadIn([30, 30], need, 2000, 58, 92, [1, 3]), [1, 3]);
+  assert.deepEqual(splitStacks([21, 21], k => k[0] + k[1] <= 4), [2, 2]);
 });
 
 test('a stack splits into even runs, bigger first', () => {

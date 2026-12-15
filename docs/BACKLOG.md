@@ -212,6 +212,8 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Lifelink gains life in combat and on attacks on the Horde.
 - [x] Auras and Equipment give their printed +N/+N to the creature they're on.
 - [x] "Creatures your opponents control enter tapped" (Kinjalli's Sunwing, Authority of the Consuls, Thalia, Kismet…): they enter tapped, haste or not (`entersTapped` in `rules.js`). A card's own "this land enters tapped" isn't done yet.
+- [x] A line that triggered several times (Ognis ×3) counts as that many events for other cards (Xorn ×3), also for life, counters and deaths. "This ability triggers only once each turn" and "you attack with two or more…" are followed.
+- [x] Identical cards group sooner: tokens from 3 (one pile), lands from 4 (3 piles). It was 5 piles for both.
 - [x] "Choose one —" shows its options on the To do line: click one (or several, as the card allows) and Apply does it. Each trigger is its own line. Roles are made on the chosen creature.
 - [x] Xorn, Academy Manufactor, Peregrin Took… ("instead create those tokens plus…", for one kind of token), and "three times that many".
 - [x] Bug: "whenever a creature you control with haste attacks" (Ognis) wasn't read. "With" now takes every switchable ability, and counts given and switched-on ones.
