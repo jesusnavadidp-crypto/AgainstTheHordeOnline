@@ -3,7 +3,7 @@
 import { parseSubject } from './cardtext.js';
 import { combatStrikes } from './combat.js';
 import { blockersOf, isArea, seatOf, survivorsTurn, zoneOf } from './game.js';
-import { face, hasKw, isFaceDown, isSpellCard, power, reaches, sidesOf } from './rules.js';
+import { face, isFaceDown, isSpellCard, kwOn, power, reaches, sidesOf } from './rules.js';
 
 /** Every kind of event, with the tag the To do tab shows. */
 export const WHENS = { spell: 'Resolves', cast: 'Cast', enters: 'Enters', attacks: 'Attacks', dies: 'Dies', damaged: 'Damaged',
@@ -52,7 +52,7 @@ const KEYWORDS = [
 const KEYWORD_ITEM = /^[a-z][a-z' -]*(?: \d+)?$/;
 // Lines of an instant or sorcery that are about casting it, not about what it does.
 const CASTING = /^(?:flashback|convoke|devoid|buyback|cycling|storm|kicker|multikicker|overload|surge|foretell|suspend|cascade|delve|affinity|escape|rebound|split second|replicate|retrace|jump-start|madness|aftermath|spectacle|improvise|a deck can have|this spell costs|you may cast this spell)\b/i;
-// The table already gives haste from such text (hasteGrants), and doesn't track mana.
+// The table already gives haste from such text (kwGrants), and doesn't track mana.
 const SKIP = /^(?:(?:you may |you )?add \{|(?:it|they|that creature|those creatures) gains? haste(?: until end of turn)?\.?$)/i;
 
 const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -258,7 +258,7 @@ export function newTriggers(prev, s, db, a) {
   let nowW = null, wasW = null;
   const watch = old => (old ? wasW ||= watchers(prev, was) : nowW ||= watchers(s, now));
   // Whose turn it is now, for "during your turn": `who` did it, `w` is the card that says it.
-  const inTurn = (w, by, who) => !by?.during || survivorsTurn(s) === (by.during === 'you' ? !!w.owner : by.during === 'opp' ? !w.owner : !!who);
+  const inTurn = (w, by, who, st = s) => !by?.during || survivorsTurn(st) === (by.during === 'you' ? !!w.owner : by.during === 'opp' ? !w.owner : !!who);
   // `cards` did `when`: their own abilities, then those of the cards watching.
   const fire = (when, cards, old = false, amt = () => 0) => {
     if (!cards.length) return;
@@ -270,7 +270,7 @@ export function newTriggers(prev, s, db, a) {
     });
   };
   const seen = (w, c, b) => !isFaceDown(db, c) && reaches(db, w, c, face(db, c), b.self ? { ...b, self: false } : b) && (!b.creature || isCreature(db, c))
-    && (!b.kw || hasKw(db, c, b.kw)) && !(b.not && new RegExp(`\\b${b.not}\\b`, 'i').test(face(db, c).type || ''));
+    && (!b.kw || kwOn(s, db, c, b.kw)) && !(b.not && new RegExp(`\\b${b.not}\\b`, 'i').test(face(db, c).type || ''));
   const turn = (when, survivors, each = false) => {
     for (const { c, ts } of watch(false)) ts.forEach((t, i) => { if (t.when === when && (each || t.turn === 'each' || !!c.owner === survivors)) add(c, i, t, []); });
   };
@@ -310,12 +310,23 @@ export function newTriggers(prev, s, db, a) {
   if (a.sac) fire('sacrifice', (a.ids || []).filter(id => was.has(id) && !now.has(id)).map(id => prev.cards[id]), true);
   // Life gained and cards drawn, by each side that did ('' is the Horde).
   const sides = ['', ...Object.keys(s.seats || {})], of = (st, k) => (k ? st.seats?.[k] : st) || {}, newTurn = (s.sTurn || 1) !== (prev.sTurn || 1);
-  const byPlayer = (when, k, f) => { for (const { c: w, ts } of watch(false)) ts.forEach((t, i) => {
-    if (t.when === when && (t.by.who === 'all' || (t.by.who === 'you' ? (w.owner || '') === k : !w.owner !== !k)) && inTurn(w, t.by, k)) f(w, i, t);
+  const byPlayer = (when, k, f, st = s) => { for (const { c: w, ts } of watch(false)) ts.forEach((t, i) => {
+    if (t.when === when && (t.by.who === 'all' || (t.by.who === 'you' ? (w.owner || '') === k : !w.owner !== !k)) && inTurn(w, t.by, k, st)) f(w, i, t);
   }); };
   if ((a.t === 'LIFE' || a.t === 'HORDE_LIFE') && a.d > 0) for (const k of sides) {
     const first = !of(prev, k).gained;
     if (of(s, k).gained > (of(prev, k).gained || 0)) byPlayer('gain', k, (w, i, t) => { if (!t.by.nth || first) add(w, i, t, [], a.d); });
+  }
+  // Lifelink: each creature's damage is a gain of its own, in the turn the combat was in.
+  if (a.gain && prev !== s) {
+    const times = {};
+    for (const [id, n] of a.gain) {
+      const c = prev.cards[id], k = c?.owner || '';
+      if (!c || !(n > 0) || (!k && prev.hordeLife == null)) continue;
+      const first = !((of(prev, k).gained || 0) + (times[k] || 0));
+      times[k] = (times[k] || 0) + 1;
+      byPlayer('gain', k, (w, i, t) => { if (!t.by.nth || first) add(w, i, t, [], n); }, prev);
+    }
   }
   for (const k of sides) {
     const had = newTurn ? 0 : of(prev, k).drew || 0, n = (of(s, k).drew || 0) - had, step = newTurn || a.t === 'SEAT_KEEP' ? 1 : 0;

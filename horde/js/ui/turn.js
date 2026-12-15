@@ -139,7 +139,7 @@ async function resolveCombat() {
   renderAll(store.state);
   try {
     await strikeAnimation(hits);
-    await dispatch({ t: 'END_COMBAT', damage: hits.damage, poison: hits.poison, kill: hits.kill, counters: hits.counters });
+    await dispatch({ t: 'END_COMBAT', damage: hits.damage, poison: hits.poison, kill: hits.kill, counters: hits.counters, ...(hits.gain && { gain: hits.gain }) });
     if (store.state.phase === 'survivors') banner("SURVIVORS' TURN");
   } finally { store.busy = false; store.counting = null; renderAll(store.state); }
 }

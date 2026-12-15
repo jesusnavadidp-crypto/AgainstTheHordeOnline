@@ -36,6 +36,9 @@ const entry = e => e && typeof e === 'object' && str(e.ref, 64) && str(e.name, 2
 // Far enough to go from one end to the other at once.
 const modBy = (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -2 * MOD_MAX, 2 * MOD_MAX);
 
+// [[card, number]], at most a few per creature in a very big combat.
+const pairs = v => Array.isArray(v) && v.length <= 2000 && v.every(x => Array.isArray(x) && cardId(x[0]) && num(x[1]));
+
 // What each field must look like in any action that has it.
 const FIELDS = {
   d: num, damage: num, poison: num,
@@ -54,7 +57,7 @@ const FIELDS = {
   items: v => Array.isArray(v) && v.length >= 1 && v.length <= 60 && v.every(todo),
   piles, title: v => str(v, 60), open: bool,
   entries: v => Array.isArray(v) && v.length <= 400 && v.every(entry),
-  counters: v => Array.isArray(v) && v.length <= 200 && v.every(x => Array.isArray(x) && cardId(x[0]) && num(x[1])),
+  counters: pairs, gain: (v, a) => ['END_COMBAT', 'SURVIVOR_ATTACK'].includes(a.t) && pairs(v),
 };
 
 // Every action, with what it can't do without (FIELDS has already checked the fields it has).

@@ -76,7 +76,7 @@ test('malformed actions are rejected', () => {
     { t: 'SEAT_DECK', seat: 's', entries: [{ name: 'no ref' }] },
     { t: 'BEGIN_COMBAT', ids: [1], tap: 'all' },
     { t: 'ATTACK', ids: [1], v: true, tap: [-1] },
-    { t: 'KW', ids: [1], kw: 'flying', on: true },
+    { t: 'KW', ids: [1], kw: 'banding', on: true },
     { t: 'BLOCK', ids: [4], v: true, also: [10] },                       // also needs by
     { t: 'BLOCK', ids: [4], v: true, by: 9, also: 'x' },
     { t: 'BLOCK', ids: [4], v: true, by: 9, also: [-1] },
@@ -94,7 +94,7 @@ test('malformed actions are rejected', () => {
     { t: 'SIDE_KW', kw: 'vigilance', v: 'auto' },
     { t: 'SIDE_KW', kw: 'vigilance' },                                 // no setting
     { t: 'SIDE_KW', kw: 'vigilance', on: true },                       // an old build's switch
-    { t: 'SIDE_KW', kw: 'flying', v: true },
+    { t: 'SIDE_KW', kw: 'banding', v: true },
     { t: 'SIDE_KW', kw: 'toString', v: true },
     { t: 'SIDE_KW', kw: null, v: true },
     { t: 'TAP', ids: [1], v: null },                                   // null only means Auto for SIDE_KW

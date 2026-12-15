@@ -7,7 +7,7 @@ import { PUMP_KW } from './actions.js';
 import { MOD_MAX, seatOf, signedPT, survivorsTurn } from './game.js';
 import { parseSubject, singular } from './cardtext.js';
 import { abilityByKey, readAbilities } from './abilities.js';
-import { face, hasKw, isFaceDown, power, reaches } from './rules.js';
+import { face, kwOn, isFaceDown, power, reaches } from './rules.js';
 import { triggerOf } from './triggers.js';
 
 const NUMW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
@@ -89,7 +89,7 @@ export function select(s, db, item, g, down = false) {
     if (!c || (isFaceDown(db, c) && !(down && !g.filter && !g.not))) continue;
     if (g.other && (item.srcs || []).includes(id)) continue;
     if (g.attacking && !c.attacking) continue;
-    if (g.kw && !hasKw(db, c, g.kw)) continue;
+    if (g.kw && !kwOn(s, db, c, g.kw)) continue;
     if (g.pt && !(g.pt.op === 'less' ? power(s, db, c)[g.pt.what] <= g.pt.n : power(s, db, c)[g.pt.what] >= g.pt.n)) continue;
     const f = face(db, c), type = f.type || '';
     const types = g.types || 'creature';
@@ -525,7 +525,7 @@ function plan1(s, db, item, step, n, picked) {
     }
     case 'destroy': case 'sacrifice': case 'discard': case 'exile': case 'bounce': case 'tap': {
       let ids = targets(s, db, item, step.on);
-      if (step.do === 'destroy' && typeof step.on !== 'string') ids = ids.filter(id => !hasKw(db, s.cards[id], 'indestructible'));
+      if (step.do === 'destroy' && typeof step.on !== 'string') ids = ids.filter(id => !kwOn(s, db, s.cards[id], 'indestructible'));
       ids = [...new Set(ids)];
       r.n = ids.length;
       const verb = { destroy: typeof step.on === 'string' ? 'Sacrifice' : 'Destroy', sacrifice: 'Sacrifice', discard: 'Discard', exile: 'Exile', bounce: 'Return to hand', tap: 'Tap' }[step.do];
@@ -536,7 +536,7 @@ function plan1(s, db, item, step, n, picked) {
     }
     case 'damage': {
       const v = total(step.n, times); r.n = v; r.edit = true;
-      const all = targets(s, db, item, step.on).filter(id => !hasKw(db, s.cards[id], 'indestructible'));
+      const all = targets(s, db, item, step.on).filter(id => !kwOn(s, db, s.cards[id], 'indestructible'));
       const dies = all.filter(id => power(s, db, s.cards[id]).t <= v);
       r.label = `Deal ${v} damage to ${describe(s, item, step.on, all)}${dies.length ? `: ${dies.length} die` : ''}`;
       if (v > 0 && dies.length) act.push({ t: 'MOVE', ids: dies, to: 'graveyard' });
@@ -546,7 +546,7 @@ function plan1(s, db, item, step, n, picked) {
       const src = s.cards[onBoard(s, item.srcs || [])[0]], foe = s.cards[targets(s, db, item, step.on)[0]];
       r.label = `${item.name} fights ${foe?.name || 'it'}`;
       if (!src || !foe) break;
-      const a = power(s, db, src), b = power(s, db, foe), falls = (c, hit, t) => hit > 0 && t <= hit && !hasKw(db, c, 'indestructible');
+      const a = power(s, db, src), b = power(s, db, foe), falls = (c, hit, t) => hit > 0 && t <= hit && !kwOn(s, db, c, 'indestructible');
       const ids = [...(falls(foe, a.p, b.t) ? [foe.id] : []), ...(falls(src, b.p, a.t) ? [src.id] : [])];
       r.label += ids.length === 2 ? ': both die' : ids.length ? `: ${s.cards[ids[0]].name} dies` : ': both live';
       if (ids.length) act.push({ t: 'MOVE', ids, to: 'graveyard' }); else act.push({ t: 'NOTE', msg: r.label });
@@ -608,7 +608,7 @@ function planPick(s, db, item, step, n, picked) {
   if (step.hand) pool = who === 'opp' && !owner && !item.part ? [] : zones.flatMap(z => z.hand);
   else if (own) { const all = new Set(select(s, db, item, { ...step.on, who: 'all' }, true)); pool = zones.flatMap(z => z.battlefield).filter(id => all.has(id)); }
   else pool = select(s, db, item, step.on);
-  if (then.do === 'destroy') pool = pool.filter(id => !hasKw(db, s.cards[id], 'indestructible'));
+  if (then.do === 'destroy') pool = pool.filter(id => !kwOn(s, db, s.cards[id], 'indestructible'));
   if (then.do === 'fight') pool = pool.filter(id => !(item.srcs || []).includes(id));
   // The number on the stepper: how much (damage, counters), else how many cards.
   const much = then.n !== undefined, printed = typeof step.n === 'number' ? step.n : step.n?.x ? count(s, db, item, step.n.x) : null;

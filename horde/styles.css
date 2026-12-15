@@ -1297,7 +1297,7 @@ body:has(#setup:not(.off)) .sp-handle { display: none; }
 .kw-who { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 10px 6px; }
 .kw-who b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kw-who small { flex: none; color: var(--ink3); font-size: 11px; }
-.kw-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; transition: background .15s; }
+.kw-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 10px; border-radius: 10px; transition: background .15s; }
 .kw-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .kw-row + .kw-row { border-top: 1px solid var(--line); }
 .kw-side.locked .kw-row:hover { background: none; }

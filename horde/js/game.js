@@ -3,9 +3,11 @@
 
 export const PILES = ['library', 'graveyard', 'exile'];
 // Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
-export const KW_TOGGLES = ['vigilance', 'haste', 'defender', 'menace'];
-/** Whether a switchable ability means anything for a card of this owner: Menace only matters on the Horde's attackers (the Horde never blocks). */
-export const kwForSide = (kw, owner) => kw !== 'menace' || !owner;
+export const KW_TOGGLES = ['flying', 'reach', 'menace', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'indestructible', 'infect', 'wither',
+  'vigilance', 'haste', 'defender'];
+/** Whether a switchable ability means anything for a card of this owner. The Horde never blocks: Menace and Trample only matter
+ * on its attackers, and Reach on the Survivors' blockers. Its Lifelink needs a Horde life total (`s`: the game). */
+export const kwForSide = (kw, owner, s) => (owner ? kw !== 'menace' && kw !== 'trample' : kw !== 'reach' && (kw !== 'lifelink' || s?.hordeLife != null));
 /** The creatures blocking attacker `c`, in order: `blockedBy` first, then `blockedAlso` (absent in old states). */
 export const blockersOf = c => [c.blockedBy, ...(c.blockedAlso || [])].filter(x => x != null);
 /** A bonus as written on a card: "+1/+1", "-2/+0". */
@@ -172,6 +174,19 @@ function dropBlocker(s, aid, bid) {
 }
 // A turn ends: "until end of turn" bonuses wear off, and what still waited in the To do tab has passed.
 // `next`: the Horde's turn follows the Survivors' at once, so what their end step set off stays for it.
+// Life from lifelink: [[card, damage it dealt]]. For a Survivor's creature the shared life, for the Horde's its own, if it has any.
+function lifelink(s, gain) {
+  const by = new Map();
+  for (const [id, n] of gain || []) {
+    const c = s.cards[id], seat = c?.owner && seatOf(s, c.owner);
+    if (!c || !(n > 0) || (c.owner ? !seat : s.hordeLife == null)) continue;
+    if (seat) s.life += n; else s.hordeLife += n;
+    (seat || s).gained = ((seat || s).gained || 0) + 1;
+    const who = seat ? seat.name : 'The Horde';
+    by.set(who, (by.get(who) || 0) + n);
+  }
+  for (const [who, n] of by) log(s, `${who} ${who === 'You' ? 'gain' : 'gains'} ${n} life (lifelink).`);
+}
 function turnOver(s, next = false) {
   for (const id in s.cards) delete s.cards[id].eot;
   for (const o of [s, ...Object.values(s.seats || {})]) { delete o.drew; delete o.gained; }
@@ -462,6 +477,7 @@ export function reduce(s0, a) {
       // Results of blocks, worked out by the client that knows the cards' power and toughness:
       // counters: [[id, delta]] (infect / wither), kill: [ids] that die.
       for (const [id, d] of a.counters || []) if (s.cards[id]) s.cards[id].counters += d;
+      lifelink(s, a.gain);                                          // before anything that dies is gone
       const dead = (a.kill || []).filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
       if (dead.length) log(s, `Dies in combat: ${names(s, dead)}.`);
       for (const id of dead) put(s, id, 'graveyard');
@@ -815,6 +831,7 @@ export function reduce(s0, a) {
       for (const id of a.tap || []) if (s.cards[id]?.owner) s.cards[id].tapped = true;
       if (survivorsTurn(s)) s.step = 'main2';
       if (ids.length) log(s, `Survivors attack the Horde with ${names(s, ids)} for ${a.damage}.`);
+      lifelink(s, a.gain);
       return reduce(s, { t: 'DAMAGE_HORDE', n: Math.max(0, a.damage | 0) });
     }
     case 'GY_TO_LIBRARY': {

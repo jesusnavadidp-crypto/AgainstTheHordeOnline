@@ -278,7 +278,7 @@ test('KW forces a keyword on or off per card, or back to automatic; unknown keyw
   n = run(n, { t: 'KW', ids: [t], kw: 'vigilance', on: null }, { t: 'KW', ids: [z], kw: 'vigilance', on: null });
   assert.deepEqual(n.cards[t].kw, { defender: false });
   assert.equal(n.cards[z].kw, undefined);                              // nothing left: automatic again
-  assert.deepEqual(run(s, { t: 'KW', ids: [t], kw: 'flying', on: true }), s);
+  assert.deepEqual(run(s, { t: 'KW', ids: [t], kw: 'banding', on: true }), s);
 });
 
 test('a keyword set by hand ends when the card leaves the battlefield', () => {
@@ -301,7 +301,7 @@ test('SIDE_KW sets an ability per side: Active (true), Inactive (false) or Auto 
   assert.equal(s.sideKw, undefined);                                   // all Auto: no field
   assert.equal(s.log.at(-1).msg, "The Horde's Vigilance follows card text again.");
   assert.deepEqual(run(s, { t: 'SIDE_KW', seat: 'nobody', kw: 'defender', v: true }), s);
-  assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'flying', v: true }), s);    // unknown keyword: ignored
+  assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'banding', v: true }), s);    // unknown keyword: ignored
   assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'defender' }), s);           // no setting
   assert.deepEqual(run(s, { t: 'SIDE_KW', kw: 'defender', on: true }), s); // an old client's switch
 });

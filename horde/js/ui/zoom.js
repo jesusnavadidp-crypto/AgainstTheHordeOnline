@@ -46,7 +46,7 @@ export function showZoom(t) {
   }
   if (c.creature && zone === 'battlefield') {
     // Switchable keyword abilities the card has now, and where each comes from; or that it lacks one its text gives.
-    for (const kw of KW_TOGGLES.filter(k => kwForSide(k, c.owner))) {
+    for (const kw of KW_TOGGLES.filter(k => kwForSide(k, c.owner, store.state))) {
       const { on, from, by } = kwState(store.state, db, c, kw);
       if (on) tags.push(`<span class="tag kw">${kwName(kw)} · ${esc(kwSource(store.state, c, from, by))}</span>`);
       else if (from !== 'text' && hasKw(db, c, kw)) tags.push(`<span class="tag kw off">No ${kw} · ${esc(kwSource(store.state, c, from))}</span>`);
