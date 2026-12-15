@@ -8,7 +8,7 @@ import { combatStrikes } from './combat.js';
 import { KW_TOGGLES, blockersOf, isArea, seatOf, survivorsTurn, zoneOf } from './game.js';
 import { face, isFaceDown, isSpellCard, kwOn, power, reaches, sidesOf } from './rules.js';
 
-/** Every kind of event, with the tag the To do tab shows. */
+/** Every kind of event, with the tag the Stack tab shows. */
 export const WHENS = { spell: 'Resolves', cast: 'Cast', enters: 'Enters', attacks: 'Attacks', dies: 'Dies', damaged: 'Damaged',
   hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step', tokens: 'Tokens',
   gain: 'Life gained', draw: 'Card drawn', sacrifice: 'Sacrificed', counter: 'Counters' };

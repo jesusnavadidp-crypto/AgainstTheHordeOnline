@@ -1,6 +1,6 @@
 {
   "name": "horde-table",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "description": "Animated online table for Magic: The Gathering Horde mode",
   "scripts": {

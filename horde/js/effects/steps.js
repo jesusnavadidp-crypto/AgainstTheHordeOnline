@@ -251,11 +251,11 @@ export const STEPS = {
   } },
   // Triggers this effect makes (read.js `later`): one waits in the state for its step, the other goes on the stack after this.
   delay: { plan({ item, step, r, act }) {
-    r.label = `At the beginning of ${step.turn === 'you' ? 'your' : 'the'} next ${step.when === 'end' ? 'end step' : 'upkeep'}: ${says(step.text, item.name)}`;
+    r.label = `At the beginning of ${step.turn === 'you' ? 'your' : 'the'} next ${step.when === 'end' ? 'end step' : 'upkeep'}, ${says(step.text[0].toLowerCase() + step.text.slice(1), item.name)}`;
     act.push({ t: 'DELAY', items: [{ ...child(item, step), when: step.when, turn: step.turn }] }, { t: 'NOTE', msg: `${item.name}: ${r.label[0].toLowerCase()}${r.label.slice(1)}.`.slice(0, 400) });
   } },
   when: { plan({ s, db, item, step, r, act }) {
-    r.label = `When you do: ${says(step.text, item.name)}`;
+    r.label = `When you do, ${says(step.text, item.name)}`;
     if (item.did !== false) act.push({ t: 'STACK_PUSH', items: splitHands(s, db, [child(item, step)]) });         // (nothing was done: it doesn't trigger)
   } },
   proliferate: { plan({ s, db, item, n, times, r, act }) {
