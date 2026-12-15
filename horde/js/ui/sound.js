@@ -20,6 +20,7 @@ const SOUNDS = {
   token:     { gap: 70, layers: [T(520, 780, .12, .22, 'sine'), T(780, 1040, .14, .12, 'sine', .05), N('highpass', 5000, 5000, .06, .08)] },
   tokenMass: { gap: 150, layers: [T(440, 900, .22, .22, 'sine'), T(660, 1320, .26, .14, 'sine', .06), T(990, 1760, .3, .08, 'sine', .12), N('highpass', 4000, 6000, .18, .1)] },
   draw:      { gap: 60, layers: [N('bandpass', 2500, 5000, .09, .25, 0, 1.2), T(1200, 900, .06, .05, 'sine', .01)] },
+  reveal:    { gap: 150, layers: [N('bandpass', 900, 4200, .22, .22, 0, 1), T(196, 294, .4, .28, 'triangle', .05), T(588, 588, .5, .09, 'sine', .12)] },
   tap:       { gap: 45, layers: [T(1500, 1100, .03, .09, 'square', 0, 2500)] },
   die:       { gap: 80, layers: [T(300, 70, .28, .4, 'sawtooth', 0, 700), N('lowpass', 900, 150, .2, .25)] },
   dieMass:   { gap: 160, layers: [T(200, 45, .5, .5, 'sawtooth', 0, 600), N('lowpass', 1200, 100, .45, .4), T(120, 40, .4, .35, 'sine')] },

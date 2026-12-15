@@ -5,7 +5,7 @@ import { status } from './game.js';
 export const MAX_SOUNDS = 3;      // per change: a busy action stays one short phrase, not a burst
 export const MASS = 5;            // this many cards at once make the "big" variant of a sound
 // Most important first: when a change makes more than MAX_SOUNDS, the later ones are dropped.
-export const PRIORITY = ['win', 'lose', 'hitBig', 'hit', 'poison', 'heal', 'turn', 'dieMass', 'die', 'mill', 'exile',
+export const PRIORITY = ['win', 'lose', 'hitBig', 'hit', 'poison', 'heal', 'turn', 'reveal', 'dieMass', 'die', 'mill', 'exile',
   'enterMass', 'tokenMass', 'enter', 'token', 'shuffle', 'draw', 'counter', 'tap'];
 
 const ZONES = ['battlefield', 'hand', 'graveyard', 'exile', 'library'];
@@ -53,6 +53,9 @@ export function soundsFor(prev, next, action, { animated = false } = {}) {
   if (milled.length && !quiet) out.add('mill');
   if (exiled.length) out.add('exile');
   if (drawn.length && !entered.length) out.add('draw');
+
+  // The Horde shows a card, big, before it is cast.
+  if ((next.zones.reveal || []).some(id => !(prev.zones.reveal || []).includes(id))) out.add('reveal');
 
   // Light tick for cards that turned sideways (not for untapping: the turn sound covers that).
   if (next.zones.battlefield.concat(...Object.values(next.seats || {}).map(x => x.zones.battlefield || []))

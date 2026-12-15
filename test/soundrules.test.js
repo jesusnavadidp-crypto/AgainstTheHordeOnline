@@ -101,3 +101,7 @@ test('sound preferences fall back to defaults and clamp', () => {
   assert.deepEqual(normalizeSound({ volume: NaN }), dflt);
   assert.deepEqual(normalizeSound(42), dflt);
 });
+
+test('the Horde revealing a card has its own sound', () => {
+  assert.ok(sounds(base(), { t: 'REVEAL' }).includes('reveal'));
+});
