@@ -15,6 +15,7 @@ export const store = {
   createWith: null,           // state to open a new room with, once connected
   lastActAt: 0,               // when the last action arrived (to tell a stalled Horde turn from a running one)
   counting: null,             // the Horde's strikes being counted down: { base state, life, poison, done } (see fx.js)
+  struck: null,               // the action (END_COMBAT or SURVIVOR_ATTACK) whose hits fx.js animated with sound (see sound.js cueState)
   striking: false,            // combat damage is being dealt, hit by hit (see fx.js)
   lastMenuAt: [200, 200],
   menuState: null,

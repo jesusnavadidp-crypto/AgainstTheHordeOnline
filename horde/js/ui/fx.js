@@ -6,6 +6,7 @@ import { combatClashes, combatStrikes, survivorStrikes } from '../combat.js';
 import { floatTone } from '../counts.js';
 import { fitStrikes, groupStrikes, HIT_AT, splitHit, strikePlan, volleyOrder } from '../strikes.js';
 import { renderPhaseBar } from './phasebar.js';
+import { play } from './sound.js';
 import { strikeLibrary, strikeLife, strikeStart } from './hordelife.js';
 
 export function toast(text) {
@@ -36,6 +37,7 @@ export function strikeAnimation(totals) {
   if (!hits.length) return Promise.resolve();
   const run = { base: s, life: s.life, poison: s.poison };
   store.counting = run;
+  store.struck = 'END_COMBAT';                   // its hits sound as they land: the state change stays quiet
   run.done = striking(() => volley(run, hits, els));
   return run.done;
 }
@@ -55,6 +57,7 @@ async function volley(run, hits, els) {
       if (!live()) return;
       const r = target.getBoundingClientRect();
       impact(r.left + r.width / 2, r.top + r.height / 2, target);
+      play(h.damage >= 6 ? 'hitBig' : h.damage ? 'hit' : 'poison');
       const note = h.n > 1 ? `×${h.n}` : '';
       if (h.damage) { run.life -= h.damage; tick($('#life-num'), run.life, gap, live); floatNum($('#life-num'), -h.damage, false, note, true); }
       if (h.poison) { run.poison += h.poison; tick($('#poison-num'), run.poison, gap, live); floatNum($('#poison-num'), h.poison, true, h.damage ? '' : note, true); shake(poisonBox); }
@@ -73,6 +76,7 @@ function blow(h, el, at, dur, live) {
     if (!live()) return;
     const r = on.getBoundingClientRect();
     impact(r.left + r.width / 2, r.top + r.height / 2, on);
+    play('clash');
     if (h.dealt) floatNum(on, -h.dealt, 'signed', '', true);
     if (h.taken) floatNum(el, -h.taken, 'signed', '', true);
   }, at + dur * HIT_AT);
@@ -129,6 +133,7 @@ export function survivorStrike(ids) {
   const hits = groupStrikes(survivorStrikes(s, db, ids), els.map(el => el._ids || []));
   if (!hits.length || still()) return Promise.resolve();
   const plan = strikePlan(hits.length);
+  store.struck = 'SURVIVOR_ATTACK';
   let hl = s.hordeLife || 0;
   strikeStart();
   return striking(async () => {
@@ -142,6 +147,7 @@ export function survivorStrike(ids) {
       setTimeout(() => {
         const r = target.getBoundingClientRect();
         impact(r.left + r.width / 2, r.top + r.height / 2, target);
+        play('hit');
         if (part.life) { strikeLife(part.life); tick($('#hlife-num'), left, gap, live); floatNum($('#hlife-num'), -part.life, 'signed', '', true); }
         strikeLibrary(part.cards);
       }, at + dur * HIT_AT);
@@ -182,6 +188,7 @@ export function floatNum(anchor, d, good, note = '', strike = false) {
 }
 
 export function banner(text) {
+  if (/ATTACKS|STRIKE/.test(text)) play('attack');   // turn banners get their sound from the state change (soundrules)
   const b = $('#banner');
   b.querySelector('span').textContent = text;
   b.classList.remove('go-anim'); void b.offsetWidth; b.classList.add('go-anim');

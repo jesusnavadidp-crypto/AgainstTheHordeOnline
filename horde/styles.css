@@ -711,6 +711,7 @@ body.split .seat-hand-wrap { --cw: clamp(44px, 7vh, 96px); }
 .view-menu.on { display: flex; }
 .view-menu .opt label { display: block; font-size: 12px; color: var(--ink2); margin-bottom: 6px; }
 .view-menu .seg button { flex: 1; }
+.view-menu input[type=range] { width: 100%; margin: 10px 0 0; accent-color: var(--gold); }
 /* card size: hand rows, reveal and the attack lane follow it too */
 body.size-s { --cw: clamp(64px, 6vw, 96px); }
 body.size-l { --cw: clamp(100px, 9.5vw, 150px); }
