@@ -240,6 +240,7 @@ const PATTERNS = [
   [/^return (all|each|every) (.+?) to (?:their|its) owners?'? hands?(,? except for .+)?$/i, (m) => { const on = parseGroup(`${m[1]} ${m[2]}${m[3] || ''}`); return on ? ok({ do: 'bounce', on }) : null; }, false],
   [/^sacrifices? (~|this creature|it|that creature|that token)$/i, (m, ctx) => (SELF.test(m[1]) ? ok({ do: 'destroy', on: 'self' }) : ctx.made ? null : ok({ do: 'destroy', on: 'of' })), false],
   [/^proliferate$/i, () => ok({ do: 'proliferate' }), false],
+  [/^[Cc]reate an? ([A-Z][A-Za-z ]+?) Role token attached to (.+)$/, (m, ctx) => { const on = onWhat(m[2], ctx); return on && ok(aimed({ do: 'role', name: m[1], on })); }, false],
   [/^create that many more of those tokens$/i, () => ok({ do: 'again' }), false],
   [/^create (.+)$/i, (m, ctx) => create(m[1], ctx), false],
   [/^(?:they|it) can'?t be regenerated$/i, noop, true],
@@ -318,6 +319,30 @@ function sentence(text, ctx) {
 const cache = new Map();
 /** The steps an effect's text makes, and whether the text has more than they cover (a condition, a choice, a target…).
  * `name`: the card's, so "Kangee deals 2 damage" reads as "this creature deals…". */
+/** "Choose one —" and its options: { min, max, modes: [{ text, steps, check }], check }, or null when there are none. How many to
+ * choose: `min` to `max`. `check`: more than the options (a condition, a cost, "that hasn't been chosen") is up to the players. */
+export function readModes(effect, name = '') {
+  if (!effect?.includes('•')) return null;
+  const key = name + '\0' + effect;
+  if (modeCache.has(key)) return modeCache.get(key);
+  const [head, ...rest] = effect.split('•'), m = head.match(/\bchoose\b([\s\S]*)$/i), tail = [];
+  let r = null;
+  if (m) {
+    const modes = rest.map(x => {
+      const [line, ...more] = x.trim().split('\n');
+      tail.push(...more.filter(y => y.trim()));
+      return { text: line.trim(), ...parse(line.trim().replace(/^[^—.]{1,40} — /, ''), name) };      // without its name ("Sell Contraband — ")
+    });
+    const h = m[1].toLowerCase(), all = modes.length, n = h.match(/^ (up to )?(one|two|three|four|five)\b/);
+    let min = n ? NUMW[n[2]] : 1, max = n ? min : all;
+    if (n?.[1] || !n) min = 0;
+    if (/\bone or (?:both|more)\b|\byou may choose (?:both|two|any number)/.test(h)) max = all;
+    r = { min: Math.min(min, all), max: Math.min(max, all), modes, check: !/^\s*choose [^.]*$/i.test(head) || /hasn't been|random|\bx\b/.test(h) || tail.length > 0 };
+  }
+  modeCache.set(key, r);
+  return r;
+}
+const modeCache = new Map();
 export function readEffects(effect, name = '') {
   const key = name + '\0' + effect;
   let r = cache.get(key);
@@ -484,6 +509,15 @@ function plan1(s, db, item, step, n, picked) {
       }
       break;
     }
+    case 'role': {
+      // An Aura token, made on the creature: one face of a double-faced token card.
+      const ids = targets(s, db, item, step.on), ref = step.ref || roleToken(db, item, step.name), d = ref && db[ref];
+      r.label = `Put a ${step.name} Role on ${describe(s, item, step.on, ids)}`;
+      if (!d) { r.missing = true; break; }
+      const back = d.name?.split(' // ')[0].toLowerCase() !== step.name.toLowerCase();
+      for (const id of ids) act.push({ t: 'CREATE', ref, name: step.name, n: 1, creature: false, host: id, ...(back && { flipped: true }), ...(owner && { owner }) });
+      break;
+    }
     case 'again': {
       // More of the tokens just made, kind by kind, as they are now: tapped, attacking.
       const made = onBoard(s, item.of || []).map(id => s.cards[id]), kinds = new Map();
@@ -581,7 +615,7 @@ function plan1(s, db, item, step, n, picked) {
 const isAmount = spec => typeof spec?.x === 'string' && /\bthat many$/.test(spec.x);
 const hasHand = (s, seat) => !!s.seats?.[seat]?.zones.hand.length;
 /** The Survivors who choose for a step from their own hand: each gets their own line (splitHands). */
-const handSeats = (s, item, step) => (step.hand && !item.owner && (step.who === 'that' ? thatPlayer(s, item) : step.who) === 'opp' ? Object.keys(s.seats || {}).filter(k => hasHand(s, k)) : []);
+export const handSeats = (s, item, step) => (step.hand && !item.owner && (step.who === 'that' ? thatPlayer(s, item) : step.who) === 'opp' ? Object.keys(s.seats || {}).filter(k => hasHand(s, k)) : []);
 /** A line for each Survivor who chooses cards from their own hand ("each opponent discards a card"), with `part`: their seat;
  *  the rest of the effect stays on the line with `part: ''`, or goes if there is none. */
 export function splitHands(s, db, items) {
@@ -623,9 +657,9 @@ function planPick(s, db, item, step, n, picked) {
   const kind = step.hand ? 'card' : kindWord(step.on), verb = { sacrifice: 'sacrifice', discard: 'discard', exile: 'exile' }[then.do];
   const subject = who === 'you' ? sideName(s, owner) : owner ? 'Horde' : item.part ? sideName(s, item.part) : 'Survivors';
   if (own) r.label = `${subject} ${verb}${subject === 'Survivors' ? '' : 's'} ${plural(want, kind)}${step.hand ? ' from their hand' : ''}`;
-  else if (!much && then.do !== 'fight' && then.do !== 'pump') r.label = `${{ destroy: 'Destroy', exile: 'Exile', bounce: 'Return to hand', tap: 'Tap' }[then.do]} ${step.upTo ? 'up to ' : ''}${plural(want, kind)}`;
+  else if (!much && !['fight', 'pump', 'role'].includes(then.do)) r.label = `${{ destroy: 'Destroy', exile: 'Exile', bounce: 'Return to hand', tap: 'Tap' }[then.do]} ${step.upTo ? 'up to ' : ''}${plural(want, kind)}`;
   if (step.hand && then.do === 'discard') r.label = r.label.replace(' from their hand', '');
-  if (!much) { r.n = want; r.edit = then.do !== 'fight' && then.do !== 'pump'; r.guess = printed === null; }
+  if (!much) { r.n = want; r.edit = !['fight', 'pump', 'role'].includes(then.do); r.guess = printed === null; }
   // Sacrificed by choice of one of several Survivors, or a Survivor without cards here: they know who.
   return { ...r, pick: { pool, need, upTo: !!step.upTo, chosen } };
 }
@@ -660,7 +694,10 @@ function proliferate(s, db, item, v, act) {
 
 /** The token a step creates, among the card's related ones (`db[ref].parts`): by name, power and toughness (and colors, when
  * both say). A token the Horde's deck or the board already has is preferred, so they stack. null: not found (not loaded). */
+// The Role card, of the card's related tokens, with a face of this name.
+const roleToken = (db, item, name) => (db[item.ref]?.parts || []).find(r => db[r]?.name?.toLowerCase().split(' // ').includes(name.toLowerCase())) || null;
 export function pickToken(s, db, item, step) {
+  if (step.do === 'role') return roleToken(db, item, step.name);
   const want = (step.name || '').toLowerCase();
   if (!want) return null;
   const same = (a, b) => [...(a || [])].sort().join() === [...(b || [])].sort().join();

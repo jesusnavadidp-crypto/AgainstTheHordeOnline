@@ -5,7 +5,7 @@ import { esc } from '../view.js';
 import { zoneOf } from '../game.js';
 import { face } from '../rules.js';
 import { WHENS, newTriggers, triggerOf } from '../triggers.js';
-import { pickToken, planStep, readEffects, splitHands, stepsOf } from '../effects.js';
+import { pickToken, planStep, readEffects, splitHands, stepsOf, handSeats, readModes } from '../effects.js';
 import { stackKey } from '../copies.js';
 import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
@@ -15,7 +15,7 @@ import { editNumber } from './numedit.js';
 import { closeAutoPanel, openPanel, panelInfo, panelOpen } from './sidepanel.js';
 import { findToken, runAbility } from './abilitymenu.js';
 import { afterResolve } from './cards.js';
-import { badgeText, emptied, groupPool, mustWait, newLines, normPrefs, numKey, pruneKept, shouldAutoOpen, togglePick, visible } from './todorules.js';
+import { badgeText, emptied, groupPool, mustWait, newLines, normPrefs, numKey, pruneKept, shouldAutoOpen, togglePick, visible, modeText, toggleMode } from './todorules.js';
 
 /* =================== finding what an action set off =================== */
 const QUIET = new Set(['TRIGGER', 'TRIGGER_DONE', 'NOTE']);   // these never set anything off
@@ -68,8 +68,29 @@ function planLine(item) {
   if (!trig) return { trig: null, steps: [], plans: [], check: true };
   const key = `${item.name}\n${trig.effect}`;
   if (!effects.has(key)) effects.set(key, readEffects(trig.effect, item.name));
+  const modal = readModes(trig.effect, item.name);
+  if (modal) return planModes(item, trig, modal);
   const { steps: all, check } = effects.get(key), steps = stepsOf(item, all);
-  return { trig, steps, check: check && !item.part, plans: steps.map((st, i) => plan(item, st, i)) };
+  return { trig, steps, keys: steps.map((st, i) => i), item, check: check && !item.part, plans: steps.map((st, i) => plan(item, st, i)) };
+}
+// "Choose one —": the steps of the options chosen, each with a number of its own (`keys`), so choosing another option doesn't
+// move what was set on this one. `ends`: after which step each option's end.
+let chose = {};
+const chosenModes = item => chose[numKey(item.id, 'm')] || [];
+function planModes(item, trig, modal) {
+  const on = [...chosenModes(item)].sort((a, b) => a - b), seats = Object.keys(store.state.seats || {}), steps = [], keys = [], of = [];
+  let check = modal.check, unread = false;
+  // "Each opponent discards", with one Survivor: theirs to choose, right here. With several, it's up to them.
+  if (!item.owner && seats.length === 1) item = { ...item, part: seats[0] };
+  for (const k of on) {
+    const m = modal.modes[k];
+    check ||= m.check; unread ||= !m.steps.length;
+    m.steps.forEach((st, i) => {
+      if (handSeats(store.state, item, st).length > 1) { check = true; return; }
+      steps.push(st); keys.push(100 * (k + 1) + i); of.push(k);
+    });
+  }
+  return { trig, modal, on, steps, keys, of, item, unread, check: on.length > 0 && check, plans: steps.map((st, i) => plan(item, st, keys[i])) };
 }
 const plan = (item, st, i) => planStep(store.state, db, item, st, kept[numKey(item.id, i)], picks[numKey(item.id, i)]);
 const actionable = (st, p) => st.do === 'ability' || p.missing || p.actions?.length > 0 || p.pick?.pool.length > 0;
@@ -92,18 +113,26 @@ function lineHtml(item, off) {
   const s = store.state;
   let pl;
   try { pl = planLine(item); } catch (err) { console.error(err); pl = { trig: null, steps: [], plans: [], check: true }; }
-  const { trig, steps, plans, check } = pl;
+  const { trig, steps, plans, check, modal, keys = [] } = pl;
   const d = face(db, { ref: item.ref, flipped: item.flipped });
   const art = d.art || d.img, card = item.srcs.find(id => s.cards[id]);
   const who = item.owner && !store.online ? s.seats?.[item.owner]?.name : '';
-  const rows = steps.map((st, i) => {
+  const rowsOf = steps.map((st, i) => {
     const p = plans[i], todo = actionable(st, p), n = p.n;
-    const guess = p.guess && kept[numKey(item.id, i)] === undefined;
+    const guess = p.guess && kept[numKey(item.id, keys[i])] === undefined;
     const stepper = p.edit && n != null ? `<span class="td-num"><button class="step sm" data-d="-1" aria-label="Less"${off ? ' disabled' : ''}>−</button><b class="td-n num-edit${guess ? ' guess' : ''}" title="Click to type a number">${Math.abs(n)}</b><button class="step sm" data-d="1" aria-label="More"${off ? ' disabled' : ''}>+</button></span>` : '';
     return `<div class="td-step${todo ? '' : ' none'}" data-i="${i}"><span class="td-lbl">${esc(p.label || '')}</span>${stepper}${guess ? '<small class="td-hint">Set the number</small>' : ''}${todo ? '' : `<small class="td-hint">${p.pick ? 'No such cards here' : 'Nothing to do'}</small>`}${p.pick?.pool.length && p.pick.need ? pickHtml(p, off) : ''}</div>`;
-  }).join('');
+  });
+  const rows = modal ? '' : rowsOf.join('');
   const go = plans.some((p, i) => actionable(steps[i], p));
-  const btns = steps.length
+  // The options of a "choose one", each with its steps under it once chosen.
+  const many = modal?.max > 1, short = modal && pl.on.length < Math.max(1, modal.min);
+  const modes = !modal ? '' : `<div class="td-modes" role="${many ? 'group' : 'radiogroup'}" aria-label="${esc(modeText(modal, 0))}"><small class="td-hint">${esc(modeText(modal, pl.on.length))}</small>${modal.modes.map((m, k) => {
+    const on = pl.on.includes(k), own = rowsOf.filter((_, i) => pl.of[i] === k).join('');
+    return `<button type="button" class="td-mode${on ? ' on' : ''}" data-mode="${k}" role="${many ? 'checkbox' : 'radio'}" aria-checked="${on}"${off ? ' disabled' : ''}>${esc(m.text)}</button>${on ? own ? `<div class="td-steps">${own}</div>` : '<p class="td-check">This one is up to you.</p>' : ''}`;
+  }).join('')}</div>`;
+  const btns = modal ? `<button class="primary td-apply" data-act="${go ? 'apply' : 'skip'}"${off || short || plans.some(undecided) ? ' disabled' : ''}>${go || short ? 'Apply' : 'Done'}</button><button class="ghost-btn td-skip" data-act="skip"${off ? ' disabled' : ''}>Skip</button>`
+    : steps.length
     ? `${go ? `<button class="primary td-apply" data-act="apply"${off || plans.some(undecided) ? ' disabled' : ''}>Apply</button>` : ''}<button class="ghost-btn td-skip" data-act="skip"${off ? ' disabled' : ''}>Skip</button>`
     : `<button class="ghost-btn td-skip" data-act="skip"${off ? ' disabled' : ''}>Done</button>`;
   const cls = `td-line${seen.has(item.id) ? '' : ' new'}`;
@@ -111,9 +140,10 @@ function lineHtml(item, off) {
     <header class="td-head"><span class="vcard td-art" data-id="${card ?? ''}">${art ? `<img src="${esc(art)}" alt="" draggable="false">` : ''}</span>
       <div class="td-title"><b class="td-name">${esc(item.name)}${item.srcs.length > 1 ? ` <span class="td-x">×${item.srcs.length}</span>` : ''}</b>
         <span class="td-tags"><span class="td-when">${esc(WHENS[item.when] || item.when)}</span>${who ? `<span class="td-who">${esc(who)}</span>` : ''}</span></div></header>
-    ${trig?.line ? `<p class="td-text">${esc(trig.line)}</p>` : ''}
+    ${trig?.line ? `<p class="td-text">${esc(modal ? trig.line.split('•')[0].trim() : trig.line)}</p>` : ''}
+    ${modes}
     ${rows ? `<div class="td-steps">${rows}</div>` : ''}
-    ${!steps.length ? '<p class="td-check">This one is up to you.</p>' : check ? '<p class="td-check">Check the card: the table can\'t tell if this applies, or part of it is up to you.</p>' : ''}
+    ${!steps.length && !modal ? '<p class="td-check">This one is up to you.</p>' : check ? '<p class="td-check">Check the card: the table can\'t tell if this applies, or part of it is up to you.</p>' : ''}
     <div class="td-btns">${btns}</div></article>`;
 }
 
@@ -131,7 +161,7 @@ function spellHtml(id) {
 export function renderTodo() {
   const s = store.state;
   if (!s) return;
-  kept = pruneKept(kept, s.todo); picks = pruneKept(picks, s.todo);
+  kept = pruneKept(kept, s.todo); picks = pruneKept(picks, s.todo); chose = pruneKept(chose, s.todo);
   const list = lines(s), off = store.busy || working || s.phase === 'horde';
   $('#td-skipall').hidden = list.length < 2;
   $('#td-skipall').disabled = off;
@@ -182,19 +212,18 @@ async function tokenRef(item, st) {
 
 async function apply(id) {
   if (working || store.busy || store.state.phase === 'horde') return;
-  const item = find(id);
-  if (!item) return;
+  if (!find(id)) return;
   working = true; renderTodo();
   try {
-    const { steps: found, plans } = planLine(item);
+    const { steps: found, plans, keys, item } = planLine(find(id));
     if (plans.some(undecided)) return;
     const steps = [], mine = plans.map(p => p.pick?.chosen);       // (the choices go with the line)
     for (let i = 0; i < found.length; i++) {
       let st = found[i];
-      if (plan(item, st, i).missing) {
-        const ref = await tokenRef(item, st).catch(() => null);
-        if (!ref) { toast(`Couldn't load the ${st.name || 'token'}: check the connection.`); return; }
-        st = { ...st, ref };
+      if (plan(item, st, keys[i]).missing) {
+        const ref = await tokenRef(item, st.then || st).catch(() => null);
+        if (!ref) { toast(`Couldn't load the ${(st.then || st).name || 'token'}: check the connection.`); return; }
+        st = st.then ? { ...st, then: { ...st.then, ref } } : { ...st, ref };
       }
       steps.push(st);
     }
@@ -202,7 +231,7 @@ async function apply(id) {
     if (!r.before?.todo?.some(x => x.id === id)) return;
     const later = [];
     for (let i = 0; i < steps.length; i++) {
-      const p = planStep(store.state, db, item, steps[i], kept[numKey(id, i)], mine[i]);
+      const p = planStep(store.state, db, item, steps[i], kept[numKey(id, keys[i])], mine[i]);
       if (steps[i].do === 'ability') { later.push([steps[i].key, p.n ?? steps[i].n]); continue; }
       for (const a of p.actions || []) if (!(await dispatch(a, false)).before) return;
     }
@@ -214,21 +243,27 @@ $('#td-skipall').addEventListener('click', () => skip(lines(store.state).map(x =
 $('#td-list').addEventListener('click', e => {
   const sp = e.target.closest('[data-spell-act]');
   if (sp) { dispatch({ t: 'RESOLVE_STACK', id: +sp.closest('[data-spell]').dataset.spell, ...(sp.dataset.spellAct === 'counter' ? { countered: true } : {}) }).then(afterResolve); return; }
-  const el = e.target.closest('[data-act], .step, .td-n, .td-c'), line = el?.closest('.td-line');
+  const el = e.target.closest('[data-act], [data-mode], .step, .td-n, .td-c'), line = el?.closest('.td-line');
   if (!line || el.disabled) return;
   const id = +line.dataset.id;
   if (el.dataset.act === 'apply') { apply(id); return; }
   if (el.dataset.act === 'skip') { skip([id]); return; }
-  const item = find(id), i = +el.closest('.td-step')?.dataset.i;
+  const item = find(id);
+  if (item && el.dataset.mode !== undefined) {
+    const { modal } = planLine(item);
+    if (modal) { chose[numKey(id, 'm')] = toggleMode(chosenModes(item), +el.dataset.mode, modal.max); renderTodo(); }
+    return;
+  }
+  const i = +el.closest('.td-step')?.dataset.i;
   if (!item || Number.isNaN(i)) return;
-  const p = planLine(item).plans[i];
+  const line1 = planLine(item), p = line1.plans[i], at = numKey(id, line1.keys[i]);
   if (el.classList.contains('td-c')) {
     const g = pickGroups(p)[+el.dataset.g];
-    if (g?.includes(+el.dataset.id)) { picks[numKey(id, i)] = togglePick(p.pick.chosen, g, p.pick.need); renderTodo(); }
+    if (g?.includes(+el.dataset.id)) { picks[at] = togglePick(p.pick.chosen, g, p.pick.need); renderTodo(); }
     return;
   }
   if (p?.n == null) return;
-  const sign = p.n < 0 ? -1 : 1, set = v => { kept[numKey(id, i)] = sign * v; renderTodo(); };
+  const sign = p.n < 0 ? -1 : 1, set = v => { kept[at] = sign * v; renderTodo(); };
   if (el.classList.contains('td-n')) editNumber(el, { get: () => Math.abs(p.n), set, min: 0, max: 999 });
   else set(Math.max(0, Math.min(999, Math.abs(p.n) + +el.dataset.d)));
 });

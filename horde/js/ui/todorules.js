@@ -71,3 +71,11 @@ export const sameRun = (a, b) => !!a && !!b && a.t === b.t && (a.t === 'LIFE' ||
 export const startsRun = a => ['LIFE', 'HORDE_LIFE', 'COUNTER'].includes(a.t);
 /** The run with one more step ({ before, after, a }) in it, as if it had been one action. */
 export const addToRun = (run, x) => (run ? { before: run.before, after: x.after, a: { ...x.a, d: run.a.d + x.a.d } } : x);
+
+/** A click on option `k` of a "choose one": chosen or not any more. With `max` already chosen, the oldest goes. */
+export const toggleMode = (chosen, k, max) => (chosen.includes(k) ? chosen.filter(x => x !== k) : [...chosen, k].slice(-Math.max(1, max)));
+/** "Choose one", "Choose two: 1 chosen", "Choose one or more". */
+export function modeText({ min, max }, n) {
+  const w = ['none', 'one', 'two', 'three', 'four', 'five'], what = min === max ? w[max] || max : !min ? `up to ${w[max] || max}` : max === 2 ? 'one or both' : `${w[min]} or more`;
+  return `Choose ${what}${max > 1 && n ? `: ${n} chosen` : ''}`;
+}

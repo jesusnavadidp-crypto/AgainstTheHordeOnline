@@ -196,7 +196,7 @@ export const TODO_MAX = 60;
 // How far a +N/+N set by hand can go (a Survivor's bonus, the Horde's, until end of turn), either way.
 export const MOD_MAX = 9999;
 const addMod = (v, d) => Math.max(-MOD_MAX, Math.min(MOD_MAX, (v || 0) + (Number.isInteger(d) ? d : 0)));
-const sameTodo = (x, y) => ['ref', 'when', 'i', 'owner', 'part'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
+const sameTodo = (x, y) => !x.one && !y.one && ['ref', 'when', 'i', 'owner', 'part'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
 // Start of a Survivor turn: everyone untaps and draws a card.
 function survivorsUpkeep(s) {
   s.sTurn = (s.sTurn || 1) + 1;
@@ -702,6 +702,8 @@ export function reduce(s0, a) {
         const c = s.cards[id] = mkCard(id, { ref: a.ref, name: a.name, type: 'token', creature: a.creature }, owner);
         arrive(s, c);
         c.tapped = !!a.tapped; c.attacking = attacking;
+        if (a.flipped) c.flipped = true;                                                             // its other face
+        if (s.cards[a.host] && zoneOf(s, a.host) === 'battlefield') { c.attachedTo = a.host; c.aura = true; }       // a Role, made on a creature
         bf.push(id);
       }
       log(s, `Created ${a.n}× ${a.name} for ${owner ? seatName(s, owner) : 'the Horde'}${attacking ? ', attacking' : a.tapped ? ', tapped' : ''}.`);

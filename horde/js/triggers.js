@@ -173,15 +173,23 @@ function parseEvent(e) {
   return null;
 }
 // "If one or more tokens would be created under your control, those tokens plus that many Squirrels are created instead" (and
-// "twice that many"). Not triggers, but to the players it is the same: tokens were made, so these come too. `add`: 'same' (more
-// of those tokens) or 'plus' (others).
+// "twice that many"; "If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure
+// token"). Not triggers, but to the players it is the same: tokens were made, so these come too. `add`: 'same' (more of those
+// tokens, `mult` times as many in all) or 'plus' (others). `kind`: only tokens of this type ("creature", "treasure").
 function moreTokens(line) {
-  const m = line.match(/^If (?:an effect would create one or more( creature)? tokens|(?:one or more|a)( creature)? tokens? would be created|you would create one or more( creature)? tokens)( under your control)?, (.+?)\.?$/i);
+  const one = line.match(/^If you would create an? ([a-z]+) token, instead create an? \1 token and an? (.+?) token\.?$/i);       // Bilbo
+  if (one) return [{ when: 'tokens', who: 'you', kind: one[1].toLowerCase(), add: 'plus', effect: `create that many ${one[2]} tokens.` }];
+  const each = line.match(/^If you would create an? (\w+), (\w+), or (\w+) token, instead create one of each\.?$/i);             // Academy Manufactor
+  if (each) return each.slice(1).map((k, i, all) => ({ when: 'tokens', who: 'you', kind: k.toLowerCase(), add: 'plus',
+    effect: `create ${all.filter(x => x !== k).map(x => `that many ${x} tokens`).join(' and ')}.` }));
+  const m = line.match(/^If (?:an effect would create one or more( [a-z]+)? tokens|(?:one or more|a)( [a-z]+)? tokens? would be created|you would create one or more( [a-z]+)? tokens)( under your control)?, (.+?)\.?$/i);
   if (!m) return null;
-  const r = { when: 'tokens', who: m[4] || /^If you/i.test(line) ? 'you' : 'all', ...((m[1] || m[2] || m[3]) && { creature: true }) };
-  if (/\btwice that many\b/i.test(m[5])) return { ...r, add: 'same', effect: 'create that many more of those tokens.' };
-  const p = m[5].match(/\bthose tokens plus (that many|an additional|a) (.+? tokens?)(?: (?:is|are) created)?(?: instead)?$/i);
-  return p && { ...r, add: 'plus', effect: `create ${/^that/i.test(p[1]) ? 'that many' : 'a'} ${p[2]}.` };
+  const kind = (m[1] || m[2] || m[3] || '').trim().toLowerCase();
+  const r = { when: 'tokens', who: m[4] || /^If you/i.test(line) ? 'you' : 'all', ...(kind && { kind }) };
+  const x = m[5].match(/\b(twice|three times) that many of those tokens\b/i);
+  if (x) return [{ ...r, add: 'same', mult: /^twice/i.test(x[1]) ? 2 : 3, effect: 'create that many more of those tokens.' }];
+  const p = m[5].match(/\bthose tokens plus (that many|an additional|an?) (.+? tokens?(?: with [a-z ]+?)?)(?: (?:is|are) created)?(?: instead)?$/i);
+  return p && [{ ...r, add: 'plus', effect: `create ${/^that/i.test(p[1]) ? 'that many' : 'a'} ${p[2]}.` }];
 }
 const entry = (r, effect, line) => ({ when: r.when, subj: r.subj || null, ...(r.turn && { turn: r.turn }), ...(r.once && { once: true }), ...(r.by && { by: r.by }), effect, line });
 const isSpellType = type => /\b(?:Instant|Sorcery)\b/.test(type) && !/\b(?:Creature|Artifact|Enchantment|Land|Planeswalker|Battle)\b/.test(type.split(' // ')[0]);
@@ -207,7 +215,7 @@ function parseTriggers(text, type, name) {
       continue;
     }
     const more = moreTokens(line);
-    if (more) { const { effect, ...r } = more; out.push({ ...entry(r, effect, line), add: r.add, who: r.who, ...(r.creature && { creature: true }) }); continue; }
+    if (more) { for (const { effect, ...r } of more) out.push({ ...entry(r, effect, line), add: r.add, who: r.who, ...(r.mult && { mult: r.mult }), ...(r.kind && { kind: r.kind }) }); continue; }
     if (/^cumulative upkeep/i.test(line)) { out.push(entry({ when: 'upkeep', turn: 'you' }, 'pay its cumulative upkeep or sacrifice it', line)); continue; }
     const items = line.toLowerCase().replace(/\.$/, '').split(/[,;] */);
     if (!items.every(x => KEYWORD_ITEM.test(x))) continue;
@@ -248,9 +256,10 @@ export function newTriggers(prev, s, db, a) {
   const was = onBoards(prev), now = onBoards(s), items = new Map();
   // `amt`: the damage dealt, or how many cards did it ("that many" in its effect).
   const add = (src, i, t, of, amt = 0) => {
-    const key = [src.ref, t.when, i, src.owner || '', !!src.flipped].join('|');
+    const one = t.effect.includes('•');                       // "choose one": chosen each time, so each time is a line of its own
+    const key = [src.ref, t.when, i, src.owner || '', !!src.flipped, ...(one ? [items.size] : [])].join('|');
     let it = items.get(key);
-    if (!it) items.set(key, it = { ref: src.ref, name: src.name, ...(src.flipped && { flipped: true }), when: t.when, i, ...(src.owner && { owner: src.owner }), srcs: [] });
+    if (!it) items.set(key, it = { ref: src.ref, name: src.name, ...(src.flipped && { flipped: true }), when: t.when, i, ...(src.owner && { owner: src.owner }), ...(one && { one }), srcs: [] });
     if (it.srcs.length < 200) it.srcs.push(src.id);
     if (amt > 0) it.amt = Math.min(99999, (it.amt || 0) + amt);
     if (of.length) it.of = [...new Set([...it.of || [], ...of])].slice(0, 500);
@@ -292,10 +301,10 @@ export function newTriggers(prev, s, db, a) {
   if (a.t === 'CREATE' || a.t === 'CLONE') {
     const made = [...now].filter(id => !prev.cards[id]).map(id => s.cards[id]), n = made.length, ids = made.map(c => c.id);
     const mine = watch(true).filter(({ c: w }) => n && (w.owner || '') === (made[0].owner || '')), every = watch(true);
-    const fits = (w, t) => (t.who === 'all' || (w.owner || '') === (made[0].owner || '')) && (!t.creature || isCreature(db, made[0]));
+    const fits = (w, t) => (t.who === 'all' || (w.owner || '') === (made[0].owner || '')) && (!t.kind || (t.kind === 'creature' ? isCreature(db, made[0]) : new RegExp(`\\b${t.kind}\\b`, 'i').test(face(db, made[0]).type || made[0].name)));
     let k = 1;
     if (n && !a.extra) {
-      const each = add0 => every.forEach(({ c: w, ts }) => ts.forEach((t, i) => { if (t.when === 'tokens' && t.add === add0 && fits(w, t)) { add(w, i, t, ids, n * k); if (add0 === 'same') k *= 2; } }));
+      const each = add0 => every.forEach(({ c: w, ts }) => ts.forEach((t, i) => { if (t.when === 'tokens' && t.add === add0 && fits(w, t)) { add(w, i, t, ids, n * k * (t.mult ? t.mult - 1 : 1)); if (add0 === 'same') k *= t.mult; } }));
       each('same'); each('plus');
     }
     for (const { c: w, ts } of mine) ts.forEach((t, i) => { if (t.when === 'tokens' && !t.add) for (let j = t.once ? 1 : n; j > 0; j--) add(w, i, t, ids, t.once ? n : 1); });
