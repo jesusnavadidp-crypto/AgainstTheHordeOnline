@@ -96,6 +96,7 @@ const conns = new Map();
 
 const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
 const socketsOf = (room) => [...conns].filter(([, c]) => c.room === room).map(([ws, c]) => [ws, c]);
+const isOnline = (room, id) => socketsOf(room).some(([, c]) => c.id === id);
 // voice / muted come from the live socket only: they are never saved with the room.
 const playerList = (room) => room.players.map(p => {
   const c = socketsOf(room).find(([, c]) => c.id === p.id)?.[1];
@@ -214,7 +215,7 @@ function handle(ws, m) {
         if (!validAction(m.a)) return bad('Invalid action');
         // Players may only change their own seat (their deck, draws, name).
         if (SEAT_ACTIONS.has(m.a.t) && m.a.seat !== c.id) return bad('That is another player\'s seat');
-        const why = refusal(room.state, m.a, c.id);
+        const why = refusal(room.state, m.a, c.id, room.players.filter(p => isOnline(room, p.id)).map(p => p.id));
         if (why) return bad(why);
         let next;
         try { next = stampLog(reduce(room.state, structuredClone(m.a)), c.name); } catch (e) { return bad(String(e.message ?? e)); }
@@ -224,7 +225,8 @@ function handle(ws, m) {
         broadcast(room, { t: 'act', a: m.a, by, seq: room.seq, nonce: m.nonce, checkpoint: !!m.checkpoint, canUndo: room.undo.length > 0 });
       } else if (m.t === 'undo') {
         if (!room.undo.length) return err('no-undo', 'Nothing to undo');
-        if (room.state.phase === 'horde') return err('busy', 'Wait for the Horde to finish its turn');
+        // (Its upkeep triggers come first, before any card: those can be undone.)
+        if (room.state.phase === 'horde' && (!room.state.stack?.length || room.state.zones.reveal.length || room.state.lastCast?.length)) return err('busy', 'Wait for the Horde to finish its turn');
         room.state = room.undo.pop(); room.seq++;
         broadcast(room, { t: 'state', state: room.state, seq: room.seq, reason: 'undo', by, canUndo: room.undo.length > 0 });
       } else {

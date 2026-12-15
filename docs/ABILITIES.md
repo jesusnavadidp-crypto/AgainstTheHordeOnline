@@ -31,7 +31,7 @@ Each layer only knows the one before it.
 ```
 
 - `seat` is left out for the Horde's library. `title` is what the log calls it (at most 60 characters). `open`: the cards were revealed, so the log names them all.
-- `piles`: 1 to 8, each with 1+ ids. `to`: `library` (with `pos` `top` or `bottom`), `hand`, `battlefield`, `stack`, `graveyard`, `exile`. Only the Horde has a stack: for a seat, `stack` means `battlefield`.
+- `piles`: 1 to 8, each with 1+ ids. `to`: `library` (with `pos` `top` or `bottom`), `hand`, `battlefield`, `stack`, `graveyard`, `exile`. A spell put on the `stack` waits there to resolve (`STACK.md`), a Survivor's too.
 - All the ids together must be exactly the library's top cards (any order, no repeats). If not, the library changed meanwhile and the action does nothing.
 - Order: the first id of a `top` pile ends up on top. The first id of a `bottom` pile ends up nearest the top of those put there. Anything random is shuffled by the client first.
 - **Tokens**: a Horde's library holds tokens. Put back into the library or into the hand they must survive, so those two don't go through `put()` (which makes a token cease to exist). The other destinations do, as `MILL` does.
@@ -119,16 +119,18 @@ export function cardAbilityItems(c, zone) → [menu items];  // what c's text of
 export function runAbility(key, n, seat);
 ```
 
-## Triggered abilities and spells ("To do")
+## Triggered abilities and spells
 
-When something happens that a card reacts to ("When this creature enters…", "Whenever this attacks…", a spell resolving), the table adds a line to the side panel's **To do** tab: the card, its text, and a one-click **Apply** for the part it understands. The player can change the numbers, or skip it. What it can't read for sure it only shows, as a reminder. It never holds up play.
+When something happens that a card reacts to ("When this creature enters…", "Whenever this attacks…", a spell resolving), the table puts it on the stack, shown in the side panel's **Stack** tab: the card, its text, and **Resolve** for the part it understands. The top one resolves first, by itself if there is nothing to choose. The player can change the numbers, or skip it. What it can't read for sure it only shows, as a reminder. How the stack works: `STACK.md`.
 
 | Layer | File | What it does |
 | --- | --- | --- |
 | Events | `horde/js/triggers.js` (pure) | Reads triggers from card text; compares the state before and after an action to see which happened |
 | Effects | `horde/js/effects.js` (pure) | Reads an effect's text into steps; turns a step into ordinary actions |
-| State | `game.js`: `TRIGGER`, `TRIGGER_DONE`, `PUMP`, `CREATE` | The list, shared by everyone in the room; "until end of turn" bonuses |
-| Panel | `horde/js/ui/todo.js` | The To do tab, applying and skipping |
+| State | `stack.js` (pure), `game.js`: `STACK_*`, `DELAY`, `PUMP`, `CREATE` | The stack, shared by everyone in the room; "until end of turn" bonuses |
+| Replacements | `horde/js/replace.js` (pure) | Cards that change what tokens an action makes, before it happens |
+| Resolving | `horde/js/ui/stack.js` | The top one's next step, by itself or by hand |
+| Panel | `horde/js/ui/todo.js` | The Stack tab |
 
 The player whose action caused it (the one client that settles it, see `settle` in `dispatch.js`) works out the triggers and sends them, so a room gets each once, in the same undo step as the action.
 
@@ -139,22 +141,21 @@ export const WHENS = { spell: 'Resolves', cast: 'Cast', enters: 'Enters', attack
   hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step', tokens: 'Tokens',
   gain: 'Life gained', draw: 'Card drawn', sacrifice: 'Sacrificed', counter: 'Counters' };
 export function readTriggers(text, type = '', name = '') → [{ when, subj, turn, once, effect, line }];
-export function triggerOf(db, item) → that entry for a to-do item, or null;
+export function triggerOf(db, item) → that entry for something on the stack, or null;
 export function newTriggers(prev, s, db, a) → [item];
 ```
 
 - An entry: `when` (a `WHENS` key). `subj`: whose event: null for the card itself, else `{ self, other, who, filter }`, a `parseSubject` result (`cardtext.js`) plus `self: true` when the card itself counts too ("this creature or another Zombie"). `turn`: for upkeep, combat and end: `'you'` or `'each'`. `once`: one event however many cards did it ("Whenever you attack", "Whenever one or more…"). `effect`: the text after the comma. `line`: the sentence or sentences as printed, without reminder text, for display.
 - "Enters or attacks" is two entries. An instant or sorcery is one entry, `when: 'spell'`, its effect the whole text without its keyword lines (flashback, convoke, devoid, buyback, cycling, storm…).
 - Keyword abilities that are triggers become entries with the text they stand for (annihilator, ingest, battle cry, melee, afterlife, persist, undying, cumulative upkeep…), from one table, easy to extend.
-- `tokens`: an effect made tokens (`CREATE`, `CLONE`). Besides "whenever you create…", it covers replacement effects, which to the players look the same: `add: 'plus'` ("those tokens plus that many Squirrels") and `add: 'same'` ("twice that many"; `mult`: 2 or 3), with `who` (`'you'` or `'all'`) and `kind` (only tokens of that type: `'creature'`, `'treasure'`). All of them are worked out at once, from the first tokens: each doubler counts for the ones after it, and the "plus" ones for all of them. What their lines make carries `extra: true`, so it brings no more of them (it still sets off "whenever a creature enters").
+- `tokens`: an effect made tokens (`CREATE`, `CLONE`): "whenever you create…". Cards that change how many ("those tokens plus…", "twice that many") are replacement effects: `replaceTokens` in `replace.js` applies them to the action before it is sent (each doubler counts for the ones after it, the "plus" ones for all of them), so all the tokens enter together and set things off once. `why` in the action says which cards did it, for the log, and that it has been done.
 - `gain`, `draw`, `sacrifice`, `counter`: what players do (`playerEvent`). `by` says who and when: `who` (`'you'`, `'opp'`, `'all'`), `nth` (`[2]`: "your second card each turn"), `during` (whose turn), `notStep` (not the turn's own draw), `each` (once per counter), `any` (any kind of counter).
   - `gain`: `LIFE` (its `seat` is who gained; without it, every Survivor) and `HORDE_LIFE`. `draw`: cards drawn, the turn's own included, never an opening hand. The reducer counts both per turn (`drew`, `gained`).
   - `sacrifice`: a `MOVE` to the graveyard with `sac: true` (the menu's Sacrifice, S, and effects that say so). Any other move to the graveyard isn't one.
   - `counter`: +1/+1 counters put on, entering with them included. Taking a -1/-1 counter off isn't. "You put" is read as "on one of yours".
   - Life and counters clicked in one at a time are one event: `dispatch.js` waits for the run of clicks to end (`sameRun`, `addToRun` in `todorules.js`).
 - Left out: what isn't understood; effects that only add mana or only give haste (the table already does haste); "enters with" counters (`entryCounters` does them).
-- A **to-do item**: `{ ref, name, flipped, when, i, owner, srcs, of, amt, part, one }`. `one`: a "choose one", never merged with another line, since each time is chosen on its own. `cap`: the turn it happened in, for "triggers only once each turn" (the reducer drops the cards in `s.fired`).
-- **One event or several**: `once` in a trigger is "one or more". A line that triggered 3 times applies as one action with `times: 3`, which `newTriggers` reads as 3 events (`CREATE`, `CLONE`, `LIFE`, `COUNTER`, draws, and `MOVE` of chosen cards). `amt`: the damage dealt, or how many cards did it, added up ("that many"). `part`: see `splitHands`. `i`: the entry's index in `readTriggers`. `owner`: the controller's seat, left out for the Horde. `srcs`: the card ids it triggered on, one per time (the same card twice: twice), so `srcs.length` is how many times it happened. `of`: the cards that caused it, when not the card itself (the creature that entered). Cards with the same `ref`, `when`, `i`, `owner` and `flipped` are one item.
+- An **item** for the stack: `{ ref, name, flipped, when, i, owner, srcs, of, amt, part, cap, next, text }`. One for each time it triggered: three attackers with Ognis are three items. `i`: the entry's index in `readTriggers`. `owner`: the controller's seat, left out for the Horde. `srcs`: the card it triggered on. `of`: the cards that caused it, when not the card itself (the creature that entered). `amt`: the damage dealt, or how many cards did it ("that many"). `part`: see `splitHands`. `cap`: the turn it happened in, for "triggers only once each turn" (the reducer drops the cards in `s.fired`). `next`: it belongs to the turn that just began. `text`: the effect of a trigger another effect made (`STACK.md`).
 
 What counts as each event (a seat's cards: the Survivors; the others: the Horde):
 
@@ -166,7 +167,7 @@ What counts as each event (a seat's cards: the Survivors; the others: the Horde)
 | `hits` | Combat damage to a player: `combatStrikes(prev)` on `END_COMBAT`; the attackers with power of `SURVIVOR_ATTACK` |
 | `damaged` | `END_COMBAT`, before: attackers blocked by creatures with power, and blockers of attackers with power |
 | `cast` | Horde: the ids of `CAST_REVEALED`, or a card moved to the stack. Survivors: a nonland card from a hand, command zone or area to the battlefield |
-| `spell` | Horde: `RESOLVE_STACK` without `countered`. Survivors: an instant or sorcery put on the battlefield |
+| `spell` | Not an event: a spell is on the stack itself, while its card is in a `zones.stack` |
 | `upkeep` | Horde: `turn` went up. Survivors: `sTurn` went up |
 | `combat` | Horde: the phase became combat. Survivors: the step became combat |
 | `end` | Horde: `END_COMBAT`. Survivors: `END_SURVIVOR_TURN` |
@@ -185,10 +186,12 @@ One job per file. `effects.js` only passes on what the rest of the app uses.
 | `read.js` | Text → steps, "choose one" → options | A line in `PATTERNS` |
 | `steps.js` | A step → ordinary actions, or a dialog to open (`ask`) | An entry in `STEPS` |
 | `hands.js`, `tokens.js` | Who chooses from a private hand; a token's card data | |
-| `resolve.js` | Runs the steps one after another | |
+| `conditions.js` | "if you control three or more artifacts": true, false, or it can't tell | A line in `CONDITIONS` |
+| `line.js` | What an item on the stack would do now: all its steps, planned | |
+| `resolve.js` | Its next step, as one action | |
+| `setoff.js` | What an action set off, as a `STACK_PUSH` | |
 
-**Resolving** (`resolveSteps(steps, { plan, send, ask, alive })`): each step is planned when its turn comes, so it sees what the ones before it did, and a dialog (scry, cascade) is waited for before going on. What a step sets off goes to the To do list meanwhile, as on the stack. "…, where X is …": the steps of that sentence share one X (`same`), worked out before the first. `repeat` (and several triggers on one line) does an ability that many times with the same number. So "cascade X four times, where X is the highest power among creatures you control" is: count once, then four cascades. It knows nothing of the page or the room, so the server could run it too.
-
+**Resolving** (`nextStep(item, line)`, `line` from `planLine(s, db, item, choice)`): each step is planned when its turn comes, so it sees what the ones before it did, and goes out as one `STACK_STEP` with all its actions. The item keeps how far it is and what was chosen, so anyone can go on with it after a reload. What a step sets off waits until the item is done. "…, where X is …": the steps of that sentence share one X (`same`), worked out before the first. `repeat` does an ability that many times with the same number. So "cascade X four times, where X is the highest power among creatures you control" is: count once, then four cascades. It knows nothing of the page or the room.
 
 ```js
 export function readEffects(effect, name = '') → { steps: [step], check };
@@ -210,6 +213,7 @@ export function pickToken(s, db, item, step) → ref | null;
   - `control` `{ on, eot, untap, kw }`: gain control (`TAKE`, with `eot`: the reducer gives them back when the turn ends, from `c.back`), then untap them and give them keywords.
   - `pick` `{ on | hand, who, n, upTo, each, then }`: a player chooses `n` cards, and `then` (any step above, or `sacrifice`, `discard`, `fight`) is done to them. Targets have `on` (which cards qualify); sacrifices, discards and "exiles two permanents they control" have `who` (whose cards) too. `each`: every Survivor, not one of them
   - `exiletop` `{ who, n }`: the top of a library
+  - `delay` `{ when, turn, text, them }`, `when` `{ text, them }`: a trigger of its own, later or right after (`STACK.md`); `return` `{ on, tapped }`: back to the battlefield
   - `proliferate` `{}`, `ability` `{ key, n, repeat }` (an `abilities.js` key: scry, cascade, reveal the top 4…)
 - `who`: `'you'`, `'opp'`, `'each'` or `'that'` ("that player": on an upkeep, combat or end step the one whose turn it is, else the opponent). `on`: `'self'`, `'of'` (the card that caused it), or a group: `{ other, who, filter, not, types }`: a `parseSubject` result; `not`: subtypes left out ("non-Dinosaur", "except for Krakens"); `types`: `'creature'` (default), `'permanent'`, `'nonland'`, `'artifact'`, `'enchantment'`.
 - Life is shared: what makes the Survivors lose life is `LIFE`; what makes the Horde lose life is `DAMAGE_HORDE`. "Each" is both sides. The Horde gains life only if it has a life total.
@@ -220,36 +224,37 @@ export function pickToken(s, db, item, step) → ref | null;
 
 ### Actions
 
-- `{ t: 'TRIGGER', items: [item] }` adds them (an equal item already waiting grows its `srcs`). At most 60 wait; the oldest go first. Each gets an `id` from `s.nextTodo`; the list is `s.todo`.
-- `{ t: 'TRIGGER_DONE', ids }` removes them. In a room, only a seat's player may remove that seat's items.
+The stack's own (`STACK_PUSH`, `STACK_STEP`, `STACK_POP`, `STACK_PASS`, `STACK_ORDER`, `DELAY`) are in `STACK.md`.
+
 - `{ t: 'PUMP', ids, dp, dt, kw }`: +N/+N and keywords until end of turn (`c.eot = { p, t, kw }`), adding up. It ends with the turn (`END_COMBAT`, `END_SURVIVOR_TURN`, `START_HORDE_TURN`) and when the card leaves the battlefield. It counts in power, toughness, combat and the hover preview.
 - `CREATE` takes `tapped` and `attacking` (the Horde's tokens, in its combat).
-- What still waits is dropped when a turn ends or the Horde's begins, before that moment's own triggers are added. (The Survivors' end step ones stay for the Horde's turn, which starts at once.)
+- What still waits is dropped when a turn ends, before that moment's own triggers are added. (The Survivors' end step ones stay: the Horde's turn waits for them.)
 
-### `ui/todo.js`
+### `ui/stack.js` and `ui/todo.js`
 
 ```js
-export function noteTriggers(steps);     // [{ before, after, a }]: from settle, sends one TRIGGER
-export function renderTodo();            // the tab
-export function todoCount();             // waiting lines this player sees, for the badge on the handle
-export function watchTodo(prev);         // after each render: opens the tab when Horde lines arrive, closes it when the last one goes
+export async function resolve(id, byHand = true) → done;   // stack.js: the top one, to its end or to a choice
+export async function pass(id, all);                       // let the Horde's resolve (all: for the rest of the turn)
+export function autoResolve();                             // after every change: the top one resolves soon, if it can by itself
+export function noteTriggers(steps);                       // todo.js: [{ before, after, a }] from settle, sends one STACK_PUSH
+export function renderTodo();                              // the tab
+export function watchTodo(prev);                           // after each render: opens the tab when the top one needs this player
 ```
-
-A player sees the Horde's lines and their own cards'. Applying sends `TRIGGER_DONE` first (an undo step) and goes on only if the line was still there, so two players pressing at once apply it once; the effect's actions follow in the same undo step.
 
 ## What to support next
 
 Counted over the 538 different cards in the bundled Horde decks (2026-12-14). Cascade, discover, surveil and investigate appear in none of them, so those are for the Survivors' decks.
 
-Read now, as To do lines: triggers for enter, attack, die, damage, cast, upkeep, combat and end step, and instants and sorceries. Of about 300 such effects, nearly two thirds are read whole; the others say "Check the card" or "This one is up to you".
+Read now: triggers for enter, attack, die, damage, cast, upkeep, combat and end step, and instants and sorceries. Of about 300 such effects, nearly two thirds are read whole; the others say "Check the card" or "This one is up to you".
 
 | What the cards do | Now |
 | --- | --- |
-| Create tokens, life loss and gain, poison, counters, bonuses until end of turn, proliferate | Apply |
-| Destroy, exile, return or damage a whole group (also "with flying", "with power 4 or greater", "attacking") | Apply |
-| Targets: destroy, exile, return, tap, damage, counters, bonuses, fights | Choose the card, Apply |
-| Sacrifice (annihilator), discard, exile from hand | Choose the cards, Apply |
-| Draw, mill, scry, "reveal the top…", ingest, "that many" from damage | Apply |
+| Create tokens, life loss and gain, poison, counters, bonuses until end of turn, proliferate | Resolves by itself |
+| Destroy, exile, return or damage a whole group (also "with flying", "with power 4 or greater", "attacking") | Resolves by itself |
+| Targets: destroy, exile, return, tap, damage, counters, bonuses, fights | Choose the card, Resolve |
+| Sacrifice (annihilator), discard, exile from hand | Choose the cards, Resolve |
+| Draw, mill, scry, "reveal the top…", ingest, "that many" from damage | Resolves by itself (scry and the like: a dialog) |
+| "At the beginning of the next end step", "when you do" | A trigger of its own, later |
 | "Choose a creature type", copies of other cards, returning cards from a graveyard | Reminder |
 | "Any target", "divided as you choose" | Damage to a player only, or a reminder |
 | Activated abilities ("{2}, {T}: …") | By hand |

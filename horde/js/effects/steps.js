@@ -2,10 +2,10 @@
 import { MOD_MAX, seatOf, signedPT } from '../game.js';
 import { abilityByKey } from '../abilities.js';
 import { kwOn, power } from '../rules.js';
-import { triggerOf } from '../triggers.js';
-import { plural } from './words.js';
+import { plural, says } from './words.js';
 import { count, isAmount } from './amounts.js';
 import { describe, isCreature, kindWord, onBoard, select, sideName, targets, thatPlayer } from './groups.js';
+import { splitHands } from './hands.js';
 import { pickToken, roleToken } from './tokens.js';
 
 /* ---------- planning ---------- */
@@ -23,18 +23,7 @@ function spread(total, ids) {
 /** What a step does now: { label, n, edit, guess, actions, missing, ask }. `n`: the number to use (left out: the printed or counted one,
  * times how many times it triggered). `step.ref`: the token's card, found by the panel when `missing`. */
 export function planStep(s, db, item, step, n, picked = []) {
-  const r = plan1(s, db, item, step, n, picked);
-  // Tokens that come from "those tokens plus…" or "twice that many" don't bring more by the same rules.
-  if (item.when === 'tokens' && triggerOf(db, item)?.add) r.actions = r.actions.map(a => (a.t === 'CREATE' ? { ...a, extra: true } : a));
-  r.actions = r.actions.flatMap(a => apart(a, item.srcs?.length || 1, step.do === 'pick'));
-  return r;
-}
-// A line that triggered `k` times does it all in one action, with `times` for what watches: each time is an event of its own.
-function apart(a, k, picked) {
-  if (k < 2 || a.times) return [a];
-  if (picked && a.t === 'COUNTER' && a.ids.length > 1) return a.ids.map(id => ({ ...a, ids: [id] }));
-  const most = ['CREATE', 'CLONE', 'DRAW', 'SEAT_DRAW'].includes(a.t) ? a.n : ['LIFE', 'HORDE_LIFE', 'COUNTER'].includes(a.t) ? Math.abs(a.d) : a.t === 'MOVE' && picked ? a.ids.length : 1;
-  return [most > 1 ? { ...a, times: Math.min(k, most) } : a];
+  return plan1(s, db, item, step, n, picked);
 }
 function plan1(s, db, item, step, n, picked) {
   if (step.do === 'pick') return planPick(s, db, item, step, n, picked);
@@ -152,6 +141,10 @@ function planMove({ s, db, item, step, r, act }) {
   if (!ids.length) return;
   act.push(step.do === 'tap' ? { t: 'TAP', ids, v: true } : { t: 'MOVE', ids, to: step.do === 'exile' ? 'exile' : step.do === 'bounce' ? 'hand' : 'graveyard', ...(verb === 'Sacrifice' && { sac: true }) });
 }
+const child = (item, step) => {
+  const of = step.them === 'made' ? item.made || [] : step.them === 'on' ? item.on || [] : item.of;
+  return { ref: item.ref, name: item.name, ...(item.flipped && { flipped: true }), ...(item.owner && { owner: item.owner }), when: item.when, i: item.i, srcs: item.srcs, ...(of && { of: of.slice(0, 500) }), ...(item.amt && { amt: item.amt }), text: step.text };
+};
 /** Every kind of step: `plan(k)` says what it does now: it sets k.r (label, n, edit, guess, missing) and adds ordinary actions to
  * k.act. `k`: { s, db, item, step, n, times, owner, seat, r, act } and the helpers of plan1. `chosen`: its verb when a player picks
  * the cards ("Destroy 2 creatures"); without it the step writes its own label. To add a kind of step: an entry here, and a
@@ -196,27 +189,14 @@ export const STEPS = {
     const back = d.name?.split(' // ')[0].toLowerCase() !== step.name.toLowerCase();
     for (const id of ids) act.push({ t: 'CREATE', ref, name: step.name, n: 1, creature: false, host: id, ...(back && { flipped: true }), ...(owner && { owner }) });
   } },
-  again: { plan({ s, item, n, owner, r, act }) {
-    // More of the tokens just made, kind by kind, as they are now: tapped, attacking.
-    const made = onBoard(s, item.of || []).map(id => s.cards[id]), kinds = new Map();
-    for (const c of made) { const k = [c.ref, c.tapped, c.attacking].join('|'); kinds.set(k, [...(kinds.get(k) || []), c]); }
-    const times1 = (item.amt || 0) / (item.of?.length || 1);
-    const groups = [...kinds.values()].map(cs => [cs[0], Math.round(cs.length * times1)]);
-    r.edit = groups.length === 1;
-    if (r.edit && n !== undefined) groups[0][1] = n;
-    r.n = clamp(groups.reduce((t, g) => t + g[1], 0), 0, 500);
-    r.label = groups.length ? `Create ${groups.map(([c, k]) => `${k} more ${c.name}`).join(', ')}` : 'Create more of those tokens: they are gone';
-    for (const [c, k] of groups) if (k > 0) act.push({ t: 'CREATE', ref: c.ref, name: c.name, n: clamp(k, 1, 500), creature: !!c.creature,
-      ...(c.tapped && { tapped: true }), ...(c.attacking && { attacking: true }), ...(owner && { owner }) });
-  } },
   counters: { plan({ s, db, item, step, n, times, r, act, value }) {
     const ids = targets(s, db, item, step.on), self = typeof step.on === 'string';
     const v = n ?? value(step.n) * (isAmount(step.n) ? 1 : self ? ids.length || 1 : times); r.n = v; r.edit = true;
     const what = !step.kind ? (v < 0 ? '-1/-1' : '+1/+1') : step.word || '';
     r.label = `Put ${Math.abs(v)} ${what} counter${Math.abs(v) === 1 ? '' : 's'} on ${describe(s, item, step.on, ids)}`.replace('  ', ' ');
     if (!v || !ids.length) return;
-    const put = (d, list, k) => act.push({ t: 'COUNTER', ids: list, d, ...(step.kind ? { kind: step.kind } : {}), ...(k > 1 && Math.abs(d) > 1 && { times: Math.min(k, Math.abs(d)) }) });
-    if (self) for (const [d, list] of spread(v, ids)) put(d, list, ids.filter(x => x === list[0]).length); else put(v, ids, times);
+    const put = (d, list) => act.push({ t: 'COUNTER', ids: list, d, ...(step.kind ? { kind: step.kind } : {}) });
+    if (self) for (const [d, list] of spread(v, ids)) put(d, list); else put(v, ids);
   } },
   pump: { plan({ s, db, item, step, n, times, r, act, value }) {
     const ids = targets(s, db, item, step.on), self = typeof step.on === 'string';
@@ -262,6 +242,21 @@ export const STEPS = {
     r.label = `${side ? sideName(s, side) : names(step.who)} exile${horde || side ? 's' : ''} the top ${v === 1 ? 'card' : v + ' cards'} of ${horde || side ? 'its' : 'their'} library`.replace(/^(?!Horde)(.+) its library$/, '$1 their library');
     const ids = side === null ? [] : (side ? seatOf(s, side).zones : s.zones).library.slice(0, v);
     if (ids.length) act.push({ t: 'MOVE', ids, to: 'exile' });
+  } },
+  return: { plan({ s, item, step, r, act }) {
+    const away = [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)].flatMap(z => [...z.exile, ...z.graveyard]), ids = (item.of || []).filter(id => away.includes(id));
+    r.n = ids.length;
+    r.label = `Return ${describe(s, item, 'of', ids)} to the battlefield${step.tapped ? ' tapped' : ''}`;
+    if (ids.length) act.push({ t: 'MOVE', ids, to: 'battlefield' }, ...(step.tapped ? [{ t: 'TAP', ids, v: true }] : []));
+  } },
+  // Triggers this effect makes (read.js `later`): one waits in the state for its step, the other goes on the stack after this.
+  delay: { plan({ item, step, r, act }) {
+    r.label = `At the beginning of ${step.turn === 'you' ? 'your' : 'the'} next ${step.when === 'end' ? 'end step' : 'upkeep'}, ${says(step.text[0].toLowerCase() + step.text.slice(1), item.name)}`;
+    act.push({ t: 'DELAY', items: [{ ...child(item, step), when: step.when, turn: step.turn }] }, { t: 'NOTE', msg: `${item.name}: ${r.label[0].toLowerCase()}${r.label.slice(1)}.`.slice(0, 400) });
+  } },
+  when: { plan({ s, db, item, step, r, act }) {
+    r.label = `When you do, ${says(step.text, item.name)}`;
+    if (item.did !== false) act.push({ t: 'STACK_PUSH', items: splitHands(s, db, [child(item, step)]) });         // (nothing was done: it doesn't trigger)
   } },
   proliferate: { plan({ s, db, item, n, times, r, act }) {
     const v = n ?? times; r.n = v; r.label = 'Proliferate';

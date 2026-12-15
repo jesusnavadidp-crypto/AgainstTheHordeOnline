@@ -190,14 +190,14 @@ test('digAction: "cast" for the Horde sends spells to the stack and the rest to 
   assert.deepEqual([3, 1, 2, 4].map(id => zoneOf(r, id)), ['stack', 'battlefield', 'battlefield', 'battlefield']);
   assert.equal(lib(r).length, 4);
 });
-test('digAction: "cast" for a seat is only the battlefield, spells included', () => {
+test('digAction: "cast" for a seat does the same: its spells go on the stack', () => {
   const s = seated(), ids = lib(s, 'ann').slice(0, 3);          // Forest, Bear, Shock
   const d = newDig(s, DB, 'ann', 'Discover', spec({ by: 'count', n: 3 }, 'all'));
   const a = digAction(s, DB, d, shuf);
-  assert.deepEqual(a.piles, [{ ids, to: 'battlefield' }]);
+  assert.deepEqual(a.piles, [{ ids: ids.slice(2), to: 'stack' }, { ids: ids.slice(0, 2), to: 'battlefield' }]);
   assert.ok(validAction(a));
   const r = reduce(s, a);
-  assert.deepEqual(ids.map(id => seatOf(r, 'ann').zones.battlefield.includes(id)), [true, true, true]);
+  assert.deepEqual(ids.map(id => seatOf(r, 'ann').zones.battlefield.includes(id)), [true, true, false]);
   assert.equal(lib(r, 'ann').length, 5);
 });
 test('digAction: a full cascade round trip through reduce', () => {

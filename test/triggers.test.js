@@ -5,7 +5,7 @@ import { newTriggers, readTriggers, triggerOf } from '../horde/js/triggers.js';
 import { validAction } from '../horde/js/actions.js';
 import { planStep, readEffects } from '../horde/js/effects.js';
 import { reduce } from '../horde/js/game.js';
-import { card, game, idOf, idsOf, run, skipSetup, token } from './helpers.js';
+import { card, game, idOf, idsOf, run, skipSetup, tally, token } from './helpers.js';
 
 const CRE = 'Creature — Zombie';
 const read = (text, type = CRE, name = 'Grim, the Test') => readTriggers(text, type, name);
@@ -77,9 +77,9 @@ const CR = { creature: true };
 // What action `a` sets off on `s`: ['name when ×n', …], and the state after it. Every item must be one the room server takes.
 function fire(s, a) {
   const t = reduce(s, a), items = newTriggers(s, t, DB, a);
-  if (items.length) assert.ok(validAction({ t: 'TRIGGER', items }), JSON.stringify(items));
+  if (items.length) assert.ok(validAction({ t: 'STACK_PUSH', items }), JSON.stringify(items));
   assert.deepEqual(JSON.parse(JSON.stringify(items)), items);
-  return { t, items, said: items.map(x => `${x.name} ${x.when}${x.i ? ' ' + x.i : ''} ×${x.srcs.length}`) };
+  return { t, items, said: tally(items).map(x => `${x.name} ${x.when}${x.i ? ' ' + x.i : ''} ×${x.srcs.length}`) };
 }
 // The Horde with these cards on its battlefield, and Survivor "me" with theirs, as END_SURVIVOR_TURN left it.
 function table(horde, mine = []) {
@@ -95,7 +95,7 @@ test('entering: the card itself and those that watch, once per card, tokens incl
   assert.deepEqual(fire(s, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 3, creature: true }).said, ['watcher enters ×3']);
   const two = fire(table([card('brood', CR)]), { t: 'CREATE', ref: 'brood', name: 'Brood', n: 2, creature: true });
   assert.deepEqual(two.said, ['Brood enters ×2']);
-  assert.equal(fire(s, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 3, creature: true }).items[0].of.length, 3);
+  assert.deepEqual(fire(s, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 3, creature: true }).items.map(x => x.of.length), [1, 1, 1], 'a trigger for each');
   // Not the other side's cards.
   assert.deepEqual(fire(table([card('watcher', CR)], [card('watcher', CR)]), { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 1, creature: true, owner: 'me' }).items.map(x => x.owner), ['me']);
 });
@@ -131,7 +131,8 @@ test('the Survivors attack, cast and play lands', () => {
   assert.deepEqual(fire(run(s, { t: 'PHASE', phase: 'survivors' }), { t: 'SURVIVOR_ATTACK', ids: [b], damage: 3 }).items.map(x => [x.when, x.owner]), [['attacks', 'me'], ['hits', 'me']]);
   s = run(s, { t: 'SEAT_DRAW', seat: 'me', n: 3 });
   const [bolt, forest, brood] = s.seats.me.zones.hand;
-  assert.deepEqual(fire(s, { t: 'MOVE', ids: [bolt], to: 'battlefield' }).said, ['bolt spell ×1']);
+  const cast = fire(s, { t: 'MOVE', ids: [bolt], to: 'stack' });
+  assert.deepEqual([cast.said, cast.t.stack.map(x => [x.kind, x.owner]), triggerOf(DB, cast.t.stack[0]).effect], [[], [['spell', 'me']], 'Draw a card.']);
   assert.deepEqual(fire(s, { t: 'MOVE', ids: [forest], to: 'battlefield' }).said, ['forest enters ×1']);
   assert.deepEqual(fire(s, { t: 'MOVE', ids: [brood], to: 'battlefield' }).said, ['brood cast 5 ×1', 'brood enters ×1']);
 });
@@ -140,9 +141,9 @@ test('the Horde casts; its spell does its work once it resolves', () => {
   let s = run(skipSetup(game([card('brood', CR), card('bolt', { spell: true }), token('zombie')])), { t: 'START_HORDE_TURN' }, { t: 'REVEAL' }, { t: 'REVEAL' });
   const c = fire(s, { t: 'CAST_REVEALED' });
   assert.deepEqual(c.said, ['brood cast 5 ×1', 'brood enters ×1']);
-  const id = c.t.zones.stack[0];
-  assert.deepEqual(fire(c.t, { t: 'RESOLVE_STACK', id }).said, ['bolt spell ×1']);
-  assert.deepEqual(fire(c.t, { t: 'RESOLVE_STACK', id, countered: true }).said, []);
+  const [spell] = c.t.stack;
+  assert.equal(triggerOf(DB, spell).effect, 'Draw a card.');
+  assert.deepEqual(fire(c.t, { t: 'STACK_POP', ids: [spell.id] }).said, []);
 });
 
 test('upkeep, combat and end step, each side\'s own', () => {
@@ -161,7 +162,7 @@ test('upkeep, combat and end step, each side\'s own', () => {
 
 test('nothing for face-down cards, taps, counters, or an action that did nothing', () => {
   const s = table([card('watcher', CR)]), [w] = s.zones.battlefield;
-  for (const a of [{ t: 'TAP', ids: [w], v: true }, { t: 'COUNTER', ids: [w], d: 1 }, { t: 'FLIP', ids: [w] }, { t: 'TRIGGER_DONE', ids: [1] }]) assert.deepEqual(fire(s, a).said, [], a.t);
+  for (const a of [{ t: 'TAP', ids: [w], v: true }, { t: 'COUNTER', ids: [w], d: 1 }, { t: 'FLIP', ids: [w] }, { t: 'STACK_POP', ids: [1] }]) assert.deepEqual(fire(s, a).said, [], a.t);
   const down = run(s, { t: 'FLIP', ids: [w] });
   assert.deepEqual(fire(down, { t: 'CREATE', ref: 'zombie', name: 'Zombie', n: 1, creature: true }).said, []);
   assert.deepEqual(fire(down, { t: 'MOVE', ids: [w], to: 'graveyard' }).said, []);
@@ -187,56 +188,16 @@ test('"that many": the damage dealt, or the cards that did it, adding up', () =>
   assert.deepEqual(newTriggers(s, reduce(s, made), db, made).map(x => [x.name, x.amt]), [['Champ', 4]]);
   s = run({ ...s, phase: 'main' }, { t: 'BEGIN_COMBAT', ids: s.zones.battlefield.slice(0, 2) });
   const end = { t: 'END_COMBAT', damage: 6 }, items = newTriggers(s, reduce(s, end), db, end);
-  assert.deepEqual(items.map(x => [x.when, x.srcs.length, x.amt]), [['hits', 2, 6]]);
-  assert.ok(validAction({ t: 'TRIGGER', items }));
-  assert.equal(run(s, { t: 'TRIGGER', items }, { t: 'TRIGGER', items }).todo[0].amt, 12);
+  assert.deepEqual(items.map(x => [x.when, x.srcs.length, x.amt]), [['hits', 1, 3], ['hits', 1, 3]]);
+  assert.ok(validAction({ t: 'STACK_PUSH', items }));
 });
 
-/* ----- tokens: "those tokens plus…", "twice that many", "whenever you create" ----- */
-const TOK = {
-  chatter: { name: 'Chatterfang, Squirrel General', type: 'Legendary Creature — Squirrel Warrior', parts: ['squirrel'],
-    text: "Forestwalk (This creature can't be blocked as long as defending player controls a Forest.)\nIf one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.\n{B}, Sacrifice X Squirrels: Target creature gets +X/-X until end of turn." },
-  lives: { name: 'Parallel Lives', type: 'Enchantment', text: 'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.' },
-  guard: { name: 'Guard', type: 'Creature — Human', text: 'Whenever another creature enters, you gain 1 life.' },
-  faerie: { name: 'Faerie', type: 'Token Creature — Faerie', power: '1', toughness: '1', text: 'Flying' },
-  squirrel: { name: 'Squirrel', type: 'Token Creature — Squirrel', power: '1', toughness: '1', colors: ['G'], text: '' },
-};
-const boardOf = (...refs) => refs.reduce((s, ref) => run(s, { t: 'CREATE', owner: 's1', ref, name: TOK[ref].name, n: 1, creature: ref !== 'lives' }), run(skipSetup(game([card('X')])), { t: 'SEAT', seat: 's1', name: 'Ann' }));
-// Make `n` faeries, then apply every line about tokens as the To do tab does. Returns the state and the lines of the first action.
-function makeTokens(s, n) {
-  const a = { t: 'CREATE', owner: 's1', ref: 'faerie', name: 'Faerie', n, creature: true }, t = reduce(s, a), lines = newTriggers(s, t, TOK, a);
-  let u = t;
-  const later = [];
-  for (const item of lines.filter(x => x.when === 'tokens')) for (const step of readEffects(triggerOf(TOK, item).effect, item.name).steps) for (const b of planStep(u, TOK, item, step).actions) {
-    assert.ok(validAction(b), JSON.stringify(b));
-    const v = reduce(u, b); later.push(...newTriggers(u, v, TOK, b)); u = v;
-  }
-  return { s: u, lines, later };
-}
-
-test('Chatterfang: a token made by another card brings that many Squirrels, once', () => {
-  const r = makeTokens(boardOf('chatter'), 1);
-  assert.deepEqual(r.lines.map(x => [x.name, x.when, x.amt]), [['Chatterfang, Squirrel General', 'tokens', 1]]);
-  assert.ok(validAction({ t: 'TRIGGER', items: r.lines }));
-  assert.equal(idsOf(r.s, 'Squirrel').length, 1);
-  assert.deepEqual(r.later, [], 'its own Squirrels bring no more');
-  assert.equal(idsOf(makeTokens(boardOf('chatter'), 5).s, 'Squirrel').length, 5);
-});
-
-test('tokens doubled, twice, and with Chatterfang: the counts Magic gives', () => {
-  const count = (refs, n) => { const r = makeTokens(boardOf(...refs), n).s; return [idsOf(r, 'Faerie').length, idsOf(r, 'Squirrel').length]; };
-  assert.deepEqual(count(['lives'], 3), [6, 0]);
-  assert.deepEqual(count(['lives', 'lives'], 1), [4, 0]);
-  assert.deepEqual(count(['chatter', 'lives'], 2), [4, 4]);
-});
-
-test('what an applied line makes sets off the other cards: enters, and the Horde\'s tokens are not yours', () => {
-  const r = makeTokens(boardOf('chatter', 'guard'), 2);
-  assert.deepEqual(r.lines.filter(x => x.when === 'enters').map(x => x.srcs.length), [2]);
-  assert.deepEqual(r.later.map(x => [x.name, x.srcs.length]), [['Guard', 2]]);
-  const s = boardOf('chatter'), a = { t: 'CREATE', ref: 'faerie', name: 'Faerie', n: 2, creature: true };
-  assert.deepEqual(newTriggers(s, reduce(s, a), TOK, a), []);
-  assert.deepEqual(read('Whenever you create one or more tokens, draw a card.').map(t => [t.when, t.once]), [['tokens', true]]);
+test('"whenever you create": one or more, once; a token, each; yours only', () => {
+  const D = { one: { name: 'One', type: CRE, text: 'Whenever you create one or more tokens, draw a card.' }, each: { name: 'Each', type: CRE, text: 'Whenever you create a token, draw a card.' }, z: { name: 'Z', type: 'Token Creature — Zombie', text: '' } };
+  const s = run(skipSetup(game([card('X')])), { t: 'SEAT', seat: 's1', name: 'Ann' }, ...['one', 'each'].map(ref => ({ t: 'CREATE', owner: 's1', ref, name: ref, n: 1, creature: true })));
+  const set = a => tally(newTriggers(s, reduce(s, a), D, a)).map(x => [x.name, x.srcs.length, x.amt]), a = { t: 'CREATE', owner: 's1', ref: 'z', name: 'Z', n: 3, creature: true };
+  assert.deepEqual(set(a), [['one', 1, 3], ['each', 3, 3]]);
+  assert.deepEqual(set({ ...a, owner: undefined }), []);
 });
 
 test('"a creature you control with haste attacks" (Ognis): its own haste, given or switched on; not the others', () => {
@@ -254,11 +215,11 @@ test('"a creature you control with haste attacks" (Ognis): its own haste, given 
   const att = ids => { const a = { t: 'SURVIVOR_ATTACK', ids, tap: ids, damage: 1 }; return newTriggers(u, reduce(u, a), D, a); };
   assert.deepEqual(att([ognis]).map(x => [x.name, x.srcs.length]), [["Ognis, the Dragon's Lash", 1]]);
   assert.deepEqual(att([b3]), [], 'no haste');
-  const [item] = att([ognis, b1, b2, b3]);
-  assert.equal(item.srcs.length, 3);
+  const three = att([ognis, b1, b2, b3]), [item] = three;
+  assert.equal(three.length, 3, 'one for each');
   const { steps, check } = readEffects(triggerOf(D, item).effect, item.name), [a] = planStep(u, D, item, steps[0]).actions;
   assert.equal(check, false);
-  assert.deepEqual([a.t, a.ref, a.n, a.tapped, a.owner], ['CREATE', 'treasure', 3, true, 's1']);
+  assert.deepEqual([a.t, a.ref, a.n, a.tapped, a.owner], ['CREATE', 'treasure', 1, true, 's1']);
   for (const kw of ['menace', 'reach', 'lifelink', 'double strike', 'first strike', 'vigilance', 'indestructible'])
     assert.equal(read(`Whenever a creature you control with ${kw} attacks, draw a card.`)[0]?.subj.kw, kw);
 });

@@ -17,6 +17,7 @@ function whereIs(s) {
   const add = zs => { for (const z of ZONES) for (const id of zs?.[z] || []) at.set(id, z); };
   add(s.zones);
   for (const k in s.seats || {}) add(s.seats[k].zones);
+  for (const zs of [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)]) for (const id of zs?.stack || []) at.set(id, 'stack');
   return at;
 }
 const sideOf = s => s.phase === 'survivors' || s.phase === 'setup' ? 'S' : 'H';
@@ -41,7 +42,7 @@ export function soundsFor(prev, next, action, { animated = false } = {}) {
     if (z === 'battlefield') entered.push(id);
     else if (!prev.cards[id]) continue;                         // a new card that didn't start on the battlefield
     else if (z === 'hand') drawn.push(id);
-    else if (z === 'graveyard') (p === 'library' ? milled : died).push(id);
+    else if (z === 'graveyard') { if (p !== 'stack') (p === 'library' ? milled : died).push(id); }      // a spell that is done didn't die
     else if (z === 'exile') exiled.push(id);
   }
   for (const [id, p] of was) if (p === 'battlefield' && !now.has(id) && !next.cards[id]) died.push(id);   // a token ceased to exist
@@ -65,7 +66,7 @@ export function soundsFor(prev, next, action, { animated = false } = {}) {
   const counted = c => (c.counters || 0) + (c.loy || 0) + (c.marks || 0);
   for (const id in next.cards) if (prev.cards[id] && counted(next.cards[id]) !== counted(prev.cards[id])) { out.add('counter'); break; }
 
-  if (SHUFFLES.includes(action?.t) || (!action && ZONES.some(z => {
+  if ([action, ...action?.acts || []].some(a => SHUFFLES.includes(a?.t)) || (!action && ZONES.some(z => {
     const a = prev.zones[z], b = next.zones[z];
     return a.length > 1 && sameSet(a, b) && a.some((x, i) => x !== b[i]);
   }))) out.add('shuffle');

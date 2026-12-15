@@ -138,7 +138,7 @@ test('clickable: which steps a player may click', () => {
   assert.deepEqual(can('survivors', {}), ['combat', 'end', 'main2'], 'old state: main 1');
   assert.deepEqual(can('horde-ready'), ['reveal']);
   assert.deepEqual(can('horde'), []);
-  assert.deepEqual(can('resolve', { zones: { ...g.zones, stack: [1] } }), []);
+  assert.deepEqual(can('resolve', { stack: [{ id: 1 }] }), []);
   assert.deepEqual(can('resolve'), ['main']);
   assert.deepEqual(can('main'), ['combat']);
   assert.deepEqual(can('combat'), ['end']);

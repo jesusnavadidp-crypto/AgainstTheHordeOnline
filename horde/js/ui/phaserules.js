@@ -61,7 +61,7 @@ export function clickable(s, busy = false, reveal = false) {
   if (busy || reveal || !s) return out;
   if (survivorsTurn(s)) for (const id of ['main1', 'combat', 'main2', 'end']) { if (id !== (s.step || 'main1')) out.add(id); }
   else if (s.phase === 'horde-ready') out.add('reveal');
-  else if (s.phase === 'resolve') { if (!s.zones.stack.length) out.add('main'); }
+  else if (s.phase === 'resolve') { if (!s.stack.length) out.add('main'); }
   else if (s.phase === 'main') out.add('combat');
   else if (s.phase === 'combat') out.add('end');
   return out;

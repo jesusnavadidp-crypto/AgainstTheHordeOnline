@@ -1,5 +1,6 @@
 // Pure game state + reducer. Every change is a serializable action, so the
 // same reducer can later run on a server and be broadcast to all players.
+import { STACK_MAX, advance, endOfTurn, migrateStack, pass, push, reorder, settle, takes, topOf } from './stack.js';
 
 export const PILES = ['library', 'graveyard', 'exile'];
 // Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
@@ -14,7 +15,7 @@ export const blockersOf = c => [c.blockedBy, ...(c.blockedAlso || [])].filter(x 
 export const signedPT = (p, t) => `${p < 0 ? '-' : '+'}${Math.abs(p)}/${t < 0 ? '-' : '+'}${Math.abs(t)}`;
 export const kwName = kw => kw[0].toUpperCase() + kw.slice(1);
 // Each Survivor ("seat") has their own zones. Their cards carry `owner: seatId`.
-export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command'];
+export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stack'];
 const seatZones = () => Object.fromEntries(SEAT_ZONES.map(z => [z, []]));
 /** The zones object a card lives in: its owner's, or the Horde's. */
 const own = (o, k) => !!o && Object.hasOwn(o, k);
@@ -55,8 +56,7 @@ function migrate(s) {
   s.areas ||= {};
   s.nextArea ||= 1;
   s.fired ||= null;                    // "triggers only once each turn": what did, this turn
-  s.todo ||= [];                       // triggered abilities waiting in the To do tab
-  s.nextTodo ||= 1;
+  migrateStack(s);
   s.overkill ??= null;                 // damage past the Horde's last card (null: it isn't beaten by damage)
   for (const o of [s, ...Object.values(s.seats)]) {
     delete o.autoKw;                   // old "apply abilities from card text" switches: text always counts now
@@ -79,7 +79,7 @@ function migrate(s) {
 }
 /** A state ready to draw: an old saved game or room brought up to date (a copy), or the same state. */
 export function upgrade(s) {
-  if (!s || (s.areas && !Object.values(s.seats || {}).some(x => x.zones && 'stolen' in x.zones))) return s;
+  if (!s || (s.areas && s.stack && !Object.values(s.seats || {}).some(x => x.zones && 'stolen' in x.zones))) return s;
   return migrate(structuredClone(s));
 }
 
@@ -107,7 +107,7 @@ export function initState({ deck, entries, opts }) {
     seats: {}, sTurn: 1,        // sTurn counts Survivor turns (setup ones included), for summoning sickness
     areas: {}, nextArea: 1,     // drop areas (see areasOf)
     overkill: null,             // see hordeHp
-    fired: null, todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
+    fired: null, stack: [], pending: [], delayed: [], nextStack: 1,      // abilities and spells waiting to resolve (stack.js)
     log: [], nextId: 1, startSize: entries.length,
   };
   if (opts.haste) s.sideKw = { haste: true };        // the Horde's Haste starts Active (the Abilities tab changes it)
@@ -173,7 +173,7 @@ function dropBlocker(s, aid, bid) {
   if (rest.length > 1) a.blockedAlso = rest.slice(1); else delete a.blockedAlso;
   return rest.length;
 }
-// A turn ends: "until end of turn" bonuses wear off, and what still waited in the To do tab has passed.
+// A turn ends: "until end of turn" bonuses wear off, and what still waited on the stack has passed.
 // `next`: the Horde's turn follows the Survivors' at once, so what their end step set off stays for it.
 // Life from lifelink: [[card, damage it dealt]]. For a Survivor's creature the shared life, for the Horde's its own, if it has any.
 function lifelink(s, gain) {
@@ -219,13 +219,11 @@ function turnOver(s, next = false) {
   giveBack(s);
   for (const id in s.cards) delete s.cards[id].eot;
   for (const o of [s, ...Object.values(s.seats || {})]) { delete o.drew; delete o.gained; }
-  s.todo = next ? s.todo.filter(x => x.when === 'end') : [];
+  endOfTurn(s, next);
 }
-export const TODO_MAX = 60;
 // How far a +N/+N set by hand can go (a Survivor's bonus, the Horde's, until end of turn), either way.
 export const MOD_MAX = 9999;
 const addMod = (v, d) => Math.max(-MOD_MAX, Math.min(MOD_MAX, (v || 0) + (Number.isInteger(d) ? d : 0)));
-const sameTodo = (x, y) => !x.one && !y.one && ['ref', 'when', 'i', 'owner', 'part'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
 // Start of a Survivor turn: everyone untaps and draws a card.
 function survivorsUpkeep(s) {
   s.sTurn = (s.sTurn || 1) + 1;
@@ -263,7 +261,7 @@ const PLAY_FROM = ['hand', 'command', 'reveal', 'stack'];
 const playFrom = z => PLAY_FROM.includes(z) || isArea(z);
 // Zones a token stays in (anywhere else it ceases to exist), and where a borrowed card stays borrowed.
 const keepsToken = z => ['battlefield', 'reveal', 'stack'].includes(z) || isArea(z);
-const staysBorrowed = z => z === 'battlefield' || isArea(z);
+const staysBorrowed = z => z === 'battlefield' || z === 'stack' || isArea(z);
 
 /** Move one card. Returns 'vanish' if a token ceased to exist. */
 function put(s, id, to, pos) {
@@ -356,13 +354,30 @@ export function status(s) {
   // Normal Magic: 10 poison loses. The Phyrexian Horde replaces that with exiling cards.
   if (!s.deck.poison && s.poison >= 10) return 'lose';
   const z = s.zones;
-  if (z.library.length || z.reveal.length || z.stack.length || z.hand.length) return null;
+  if (z.library.length || z.reveal.length || z.stack.length || z.hand.length || s.stack?.some(x => !x.owner)) return null;
   if (z.battlefield.some(id => { const c = s.cards[id]; return c.creature && !c.cantAttack; })) return null;
   return 'win';
 }
 
+// Other tokens made in the same event (`a.plus`, see replace.js): puts them on the battlefield `bf` and returns them in words.
+function withThem(s, a, owner, bf) {
+  const list = a.plus || [];
+  for (const x of list) for (let i = 0; i < x.n; i++) { const id = s.nextId++; arrive(s, s.cards[id] = mkCard(id, { ref: x.ref, name: x.name, type: 'token', creature: x.creature }, owner)); bf.push(id); }
+  return list.map((x, i) => `${i === list.length - 1 ? ' and' : ','} ${x.n}× ${x.name}`).join('');
+}
+// A spell leaves the stack: to its owner's graveyard, or to exile after a flashback. `how`: it was countered or skipped.
+function spellDone(s, x, how) {
+  const c = s.cards[x.card];
+  if (!c) return;
+  const fb = c.castFromGy && !how, to = fb && c.flashbackExile ? 'exile' : 'graveyard';
+  put(s, c.id, to);
+  c.castFromGy = false;
+  log(s, how === 'countered' ? `${c.name} was countered.` : how ? `Skipped: ${c.name}.`
+    : fb ? `${c.name} resolved (flashback) and ${to === 'exile' ? 'was exiled' : 'went back to the graveyard'}.` : `${c.name} resolved.`);
+}
+
 export function reduce(s0, a) {
-  const s = migrate(structuredClone(s0));
+  let s = migrate(structuredClone(s0));
   const z = s.zones;
   switch (a.t) {
     case 'MOVE': {
@@ -378,7 +393,7 @@ export function reduce(s0, a) {
       let where = a.to === 'library' ? `the ${a.pos === 'bottom' ? 'bottom' : 'top'} of the library` : ZONE_LABEL[a.to];
       if (!where) where = a.to;
       if (owner) where = a.to === 'library' ? `the ${a.pos === 'bottom' ? 'bottom' : 'top'} of ${seatName(s, owner)}'s library`
-        : a.to === 'battlefield' ? 'the battlefield' : `${seatName(s, owner)}'s ${a.to === 'command' ? 'command zone' : a.to}`;
+        : ['battlefield', 'stack'].includes(a.to) ? ZONE_LABEL[a.to] : `${seatName(s, owner)}'s ${a.to === 'command' ? 'command zone' : a.to}`;
       // `sac`: sacrificed, which other cards may care about (a plain move to the graveyard isn't).
       if (a.sac && a.to === 'graveyard') log(s, `${label} ${ids.length > 1 ? 'are' : 'is'} sacrificed.`);
       else log(s, gone === ids.length && ids.length
@@ -425,18 +440,6 @@ export function reduce(s0, a) {
       // Name flashback casts apart, so the log says which cards came back from the graveyard.
       const fb = ids.filter(id => s.cards[id].castFromGy), fresh = ids.filter(id => !s.cards[id].castFromGy);
       if (ids.length) log(s, `Horde casts ${[fresh.length && names(s, fresh), fb.length && `${names(s, fb)} (flashback, from the graveyard)`].filter(Boolean).join(', ')}.`);
-      break;
-    }
-    case 'RESOLVE_STACK': {
-      const c = s.cards[a.id];
-      if (!c) break;
-      detach(s, a.id);
-      const to = a.countered ? 'graveyard' : (c.castFromGy && c.flashbackExile ? 'exile' : 'graveyard');
-      const fb = c.castFromGy && !a.countered;
-      c.castFromGy = false; c.flipped = false;
-      z[to].push(a.id);
-      log(s, a.countered ? `${c.name} was countered.`
-        : fb ? `${c.name} resolved (flashback) and ${to === 'exile' ? 'was exiled' : 'went back to the graveyard'}.` : `${c.name} resolved.`);
       break;
     }
     case 'START_HORDE_TURN': {
@@ -566,7 +569,7 @@ export function reduce(s0, a) {
       const sd = a.seat ? seatOf(s, a.seat) : null;
       if (a.seat && !sd) break;
       const zs = sd ? sd.zones : z;
-      const piles = a.piles.map(p => ({ ...p, to: sd && p.to === 'stack' ? 'battlefield' : p.to }));
+      const piles = a.piles;
       const flat = piles.flatMap(p => p.ids), total = flat.length;
       const seen = zs.library.slice(0, total);                      // stale or wrong ids change nothing
       if (new Set(flat).size !== total || seen.length !== total || !flat.every(id => seen.includes(id))) break;
@@ -727,7 +730,7 @@ export function reduce(s0, a) {
         if (s.cards[a.host] && zoneOf(s, a.host) === 'battlefield') { c.attachedTo = a.host; c.aura = true; }       // a Role, made on a creature
         bf.push(id);
       }
-      log(s, `Created ${a.n}× ${a.name} for ${owner ? seatName(s, owner) : 'the Horde'}${attacking ? ', attacking' : a.tapped ? ', tapped' : ''}.`);
+      log(s, `Created ${a.n}× ${a.name}${withThem(s, a, owner, bf)} for ${owner ? seatName(s, owner) : 'the Horde'}${attacking ? ', attacking' : a.tapped ? ', tapped' : ''}${a.why ? ` (${a.why})` : ''}.`);
       break;
     }
     case 'CLONE': {
@@ -743,7 +746,7 @@ export function reduce(s0, a) {
         arrive(s, c);
         bf.push(id);
       }
-      log(s, `Cloned ${a.n}× ${src.name} for ${owner ? seatName(s, owner) : 'the Horde'}.`);
+      log(s, `Cloned ${a.n}× ${src.name}${withThem(s, a, owner, bf)} for ${owner ? seatName(s, owner) : 'the Horde'}${a.why ? ` (${a.why})` : ''}.`);
       break;
     }
     case 'COPY': {
@@ -888,6 +891,23 @@ export function reduce(s0, a) {
       break;
     }
     case 'SET_OPT': {
+      if (a.k === 'triggers') {                            // whether a side's triggered abilities go on the stack by themselves
+        const o = a.seat ? seatOf(s, a.seat) : s.opts;
+        if (!o || (o.triggers !== false) === a.v) break;
+        o.triggers = a.v;
+        log(s, `${a.seat ? `${o.name}'s` : "The Horde's"} triggered abilities ${a.v ? 'go on the stack by themselves' : 'are done by hand'}.`);
+        break;
+      }
+      if (a.k === 'replace') {                              // "twice that many tokens" and the like, by themselves (replace.js)
+        s.opts.replace = a.v;
+        log(s, a.v ? 'Cards that change what tokens are made apply by themselves.' : 'Cards that change what tokens are made are applied by hand.');
+        break;
+      }
+      if (a.k === 'auto') {                                 // what needs no choice resolves by itself (ui/stack.js)
+        s.opts.auto = a.v;
+        log(s, a.v ? 'The stack resolves by itself when there is nothing to choose.' : 'The stack waits for a player each time.');
+        break;
+      }
       if (a.k !== 'tokensPersist') break;
       s.opts[a.k] = !!a.v;
       log(s, a.v ? 'Destroyed tokens now go to the graveyard.' : 'Destroyed tokens now cease to exist.');
@@ -974,27 +994,36 @@ export function reduce(s0, a) {
       log(s, `${names(s, ids)}: ${[(dp || dt) && signedPT(dp, dt), ...kw].filter(Boolean).join(', ')} until end of turn.`);
       break;
     }
-    case 'TRIGGER': {
-      // Triggered abilities for the To do tab. The same one again before it's dealt with counts up on its line.
-      for (let x of a.items || []) {
-        if (x.cap) {                                        // "only once each turn": not the cards that already did, this turn
-          if (s.fired?.turn !== x.cap) s.fired = { turn: x.cap, keys: [] };
-          const key = id => [id, x.when, x.i, x.part ?? '-'].join('|'), srcs = [...new Set(x.srcs)].filter(id => !s.fired.keys.includes(key(id)));
-          if (!srcs.length) continue;
-          s.fired.keys = [...s.fired.keys, ...srcs.map(key)].slice(-1000);
-          x = { ...x, srcs };
-        }
-        const old = s.todo.find(y => sameTodo(x, y));
-        if (old) {
-          old.srcs = [...old.srcs, ...x.srcs].slice(0, 200);
-          if (x.amt) old.amt = Math.min(99999, (old.amt || 0) + x.amt);
-          if (x.of || old.of) old.of = [...new Set([...old.of || [], ...x.of || []])].slice(0, 500);
-        } else s.todo.push({ ...x, id: s.nextTodo++ });
-      }
-      if (s.todo.length > TODO_MAX) s.todo = s.todo.slice(-TODO_MAX);
+    /* ----- the stack (stack.js) ----- */
+    case 'STACK_PUSH': push(s, a.items || [], a.side); break;
+    case 'STACK_STEP': {
+      // One step of what is resolving, with everything it does, in one action: it happens once, and whole.
+      if (!takes(s, a)) break;
+      advance(s, a);
+      const from = s.nextId;
+      for (const x of a.acts || []) s = reduce(s, x);
+      const on = (a.acts || []).flatMap(x => x.ids || []);
+      const made = Object.keys(s.cards).map(Number).filter(id => id >= from), top = topOf(s);
+      if (made.length && top?.id === a.id) top.made = [...top.made || [], ...made];
+      // For a trigger its next steps make: whether this one did something, and to which cards.
+      if (top?.id === a.id) { top.did = !!a.acts?.length; if (on.length) top.on = [...new Set(on)]; }
+      return s;
+    }
+    case 'STACK_POP': {
+      // Resolved: only the top one. Countered or skipped: any.
+      const items = s.stack.filter(x => (a.ids || []).includes(x.id) && (a.how || x === topOf(s)));
+      s.stack = s.stack.filter(x => !items.includes(x));
+      if (items.length) for (const x of s.stack) delete x.passed;          // everyone may respond again to what is next
+      for (const x of items) if (x.kind === 'spell') spellDone(s, x, a.how);
+      const skipped = items.filter(x => x.kind !== 'spell');
+      if (a.how && skipped.length) log(s, `${a.how === 'countered' ? 'Countered' : 'Skipped'}: ${[...new Set(skipped.map(x => x.name))].join(', ')}.`);
       break;
     }
-    case 'TRIGGER_DONE': s.todo = s.todo.filter(x => !(a.ids || []).includes(x.id)); break;
+    case 'STACK_PASS': pass(s, a); break;
+    case 'STACK_ORDER': reorder(s, a.ids || []); break;
+    // "At the beginning of the next end step, …": kept until then (triggers.js finds them, STACK_PUSH takes them off).
+    case 'DELAY': for (const x of a.items || []) if (s.delayed.length < STACK_MAX) s.delayed.push({ ...x, id: s.nextStack++ });
+      break;
     case 'ANTHEM': s.anthem = addMod(0, a.d !== undefined ? s.anthem + a.d : a.v); break;
     case 'NOTE': log(s, a.msg); break;
   }
@@ -1008,6 +1037,7 @@ export function reduce(s0, a) {
     delete s.areas[n];
     if (zs) delete zs[areaKey(n)];
   }
+  settle(s);
   return s;
 }
 

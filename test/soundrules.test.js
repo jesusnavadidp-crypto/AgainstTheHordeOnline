@@ -94,6 +94,16 @@ test('lifelink in an animated combat is still heard', () => {
   assert.ok(heard.includes('heal') && !heard.includes('hit'), heard.join());
 });
 
+test('a spell leaving the stack is no death, and a shuffle by something on the stack is heard', () => {
+  const s = base(), id = s.zones.library[0];
+  const cast = structuredClone(s);
+  cast.zones.library = cast.zones.library.filter(x => x !== id); cast.zones.stack = [id];
+  const done = structuredClone(cast);
+  done.zones.stack = []; done.zones.graveyard.push(id);
+  assert.deepEqual(soundsFor(cast, done, { t: 'STACK_POP', ids: [1] }), []);
+  assert.deepEqual(soundsFor(s, structuredClone(s), { t: 'STACK_STEP', id: 1, at: 0, acts: [{ t: 'SHUFFLE', order: [] }] }), ['shuffle']);
+});
+
 test('moving cards between hand and library, and creating a seat, stay quiet', () => {
   const s = base();
   assert.deepEqual(sounds(s, { t: 'SEAT', seat: 'a', name: 'Ann' }), []);

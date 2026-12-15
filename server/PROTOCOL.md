@@ -24,7 +24,7 @@ Each browser keeps a random `clientId` (string, ≤ 64 chars) in localStorage an
 | `create` | `clientId, name, state, build` | Make a new room whose game state is `state` (the client built it with `initState`). Reply `joined`. |
 | `join` | `clientId, name, room, build` | Join an existing room by code (case-insensitive). Reply `joined`, or `error` with `code: 'no-room'`. |
 | `act` | `a, checkpoint, nonce` | Apply action `a` via `reduce`. If `checkpoint` is true, first push the current state to the room's undo history (max 100). `nonce` is any client string, echoed back. |
-| `undo` | — | Pop the last undo snapshot and make it the state. Broadcast `state` with `reason: 'undo'`. If history is empty, reply `error` with `code: 'no-undo'`. |
+| `undo` | — | Pop the last undo snapshot and make it the state. Broadcast `state` with `reason: 'undo'`. If history is empty, reply `error` with `code: 'no-undo'`. During the Horde's turn (phase `horde`) it's refused with `busy`, except while only its upkeep triggers are on the stack. |
 | `reset` | `state` | New game in the same room: replace state, clear undo history. Broadcast `state` with `reason: 'reset'`. |
 | `ping` | — | Reply `pong`. |
 | `voice` | `sid, muted` | Voice chat: `sid` is a random string (1–64 chars) naming this voice session, or `null` to leave voice. `muted` is a boolean. Runtime only (kept on the socket, never saved, no `seq`/undo). Broadcasts `players`. |
@@ -34,6 +34,7 @@ Each browser keeps a random `clientId` (string, ≤ 64 chars) in localStorage an
 
 `act`/`undo`/`reset` before a successful `create`/`join` → `error` with `code: 'not-in-room'`.
 Invalid JSON or unknown `t` → `error` with `code: 'bad-message'` (do not crash, do not disconnect).
+An action about another player's things is refused with `code: 'bad-action'` (`refusal` in `actions.js`): their seat, areas, library, or what they have on the stack while they are online. Once they leave, the others may resolve or skip it.
 If `reduce` throws, reply `error` with `code: 'bad-action'` to the sender only; state unchanged.
 
 ## Server → client

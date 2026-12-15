@@ -14,12 +14,13 @@ import { clickAction, toTurn } from './clickrules.js';
 import { attachable } from './droprules.js';
 import { selIds } from './select.js';
 import { handCardFor } from './handhover.js';
+import { counterSpell, resolveSpell } from './stack.js';
 
 /* =================== card actions =================== */
 // `undoable` false: part of an undo step already begun (a drag's later steps).
 export function castIds(ids, undoable = true) {
-  // The Horde's spells go on the stack; a Survivor's stay on their battlefield until they clear them.
-  const spells = ids.filter(id => isSpell(store.state.cards[id]) && !store.state.cards[id].owner), perms = ids.filter(id => !spells.includes(id));
+  // Spells go on the stack until they resolve.
+  const spells = ids.filter(id => isSpell(store.state.cards[id])), perms = ids.filter(id => !spells.includes(id));
   const done = [];
   if (spells.length) done.push(dispatch({ t: 'MOVE', ids: spells, to: 'stack' }, undoable));
   if (perms.length) done.push(dispatch({ t: 'MOVE', ids: perms, to: 'battlefield' }, undoable && !spells.length));
@@ -56,7 +57,8 @@ export function playChooser(id, x, y) {
 }
 
 export function afterResolve() {
-  if (store.state.phase === 'resolve' && !store.state.zones.stack.length) setTimeout(() => { if (store.state.phase === 'resolve' && !store.state.zones.stack.length) enterMain('resolve'); }, 450);
+  const over = () => store.state?.phase === 'resolve' && !store.state.stack.length && !store.state.pending.length;
+  if (over()) setTimeout(() => { if (over()) enterMain('resolve'); }, 450);
 }
 
 document.addEventListener('click', e => {
@@ -75,8 +77,8 @@ document.addEventListener('click', e => {
     }
     case 'unblock': dispatch({ t: 'BLOCK', ids: [ids[0]], v: false }); break;
     case 'kill': dispatch({ t: 'MOVE', ids: [ids[0]], to: 'graveyard' }); break;
-    case 'resolve': dispatch({ t: 'RESOLVE_STACK', id: c.id }).then(afterResolve); break;
-    case 'counter': dispatch({ t: 'RESOLVE_STACK', id: c.id, countered: true }).then(afterResolve); break;
+    case 'resolve': resolveSpell(c.id); break;
+    case 'counter': counterSpell(c.id); break;
   }
 });
 
