@@ -2,7 +2,7 @@
 // set off by comparing the state before and after it. Pure. What their effects do: effects.js. See docs/ABILITIES.md.
 import { parseSubject } from './cardtext.js';
 import { combatStrikes } from './combat.js';
-import { blockersOf, isArea, seatOf, survivorsTurn, zoneOf } from './game.js';
+import { KW_TOGGLES, blockersOf, isArea, seatOf, survivorsTurn, zoneOf } from './game.js';
 import { face, isFaceDown, isSpellCard, kwOn, power, reaches, sidesOf } from './rules.js';
 
 /** Every kind of event, with the tag the To do tab shows. */
@@ -63,13 +63,15 @@ function selfless(t, name) {
   for (const n of new Set([front, front.split(',')[0]])) if (n) t = t.replace(new RegExp(`(?<![\\w'])${escRe(clean(n))}(?![\\w])`, 'g'), '~');
   return t.replace(/\bthis (?:creature|permanent|enchantment|artifact|vehicle|token|land|aura|equipment|planeswalker)\b/gi, '~');
 }
+// "… with haste": any keyword the table knows (kwOn: by text, from another card or switched on).
+const WITH_KW = new RegExp(` with (${KW_TOGGLES.join('|')})(?:$|(?= enters))`);
 // "another Zombie", "one or more tokens you control", "a creature with defender" → a subject (parseSubject's, plus
 // `creature`: only creatures, `kw`, `once`), or null if it isn't understood.
 function subject(h) {
   const once = /^one or more /.test(h);
   h = h.replace(/^one or more (other )?/, 'all $1').replace(/^another /, 'each other ').replace(/^an? /, 'each ');
   let kw = null;
-  h = h.replace(/ with (defender|flying|trample|infect|deathtouch)$|(?<=creature.*) with (defender|flying|trample|infect|deathtouch)(?= enters)/, (m, a, b) => { kw = a || b; return ''; });
+  h = h.replace(WITH_KW, (m, a) => { kw = a; return ''; });
   const thing = h.replace(/^(?:each|all) (?:other )?/, '').replace(/ (?:you control|an opponent controls|your opponents control)$/, '');
   const any = /^permanents?$/.test(thing), land = /^lands?$/.test(thing);
   if (any || land) h = h.replace(/\b(?:permanent|land)s?\b/, 'creature');
