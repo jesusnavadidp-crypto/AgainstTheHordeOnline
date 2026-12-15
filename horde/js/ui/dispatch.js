@@ -28,7 +28,9 @@ function endRun() {
   if (x && store.state && (store.state.sTurn || 1) >= (x.after.sTurn || 1)) noteTriggers([x]);
 }
 /** Forget it: those clicks were undone, or the game is over. */
-export function dropRun() { clearTimeout(runTimer); run = null; }
+export function dropRun() { clearTimeout(runTimer); run = null; era.n++; }
+/** Goes up at every undo and new game: what was going on before is no longer. */
+export const era = { n: 0 };
 function apply(a, undoable) {
   if (!store.state) return Promise.resolve({ before: null, after: null });
   if (store.online) {

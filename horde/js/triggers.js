@@ -36,7 +36,9 @@ const FIXED = [
 // Keyword abilities that are triggers: [keyword, when, the text they stand for (n: its number)].
 const WORDS = ['no', 'a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const some = (n, one) => `${WORDS[n] || n} ${one}${n === 1 ? '' : 's'}`;
+// `says(n, k)` with a 4th item true: printed k times on a line, it is one entry that says so ("Cascade, cascade").
 const KEYWORDS = [
+  ['cascade', 'cast', (n, k) => (k > 1 ? `cascade ${some(k, 'time')}` : 'cascade'), true],
   ['annihilator', 'attacks', n => `defending player sacrifices ${some(n, 'permanent')} of their choice`],
   ['ingest', 'hits', () => 'that player exiles the top card of their library'],
   ['battle cry', 'attacks', () => 'each other attacking creature gets +1/+0 until end of turn'],
@@ -202,11 +204,23 @@ const entry = (r, effect, line) => ({ when: r.when, subj: r.subj || null, ...(r.
   ...(CAP.test(effect) && { cap: true }), effect: effect.replace(CAP, ''), line });
 const isSpellType = type => /\b(?:Instant|Sorcery)\b/.test(type) && !/\b(?:Creature|Artifact|Enchantment|Land|Planeswalker|Battle)\b/.test(type.split(' // ')[0]);
 
+// A line of keywords ("Trample, annihilator 2"): those that are triggers.
+function keywordEntries(line) {
+  const items = line.toLowerCase().replace(/\.$/, '').split(/[,;] */), out = [];
+  if (!items.every(x => KEYWORD_ITEM.test(x))) return out;
+  items.forEach((x, at) => { for (const [kw, when, says, together] of KEYWORDS) {
+    const k = x.match(new RegExp(`^${kw}(?: (\\d+))?$`));
+    if (!k || (together && items.indexOf(x) < at)) continue;
+    const effect = says(+k[1] || 1, items.filter(y => y === x).length);
+    out.push(entry({ when }, effect, together ? line : `${x[0].toUpperCase() + x.slice(1)}: ${effect}`));
+  } });
+  return out;
+}
 function parseTriggers(text, type, name) {
   const lines = clean(text).split('\n').map(l => l.trim()).filter(Boolean), out = [];
   if (isSpellType(type)) {
     const t = lines.filter(l => !CASTING.test(l)).join('\n');
-    return t ? [entry({ when: 'spell' }, t, t)] : [];
+    return [...(t ? [entry({ when: 'spell' }, t, t)] : []), ...lines.flatMap(l => keywordEntries(l).filter(x => x.when === 'cast'))];
   }
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i];
@@ -225,14 +239,7 @@ function parseTriggers(text, type, name) {
     const more = moreTokens(line);
     if (more) { for (const { effect, ...r } of more) out.push({ ...entry(r, effect, line), add: r.add, who: r.who, ...(r.mult && { mult: r.mult }), ...(r.kind && { kind: r.kind }) }); continue; }
     if (/^cumulative upkeep/i.test(line)) { out.push(entry({ when: 'upkeep', turn: 'you' }, 'pay its cumulative upkeep or sacrifice it', line)); continue; }
-    const items = line.toLowerCase().replace(/\.$/, '').split(/[,;] */);
-    if (!items.every(x => KEYWORD_ITEM.test(x))) continue;
-    for (const x of items) for (const [kw, when, says] of KEYWORDS) {
-      const k = x.match(new RegExp(`^${kw}(?: (\\d+))?$`));
-      if (!k) continue;
-      const effect = says(+k[1] || 1);
-      out.push(entry({ when }, effect, `${x[0].toUpperCase() + x.slice(1)}: ${effect}`));
-    }
+    out.push(...keywordEntries(line));
   }
   return out;
 }
@@ -307,6 +314,8 @@ export function newTriggers(prev, s, db, a) {
   const moved = a.t === 'CAST_REVEALED' ? (prev.zones.reveal || []).filter(id => !(s.zones.reveal || []).includes(id))
     : (s.zones.stack || []).filter(id => !(prev.zones.stack || []).includes(id));
   const played = [...now].filter(id => !was.has(id) && s.cards[id].owner && (['hand', 'command'].includes(zoneWas(id)) || isArea(zoneWas(id))) && !/\bLand\b/.test(face(db, s.cards[id]).type || ''));
+  // What a cascade or a discover found and played was cast too, so its own cascade triggers.
+  if (a.t === 'DIG' && /^(?:Cascade|Discover)\b/.test(a.title || '')) for (const id of now) if (zoneWas(id) === 'library' && !/\bLand\b/.test(face(db, s.cards[id]).type || '')) played.push(id);
   fire('cast', [...moved, ...played].map(id => s.cards[id]).filter(c => c && !c.token && !isFaceDown(db, c)));
   if (a.t === 'RESOLVE_STACK' && !a.countered && prev.zones.stack?.includes(a.id) && !s.zones.stack.includes(a.id)) fire('spell', [prev.cards[a.id]]);
   fire('spell', [...now].filter(id => !was.has(id) && s.cards[id].owner && isSpellCard(db, s.cards[id])).map(id => s.cards[id]));

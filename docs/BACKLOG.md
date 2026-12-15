@@ -212,6 +212,8 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Lifelink gains life in combat and on attacks on the Horde.
 - [x] Auras and Equipment give their printed +N/+N to the creature they're on.
 - [x] "Creatures your opponents control enter tapped" (Kinjalli's Sunwing, Authority of the Consuls, Thalia, Kismet…): they enter tapped, haste or not (`entersTapped` in `rules.js`). A card's own "this land enters tapped" isn't done yet.
+- [x] The effects engine is split into parts (`effects/`), and a line's steps run strictly one after another, waiting for dialogs ("scry 2, then draw two" drew first). X is counted once per sentence.
+- [x] Cascade triggers when the card is cast, as many times as printed, also for a card found by a cascade.
 - [x] "Gain control of…" (Mob Rule, Act of Treason, Insurrection): taken, untapped and given haste in one step; "until end of turn" gives them back by itself.
 - [x] A line that triggered several times (Ognis ×3) counts as that many events for other cards (Xorn ×3), also for life, counters and deaths. "This ability triggers only once each turn" and "you attack with two or more…" are followed.
 - [x] Identical cards group sooner: tokens from 3 (one pile), lands from 4 (3 piles). It was 5 piles for both.

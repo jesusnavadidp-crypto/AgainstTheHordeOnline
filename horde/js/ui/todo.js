@@ -5,11 +5,11 @@ import { esc } from '../view.js';
 import { zoneOf } from '../game.js';
 import { face } from '../rules.js';
 import { WHENS, newTriggers, triggerOf } from '../triggers.js';
-import { pickToken, planStep, readEffects, splitHands, stepsOf, handSeats, readModes } from '../effects.js';
+import { pickToken, planStep, readEffects, splitHands, stepsOf, handSeats, readModes, resolveSteps } from '../effects.js';
 import { stackKey } from '../copies.js';
 import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
-import { dispatch } from './dispatch.js';
+import { dispatch, era } from './dispatch.js';
 import { toast } from './fx.js';
 import { editNumber } from './numedit.js';
 import { closeAutoPanel, openPanel, panelInfo, panelOpen } from './sidepanel.js';
@@ -93,7 +93,7 @@ function planModes(item, trig, modal) {
   return { trig, modal, on, steps, keys, of, item, unread, check: on.length > 0 && check, plans: steps.map((st, i) => plan(item, st, keys[i])) };
 }
 const plan = (item, st, i) => planStep(store.state, db, item, st, kept[numKey(item.id, i)], picks[numKey(item.id, i)]);
-const actionable = (st, p) => st.do === 'ability' || p.missing || p.actions?.length > 0 || p.pick?.pool.length > 0;
+const actionable = (st, p) => !!p.ask || p.missing || p.actions?.length > 0 || p.pick?.pool.length > 0;
 // A choice still to make: Apply waits for it.
 const undecided = p => !!p.pick && !p.pick.upTo && p.pick.chosen.length < p.pick.need;
 
@@ -229,13 +229,13 @@ async function apply(id) {
     }
     const r = await dispatch({ t: 'TRIGGER_DONE', ids: [id] });          // first, so two players pressing at once apply it once
     if (!r.before?.todo?.some(x => x.id === id)) return;
-    const later = [];
-    for (let i = 0; i < steps.length; i++) {
-      const p = planStep(store.state, db, item, steps[i], kept[numKey(id, keys[i])], mine[i]);
-      if (steps[i].do === 'ability') { later.push([steps[i].key, p.n ?? steps[i].n]); continue; }
-      for (const a of p.actions || []) if (!(await dispatch(a, false)).before) return;
-    }
-    for (const [key, n] of later) runAbility(key, n, item.owner);        // the reveal dialog, last
+    const now = era.n, set = steps.map((st, i) => kept[numKey(id, keys[i])]);
+    await resolveSteps(steps, {
+      plan: (i, n) => planStep(store.state, db, item, steps[i], set[i] ?? n, mine[i]),
+      send: async a => !!(await dispatch(a, false)).before,
+      ask: (x, at, of) => runAbility(x.key, x.n, item.owner, at, of),
+      alive: () => !!store.state && era.n === now && !find(id),          // (back on the list: someone undid it)
+    });
   } finally { working = false; renderTodo(); }
 }
 
