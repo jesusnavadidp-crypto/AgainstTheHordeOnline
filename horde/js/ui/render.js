@@ -12,7 +12,7 @@ import { dispatch } from './dispatch.js';
 import { floatNum, toast } from './fx.js';
 import { renderViewer } from './panels.js';
 import { renderPanel } from './sidepanel.js';
-import { watchTodo } from './todo.js';
+import { stackPrimary, watchTodo } from './todo.js';
 import { fitBoards, layoutTable, planStacks } from './layout.js';
 import { numberField } from './numedit.js';
 import { renderDock, survivorAttackDamage, survivorAttackers, survivorHasCreature } from './dock.js';
@@ -20,6 +20,7 @@ import { renderPhaseBar } from './phasebar.js';
 import { SURVIVOR_PRIMARY_TEXT, survivorPrimary } from './phaserules.js';
 import { pruneAreas, renderAreas } from './areas.js';
 import { renderReveal, revealPending } from './reveal.js';
+import { resolvable } from './todorules.js';
 import { renderDig } from './dig.js';
 import { lifeStruck, renderHordeLife } from './hordelife.js';
 import { refreshZoom } from './zoom.js';
@@ -29,7 +30,7 @@ import { paintPicks } from './blocking.js';
 /* =================== rendering =================== */
 // The small hint under the phase bar (the bar itself says whose turn it is and the step).
 const PHASE_HINT = {
-  resolve: 'Resolve the spells',
+  resolve: 'Resolve the stack',
   main: 'Add tokens and effects, then attack',
   combat: 'Click an attacker, then your blockers',
 };
@@ -40,7 +41,7 @@ export const combatHits = () => computeCombat(store.state, db);
 // The Horde's turn is mid-way but nobody is driving it (this player isn't, and no action
 // has arrived for a few seconds): offer to resume it.
 let stallTimer = 0;
-export function hordeStalled() { return store.state?.phase === 'horde' && !store.busy && Date.now() - store.lastActAt > 4000; }
+export function hordeStalled() { return store.state?.phase === 'horde' && !store.state.stack.length && !store.busy && Date.now() - store.lastActAt > 4000; }
 let refitRaf = 0, settling = false;
 export function renderAll(prev) {
   const s = store.state;
@@ -93,11 +94,12 @@ export function renderAll(prev) {
   clearTimeout(stallTimer);
   if (revealPending(s)) btn.textContent = 'Continue';      // the big reveal waits for a player
   else if (!store.busy && s.phase === 'horde' && hordeStalled()) btn.textContent = 'Resume the Horde\'s turn';
+  else if (stackPrimary(btn)) { /* something on the stack resolves first */ }
   else if (store.busy || s.phase === 'horde') {
     btn.textContent = 'The Horde is playing…'; btn.disabled = true;
     if (!store.busy && s.phase === 'horde') stallTimer = setTimeout(() => store.state && renderAll(store.state), 1500);
   }
-  else if (s.phase === 'resolve') { btn.textContent = 'Resolve the spells to continue'; btn.disabled = s.zones.stack.length > 0; if (!s.zones.stack.length) btn.textContent = 'Continue'; }
+  else if (s.phase === 'resolve') { btn.textContent = 'Continue'; }
   else if (s.phase === 'main') btn.textContent = 'To combat ⚔';
   else if (s.phase === 'combat') {
     const { damage: n, poison: pz } = combatHits();
@@ -120,15 +122,15 @@ export function renderAll(prev) {
   else if (s.phase === 'horde-ready') btn.textContent = 'Start Horde turn';
 
   // spotlight
-  const z = s.zones;
-  $('#spot-title').textContent = z.reveal.length ? 'The Horde reveals…' : z.stack.length ? (z.stack.length > 1 ? 'Spells on the stack' : 'Spell on the stack') : '';
+  const z = s.zones, spells = s.stack.filter(x => x.kind === 'spell').length;
+  $('#spot-title').textContent = z.reveal.length ? 'The Horde reveals…' : spells ? (spells > 1 ? 'Spells on the stack' : 'Spell on the stack') : '';
   renderReveal();
 
   renderPanel();
   watchTodo(prev);
   if ($('#viewer').classList.contains('on')) renderViewer();
   renderDig();
-  $('#btn-undo').disabled = (store.busy && !(revealPending() && !store.online)) || (store.online ? !store.online.canUndo || s.phase === 'horde' : !store.history.length);
+  $('#btn-undo').disabled = (store.busy && !(revealPending() && !store.online)) || (store.online ? !store.online.canUndo || (s.phase === 'horde' && !resolvable(s)) : !store.history.length);
 
   const st = status(s);
   if (st && !store.dismissed[st] && !store.busy) showResult(st);

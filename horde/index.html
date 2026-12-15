@@ -87,7 +87,7 @@
     <div class="spot-title" id="spot-title"></div>
     <div class="row" id="reveal-lane"></div>
     <div class="row" id="stack-lane"></div>
-    <div class="spot-help" id="spot-help">Mark each spell resolved: what it does then shows in the To do tab.</div>
+    <div class="spot-help" id="spot-help">The first one resolves next: the Stack tab shows what it does.</div>
   </div>
 </main>
 
@@ -140,7 +140,7 @@
 </footer>
 
 <!-- The side panel: a "<" handle on the right edge opens it on hover (sidepanel.js). One <section data-tab> per tab. -->
-<button class="sp-handle" id="sp-handle" aria-controls="side-panel" aria-expanded="false" title="To do, tokens, abilities, log and shortcuts"><span class="sp-chev">‹</span><span class="td-badge" id="td-badge" hidden></span></button>
+<button class="sp-handle" id="sp-handle" aria-controls="side-panel" aria-expanded="false" title="The stack, tokens, abilities, log and shortcuts"><span class="sp-chev">‹</span><span class="td-badge" id="td-badge" hidden></span></button>
 <aside class="side-panel" id="side-panel" aria-label="Side panel">
   <div class="sp-head">
     <nav class="sp-tabs" id="sp-tabs" role="tablist"></nav>
@@ -160,7 +160,7 @@
   </section>
   <section class="sp-tab" data-tab="abilities">
     <div class="kw-side td-remind" id="td-remind">
-      <div class="kw-who"><b>To do reminders</b><small>only on your screen</small></div>
+      <div class="kw-who"><b>Triggered abilities</b><small>Off: done by hand, not put on the stack</small></div>
       <div class="kw-row"><span class="kw-name">The Horde&rsquo;s cards</span>
         <div class="kw-seg two" role="radiogroup" aria-label="The Horde's cards" data-pref="horde"><button type="button" role="radio" data-v="1">On</button><button type="button" role="radio" data-v="0">Off</button></div></div>
       <div class="kw-row"><span class="kw-name">My cards</span>
@@ -180,7 +180,7 @@
       <p><kbd>Esc</kbd><span>Close menus and panels, or clear the selection</span></p>
       <p><kbd>N</kbd><span>Draw a card (your deck)</span></p>
       <p><kbd>U</kbd><span>Untap all your permanents</span></p>
-      <p><kbd>J</kbd><span>To do: abilities and spells waiting</span></p>
+      <p><kbd>J</kbd><span>The stack: abilities and spells waiting to resolve</span></p>
       <p><kbd>K</kbd><span>Tokens panel</span> </p>
       <p><kbd>L</kbd><span>Game log</span></p>
       <p><kbd>?</kbd><span>This list</span></p>

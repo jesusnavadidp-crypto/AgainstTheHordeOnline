@@ -9,6 +9,7 @@ import { pending } from './room.js';
 import { renderAll } from './render.js';
 import { revealPending } from './reveal.js';
 import { noteTriggers } from './todo.js';
+import { eventsOf } from '../effects.js';
 import { RUN_MS, addToRun, sameRun, startsRun } from './todorules.js';
 
 /* =================== state plumbing =================== */
@@ -17,7 +18,7 @@ let nonceN = 0;
 // which sends it back to everyone. Resolves with { before, after }: the state it was applied to and the state it made
 // (both null if it was lost).
 export function dispatch(a, undoable = true) {
-  if (run && a.t !== 'TRIGGER' && !sameRun(a, run.a)) endRun();
+  if (run && a.t !== 'STACK_PUSH' && !sameRun(a, run.a)) endRun();
   return apply(a, undoable).then(r => settle(r, a, undoable));
 }
 // The run of life or counter clicks going on (todorules.js), waiting to be looked at for triggers.
@@ -51,10 +52,11 @@ export const step = a => dispatch(a, false);
 // left with 0 or less toughness die (rules.js settleBoard), in the same undo step. Only the player who sent the
 // action does this, so a room gets it once.
 // A creature that dies can lower others (a lord), so this repeats until nothing more dies (at most 20 rounds).
-// Then every step it took (the action and these) goes to noteTriggers, which adds what they set off to the To do tab.
+// Then every step it took (the action and these) goes to noteTriggers, which puts what they set off on the stack.
 async function settle(r, a, byHand) {
   if (!r.before || !store.state) return r;
-  const steps = [{ before: r.before, after: r.after, a }];
+  const steps = eventsOf(r.before, r.after, a);
+  if (!steps.length) return r;                         // a step that was done already (two players pressed at once), or with nothing to do
   const send = async x => { const y = await apply(x, false); if (y.before) steps.push({ before: y.before, after: y.after, a: x }); };
   // "Creatures your opponents control enter tapped." Only for the cards this action brought in.
   for (const [by, ids] of entersTapped(r.before, r.after, db)) {
@@ -77,7 +79,7 @@ async function settle(r, a, byHand) {
     if (store.state === cur) break;                    // nothing changed (a room refused it): don't loop
     before = cur;
   }
-  if (byHand && startsRun(a)) {                         // effects applied from the To do tab aren't clicked in: no waiting
+  if (byHand && startsRun(a)) {                         // what resolves from the stack isn't clicked in: no waiting
     const x = steps.shift();
     if (run && !sameRun(a, run.a)) endRun();
     run = addToRun(run, x);

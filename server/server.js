@@ -184,7 +184,8 @@ function handle(ws, m) {
         broadcast(room, { t: 'act', a: m.a, by, seq: room.seq, nonce: m.nonce, checkpoint: !!m.checkpoint, canUndo: room.undo.length > 0 });
       } else if (m.t === 'undo') {
         if (!room.undo.length) return err('no-undo', 'Nothing to undo');
-        if (room.state.phase === 'horde') return err('busy', 'Wait for the Horde to finish its turn');
+        // (Its upkeep triggers come first, before any card: those can be undone.)
+        if (room.state.phase === 'horde' && (!room.state.stack?.length || room.state.zones.reveal.length || room.state.lastCast?.length)) return err('busy', 'Wait for the Horde to finish its turn');
         room.state = room.undo.pop(); room.seq++;
         broadcast(room, { t: 'state', state: room.state, seq: room.seq, reason: 'undo', by, canUndo: room.undo.length > 0 });
       } else {

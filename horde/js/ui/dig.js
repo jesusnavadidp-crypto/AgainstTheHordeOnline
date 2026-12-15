@@ -28,12 +28,14 @@ const dest = to => DESTS[to] || to;
 const count = n => `${n} card${n === 1 ? '' : 's'}`;
 
 let closed = null;            // tells whoever opened it that it's over
-/** Opens the dialog. Resolves when it is closed, and what was chosen (if anything) is done. */
-export function openDig(seat, title, spec) {
+let as = x => x;               // the action to send for what was chosen
+/** Opens the dialog. Resolves when it is closed, and what was chosen is done: to true, or false when it was cancelled (nothing moved).
+ * `wrap`: what to send instead of the DIG action itself (a step of something on the stack). */
+export function openDig(seat, title, spec, wrap = x => x) {
   const s = store.state, nd = s && newDig(s, db, seat, title, spec);
-  if (!nd) { toast('The library is empty.'); return Promise.resolve(); }
-  closed?.();
-  d = nd; sending = false; els.clear();
+  if (!nd) { toast('The library is empty.'); return Promise.resolve(false); }
+  closed?.(false);
+  d = nd; as = wrap; sending = false; els.clear();
   lastMiss = spec.start === 'hit' && spec.stop.by !== 'count' && !nd.found.length;
   everFound = nd.found.length > 0;
   box.querySelector('.dig-body').innerHTML = GROUPS.map(g => `<section class="dig-group" data-g="${g}"><header class="dig-gh"><div class="dig-gt"><b class="dig-label"></b><span class="dig-count"></span></div><div class="dig-dest"></div></header><p class="dig-order"></p><div class="dig-cards"></div></section>`).join('');
@@ -50,7 +52,7 @@ function close() {
   d = null; els.clear();
   box.classList.remove('on');
   if (box.contains(document.activeElement)) document.activeElement.blur();
-  tell?.();
+  tell?.(false);
 }
 
 // After every state change: the cards seen must still be the library's top cards, or what is chosen no longer fits.
@@ -123,10 +125,10 @@ async function confirm() {
   if (!d || sending) return;
   if (!s || !isFresh(s, d)) { close(); if (s) toast('The library changed: look again.'); return; }
   sending = true;
-  const a = digAction(s, db, d, shuffle), tell = closed;
+  const a = as(digAction(s, db, d, shuffle)), tell = closed;
   closed = null;                        // only once it has gone through
   close();                              // first, so our own change doesn't count as the library moving on
-  try { await dispatch(a); } finally { tell?.(); }
+  try { await dispatch(a); } finally { tell?.(store.state !== s); }
   if (store.state === s) toast('The library changed: nothing was moved.');
 }
 

@@ -66,9 +66,9 @@ test('choosing: one replaces the other, or as many as the card allows', () => {
 
 test('each time is chosen on its own: two Scoundrels are two lines', () => {
   const s = start(), items = set(s, make('scoundrel', 2));
-  assert.deepEqual(items.map(x => [x.srcs.length, x.one]), [[1, true], [1, true]]);
-  assert.ok(validAction({ t: 'TRIGGER', items }));
-  assert.equal(run(s, { t: 'TRIGGER', items }, { t: 'TRIGGER', items }).todo.length, 4);
+  assert.deepEqual(items.map(x => x.srcs.length), [1, 1]);
+  assert.ok(validAction({ t: 'STACK_PUSH', items }));
+  assert.equal(run(s, { t: 'STACK_PUSH', items }, { t: 'STACK_PUSH', items }).stack.length, 4);
 });
 
 test('a Role: the right face, on the chosen creature', () => {

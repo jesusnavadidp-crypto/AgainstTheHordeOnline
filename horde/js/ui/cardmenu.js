@@ -16,6 +16,8 @@ import { cardAbilityItems } from './abilitymenu.js';
 import { areaTargets } from './droprules.js';
 import { runPlan } from './drag.js';
 import { selIds } from './select.js';
+import { topOf } from '../stack.js';
+import { counterSpell, resolveSpell } from './stack.js';
 import { afterResolve, attachTo, castIds, flipCard, isAttachable, isSpell, playAs } from './cards.js';
 
 export function openCardMenu(card, x, y) {
@@ -111,8 +113,8 @@ function buildItems(ids, zone, pile, many) {
   } else if (zone === 'stack') {
     if (!many) out.push(...cardAbilityItems(c, zone));
     if (toCommand) out.push(toCommand);
-    out.push(I('Resolved', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id }).then(afterResolve); }));
-    out.push(I('Countered', () => { dispatch({ t: 'RESOLVE_STACK', id: c.id, countered: true }).then(afterResolve); }));
+    if (topOf(store.state)?.card === c.id) out.push(I('Resolve it', () => { resolveSpell(c.id); }));
+    out.push(I('Countered', () => { counterSpell(c.id); }));
     out.push(I('Exile it', () => { dispatch({ t: 'MOVE', ids: [c.id], to: 'exile' }).then(afterResolve); }));
   } else if (zone === 'reveal') {
     return out.filter(it => it.kbd === 'F');

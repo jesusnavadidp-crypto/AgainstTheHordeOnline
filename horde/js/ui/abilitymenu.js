@@ -51,11 +51,11 @@ export async function findToken(name, p, t) {
   return d || null;
 }
 
-/** Does ability `key`. Resolves when its dialog is closed. `at` of `of`: which one in a row, for its title. */
-export async function runAbility(key, n, seat, at = 1, of = 1) {
+/** Does ability `key`. Resolves when its dialog is closed, to whether it was done. `at` of `of`: which one in a row, for its title. `wrap`: see openDig. */
+export async function runAbility(key, n, seat, at = 1, of = 1, wrap) {
   const a = abilityByKey(key);
   if (!a) return;
-  if (a.does === 'dig') return openDig(seat, a.title(n) + (of > 1 ? ` (${at} of ${of})` : ''), a.dig(n, !seat));
+  if (a.does === 'dig') return openDig(seat, a.title(n) + (of > 1 ? ` (${at} of ${of})` : ''), a.dig(n, !seat), wrap);
   if (a.does !== 'token') return;
   const name = a.token.name;
   const d = await findToken(name);

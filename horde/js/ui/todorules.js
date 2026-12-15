@@ -1,22 +1,32 @@
-// What the To do tab shows and when it opens by itself. Pure, so it is tested (see todo.js).
+// What the Stack tab shows, who may do what with it, and when it opens by itself. Pure, so it is tested (see todo.js, stack.js).
+import { started } from '../stack.js';
 
-/** The reminder switches: the Horde's cards, and the player's own. Both on unless saved otherwise. */
+/** The saved switches for triggered abilities: the Horde's, and the player's own. Both on unless saved otherwise. */
 export const normPrefs = p => ({ horde: p?.horde !== false, mine: p?.mine !== false });
 
-/** The lines this player sees. A line without `owner` is the Horde's. One with a `part` is that Survivor's to choose (a discard). Online you see the Horde's and your own seat's;
- *  offline one person plays every seat, so all of them. A switch off hides that kind. */
-export function visible(todo, me, online, prefs) {
-  const p = normPrefs(prefs);
-  return (todo || []).filter(x => !x.part || !online || x.part === me).filter(x => (x.owner ? (!online || x.owner === me) && p.mine : p.horde));
-}
+/** Whose it is to deal with: the seat that chooses, else its controller's; '' for the Horde's, which anyone deals with. */
+export const seatFor = x => x.part || x.owner || '';
+/** Whether player `me` may resolve or skip it. `here`: the seats of those online; what someone who left has there is anyone's. */
+export const mayAct = (x, me, here) => { const seat = seatFor(x); return !seat || seat === me || !here.includes(seat); };
+/** Not while the Horde reveals its cards: its upkeep comes before, and what it cast after. */
+export const resolvable = s => !!s && s.stack.length > 0 && (s.phase !== 'horde' || (!s.zones.reveal.length && !s.lastCast?.length));
 
-/** The number a player typed for step i of line id (undefined: none, use the planned one). */
-export const numKey = (id, i) => `${id}:${i}`;
-/** What is kept, without the lines that are gone. */
-export function pruneKept(kept, todo) {
-  const ids = new Set((todo || []).map(x => x.id)), out = {};
-  for (const k of Object.keys(kept)) if (ids.has(+k.split(':')[0])) out[k] = kept[k];
+/** The stack as it is drawn, the top first: what is the same and next to each other is one group, [[top item, …], …]. `keyOf(item)`: what
+ *  it does. */
+export function stackGroups(stack, keyOf) {
+  const out = [];
+  let last = null;
+  for (const x of [...stack].reverse()) {
+    const key = x.kind === 'spell' || started(x) ? null : [x.ref, x.when, x.owner, x.part, !!x.flipped, x.b, keyOf(x)].join('|');
+    if (key && key === last) out.at(-1).push(x); else out.push([x]);
+    last = key;
+  }
   return out;
+}
+/** What was chosen on the screen, without what has left the stack. */
+export function pruneChoices(choices, stack) {
+  const ids = new Set((stack || []).map(x => x.id));
+  return Object.fromEntries(Object.entries(choices).filter(([id]) => ids.has(+id)));
 }
 
 /** The cards to choose from, identical ones together: [[id, …], …]. `keyOf(id)`: null for a card that is its own group. */
@@ -33,26 +43,17 @@ export function togglePick(chosen, group, need) {
   return need > 0 && free.length ? [...chosen, free[0]].slice(-need) : chosen;
 }
 
-/** Lines that arrived with this change, or that happened again. An id below `prev.nextTodo` existed once: an undo brings it back, which isn't news. */
-export function newLines(prev, next, me, online, prefs) {
+/** What was put on the stack with this change. An id below `prev.nextStack` existed once: an undo brings it back, which isn't news. */
+export function arrived(prev, next) {
   if (!prev || !next) return [];
-  const had = new Map((prev.todo || []).map(x => [x.id, x.srcs?.length || 0])), from = prev.nextTodo || 1;
-  return visible(next.todo, me, online, prefs).filter(x => (had.has(x.id) ? (x.srcs?.length || 0) > had.get(x.id) : x.id >= from));
+  const had = new Set((prev.stack || []).map(x => x.id)), from = prev.nextStack || 1;
+  return next.stack.filter(x => !had.has(x.id) && x.id >= from);
 }
-
-/** Not while the Horde reveals: nothing can be applied then. The badge counts meanwhile, and the tab opens right after. */
-export const mustWait = s => s.phase === 'horde';
-
-/** Spells just went on the stack: the first render they can be resolved in. */
-export const spellsArrived = (prev, next) => !!prev && next.phase === 'resolve' && (next.zones?.stack || []).length > 0
-  && (prev.phase !== 'resolve' || next.zones.stack.some(id => !prev.zones.stack.includes(id)));
-
-/** Should the tab open by itself? Whenever something triggers, the Horde's or the player's own. `held`: lines arrived while it had
- *  to wait. `panel`: { open, tab, pinned, using } of the side panel. Not over another tab that is pinned or being used (the pointer
- *  or a text field in it): then only the badge shows. */
-export function shouldAutoOpen(prev, next, me, online, prefs, panel, held = false) {
-  const spells = normPrefs(prefs).horde && spellsArrived(prev, next);
-  if (mustWait(next) || !(held || spells || newLines(prev, next, me, online, prefs).length)) return false;
+/** Should the tab open by itself? When something for a player to see to arrives. `held`: it arrived while it had to wait. `panel`:
+ *  { open, tab, pinned, using } of the side panel. Not over another tab that is pinned or being used (the pointer or a text field in
+ *  it): then only the badge shows. */
+export function shouldAutoOpen(prev, next, panel, held = false) {
+  if (!resolvable(next) || !(held || arrived(prev, next).length)) return false;
   return !panel.open || (panel.tab !== 'todo' && !panel.pinned && !panel.using);
 }
 

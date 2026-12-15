@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blockersOf, reduce, status, survivorSick, seatOf, seatEntries, reseat } from '../horde/js/game.js';
-import { card, token, game, run, skipSetup, castTop, idOf, idsOf, zoneOf } from './helpers.js';
+import { card, token, game, run, skipSetup, castTop, idOf, idsOf, zoneOf, pop } from './helpers.js';
 
 const zombie = token('Zombie');
 const titan = card('Grave Titan', { creature: true });
@@ -70,29 +70,29 @@ test('cast revealed cards: permanents to the battlefield, instants and sorceries
 test('a resolved or countered spell goes to the graveyard', () => {
   const s = castTop(game([bolt]), 1);
   const id = idOf(s, 'Bolt');
-  assert.equal(zoneOf(run(s, { t: 'RESOLVE_STACK', id }), id), 'graveyard');
-  assert.equal(zoneOf(run(s, { t: 'RESOLVE_STACK', id, countered: true }), id), 'graveyard');
+  assert.equal(zoneOf(pop(s), id), 'graveyard');
+  assert.equal(zoneOf(pop(s, 'countered'), id), 'graveyard');
 });
 
 test('flashback: the Horde recasts it from the graveyard, then it is exiled', () => {
   let s = castTop(game([card('Ghoulcaller', { spell: true, flashback: true })]), 1);
   const id = idOf(s, 'Ghoulcaller');
-  s = run(s, { t: 'RESOLVE_STACK', id }, { t: 'GATHER_CASTS' });
+  s = run(pop(s), { t: 'GATHER_CASTS' });
   assert.equal(zoneOf(s, id), 'reveal');
-  s = run(s, { t: 'CAST_REVEALED' }, { t: 'RESOLVE_STACK', id });
+  s = pop(run(s, { t: 'CAST_REVEALED' }));
   assert.equal(zoneOf(s, id), 'exile');
 });
 
 test('flashback: the log says which cards come back from the graveyard', () => {
   let s = castTop(game([card('Ghoulcaller', { spell: true, flashback: true }), titan]), 1);
   const id = idOf(s, 'Ghoulcaller');
-  s = run(s, { t: 'RESOLVE_STACK', id }, { t: 'DRAW', n: 1 }, { t: 'GATHER_CASTS' });
+  s = run(pop(s), { t: 'DRAW', n: 1 }, { t: 'GATHER_CASTS' });
   assert.equal(s.cards[id].castFromGy, true);
   const msgs = () => s.log.map(l => l.msg);
   assert.ok(msgs().includes('Flashback: Horde casts from its graveyard: Ghoulcaller.'));
   s = run(s, { t: 'CAST_REVEALED' });
   assert.equal(msgs().at(-1), 'Horde casts Grave Titan, Ghoulcaller (flashback, from the graveyard).');
-  s = run(s, { t: 'RESOLVE_STACK', id });
+  s = pop(s);
   assert.equal(msgs().at(-1), 'Ghoulcaller resolved (flashback) and was exiled.');
   assert.equal(s.cards[id].castFromGy, false);
 });
@@ -439,7 +439,7 @@ test('a revealed card turned to its other face is cast on that face; it resolves
   s = run(s, { t: 'FLIP', ids: [id] }, { t: 'CAST_REVEALED' });
   assert.equal(zoneOf(s, id), 'stack');
   assert.equal(s.cards[id].flipped, true);
-  s = run(s, { t: 'RESOLVE_STACK', id });
+  s = pop(s);
   assert.equal(zoneOf(s, id), 'graveyard');
   assert.equal(s.cards[id].flipped, false);
 });

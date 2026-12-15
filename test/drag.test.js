@@ -29,7 +29,7 @@ function apply(s, plan) {
   assert.ok(plan?.ok, JSON.stringify(plan));
   for (const st of plan.steps) {
     if (st.cast) {
-      const spells = st.cast.filter(id => s.cards[id].spell && !s.cards[id].owner), perms = st.cast.filter(id => !spells.includes(id));
+      const spells = st.cast.filter(id => s.cards[id].spell), perms = st.cast.filter(id => !spells.includes(id));
       if (spells.length) s = run(s, { t: 'MOVE', ids: spells, to: 'stack' });
       if (perms.length) s = run(s, { t: 'MOVE', ids: perms, to: 'battlefield' });
     } else {

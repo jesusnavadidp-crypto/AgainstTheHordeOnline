@@ -10,7 +10,7 @@ import { renderTodo, todoCount } from './todo.js';
 // The tabs, in order. To add one: add an entry here and a <section class="sp-tab" data-tab="id">
 // inside #side-panel in index.html; `render` (optional) fills it when shown and after every change.
 const TABS = [
-  { id: 'todo', label: 'To do', icon: '✓', badge: true, render: () => renderTodo() },
+  { id: 'todo', label: 'Stack', icon: '≡', badge: true, render: () => renderTodo() },
   { id: 'tokens', label: 'Tokens', icon: '✦', render: () => renderTokens() },
   { id: 'abilities', label: 'Abilities', icon: '⚙', render: () => renderAbilities() },
   { id: 'log', label: 'Game log', icon: '☰', render: () => renderLog() },
@@ -63,13 +63,13 @@ export function closePanel() {
   handle.setAttribute('aria-expanded', 'false');
   openedBy = null;
 }
-// The handle opens the last tab used, or To do while something waits there.
+// The handle opens the last tab used, or the stack while something waits on it.
 const handleTab = () => (todoCount() ? 'todo' : tab);
 // J, K, L, ? and the top-bar buttons: open on that tab, or close it if it's already showing.
 export function togglePanel(id) { if (panelOpen(id)) closePanel(); else openPanel(id); }
-// To do stays beside the board while something waits in it, even if a player has used it and moved on.
-const todoStays = () => beside && tab === 'todo' && (todoCount() > 0 || (store.state?.phase === 'resolve' && store.state.zones.stack.length > 0));
-// The game opened it (tokens in the Horde's main phase, To do): close it again when the moment passes,
+// The stack stays beside the board while something waits in it, even if a player has used it and moved on.
+const todoStays = () => beside && tab === 'todo' && todoCount() > 0;
+// The game opened it (tokens in the Horde's main phase, the stack): close it again when the moment passes,
 // unless a player has taken it over (pinned it or is using it).
 export function closeAutoPanel() { if ((openedBy === 'auto' || (beside && tab === 'todo')) && !pinned && !hovering && !todoStays()) closePanel(); }
 
@@ -82,7 +82,7 @@ function setPin(on) {
   dock();
 }
 // On a wide screen the panel takes its own column instead of covering the board: when pinned, and when the game opened
-// To do (`beside`), since its lines are worked through while looking at the board.
+// the stack (`beside`), since its lines are worked through while looking at the board.
 function dock() {
   const on = pinned || beside;
   if (document.body.classList.contains('sp-docked') === on) return;

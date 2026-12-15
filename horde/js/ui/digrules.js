@@ -72,11 +72,11 @@ export function digAction(s, db, d, shuffle) {
   for (const [ids, to] of [[d.found, d.foundTo], [d.rest, d.restTo]]) {
     if (to === 'top' || to === 'bottom') add(ids, 'library', to);
     else if (to === 'random') add(ids.length ? shuffle(ids) : ids, 'library', 'bottom');
-    else if (to === 'cast' && !d.seat) {
+    else if (to === 'cast') {
       const spell = id => isSpellCard(db, s.cards[id]);
       add(ids.filter(spell), 'stack');
       add(ids.filter(id => !spell(id)), 'battlefield');
-    } else add(ids, to === 'cast' ? 'battlefield' : to);
+    } else add(ids, to);
   }
   return { t: 'DIG', ...(d.seat ? { seat: d.seat } : {}), title: d.title.slice(0, 60), open: !!d.spec.open, piles };
 }

@@ -1,7 +1,7 @@
 // Card text → steps. readEffects() reads an effect, readModes() a "choose one —". New wordings: an entry in PATTERNS.
 import { PUMP_KW } from '../actions.js';
 import { abilityByKey, readAbilities } from '../abilities.js';
-import { AMT, COLORS, NOT_COUNTERS, NUMW, WORDS, isKw, esc } from './words.js';
+import { AMT, COLORS, NOT_COUNTERS, NUMW, WORDS, isKw, plain } from './words.js';
 import { amount, bonus, neg } from './amounts.js';
 import { parseGroup } from './groups.js';
 
@@ -281,9 +281,7 @@ export function readEffects(effect, name = '') {
   return r;
 }
 function parse(effect, name) {
-  let t = effect.replace(/[’]/g, "'").replace(/[−–]/g, '-').replace(/[“”]/g, '"').replace(/\([^)]*\)/g, '').replace(/\[[^\]]*\]/g, '').replace(/"[^"]*"/g, '<q>');
-  for (const n of new Set([name, name.split(',')[0], name.split(' // ')[0]])) if (n.length > 2) t = t.replace(new RegExp(`\\b${esc(n)}\\b`, 'g'), '~');
-  t = t.replace(/\bthis (?:creature|permanent|artifact|enchantment|land|vehicle|token|card|spell|aura|equipment|saga|planeswalker)\b/gi, '~').replace(/~'s\b/g, '~\'s');
+  const t = plain(effect, name);
   const ctx = { steps: [], check: false, short: name.split(',')[0] };
   if (/\bchoose (?:one|two|three|four|any number|up to|one or both)\b|•/i.test(t)) return { steps: [], check: true };
   for (const line of t.split(/\n+|(?<=[.!?])\s+/)) sentence(line, ctx);

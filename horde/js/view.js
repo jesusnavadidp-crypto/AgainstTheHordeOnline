@@ -3,6 +3,7 @@
 import { PILES, areasOf, boardZones, survivorsTurn } from './game.js';
 import { defender, face, autoLane, isFaceDown, isWalker, kwOn, power, ptBonus, showsSick, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
+import { topOf } from './stack.js';
 import { familyKey, inPlace, stackKey } from './copies.js';
 
 const els = new Map();          // entity key -> element
@@ -19,6 +20,9 @@ const onBattlefield = (s, c) => (c.owner ? s.seats?.[c.owner]?.zones.battlefield
 const isLib = z => z === 'library' || /:library$/.test(z || '');
 // An area with up to this many cards shows them side by side; more collapse into a pile tile (ui/areas.js).
 export const AREA_SPREAD = 3;
+
+// Every spell on the stack, the next to resolve first.
+const stackCards = s => [...s.stack].reverse().filter(x => x.kind === 'spell').map(x => x.card);
 
 function entities(s, db) {
   const out = { 'bf-creatures': [], 'bf-other': [], 'attack-lane': [], 'reveal-lane': [], 'stack-lane': [], 'hand-row': [],
@@ -64,8 +68,8 @@ function entities(s, db) {
       g.ids.push(id);
     } else out[cont].push({ key: 'c:' + id, ids: [id], cont });
   }
-  for (const [zn, cont] of [['reveal', 'reveal-lane'], ['stack', 'stack-lane'], ['hand', 'hand-row']])
-    for (const id of s.zones[zn]) out[cont].push({ key: 'c:' + id, ids: [id], cont });
+  for (const [list, cont] of [[s.zones.reveal, 'reveal-lane'], [stackCards(s), 'stack-lane'], [s.zones.hand, 'hand-row']])
+    for (const id of list) out[cont].push({ key: 'c:' + id, ids: [id], cont });
   // Small areas of the Horde and of the board shown: their cards, in the area's row (#area-<id>, made by ui/areas.js).
   for (const side of [null, ...(seat ? [seat.id] : [])]) for (const a of areasOf(s, side)) {
     const ids = boardZones(s, side)?.[a.key] || [], cont = 'area-' + a.id;
@@ -179,7 +183,7 @@ function update(el, e, s, db) {
       : `<button class="act" data-act="block">${n > 1 ? 'Block 1' : 'Block'}${kwOn(s, db, c, 'menace') ? ' with 2' : ''}</button>`;
     acts += `<button class="act danger" data-act="kill">${n > 1 ? 'Kill 1' : 'Kill'}</button>`;
   } else if (e.cont === 'stack-lane') {
-    acts = `<button class="act primary" data-act="resolve">Resolved</button><button class="act" data-act="counter">Countered</button>`;
+    acts = `${topOf(s)?.card === c.id ? '<button class="act primary" data-act="resolve">Resolve</button>' : ''}<button class="act" data-act="counter">Countered</button>`;
   } else if (seatBoard && c.creature && c.owner === view.me && survivorsTurn(s)) {
     const ready = survivorCanAttack(s, db, c);
     if (c.attacking) acts = `<button class="act danger" data-act="s-attack">Attacking ✕</button>`;
@@ -326,7 +330,7 @@ export function render(s, db, opts = {}) {
   const pilesBefore = pileRects();
   const spotWasOn = document.body.classList.contains('show-spotlight');
   const newZone = zoneMap(s);
-  const casting = new Set([...s.zones.reveal, ...s.zones.stack]);
+  const casting = new Set([...s.zones.reveal, ...stackCards(s)]);
   for (const id of casting) if (prevZone[id] === 'hand') fromHand.add(id);
   for (const id of fromHand) if (!casting.has(id)) fromHand.delete(id);
   for (const el of els.values()) { el.style.transform = ''; el.style.opacity = ''; } // drop offsets set by drag & drop
@@ -334,7 +338,7 @@ export function render(s, db, opts = {}) {
   // Classes that change the free space come first, so stacks are split to fit the final space.
   const raw = entities(s, db);
   for (const cont in raw) document.getElementById(cont).classList.toggle('has-cards', raw[cont].length > 0);
-  document.body.classList.toggle('show-spotlight', s.zones.reveal.length + s.zones.stack.length > 0);
+  document.body.classList.toggle('show-spotlight', s.zones.reveal.length + stackCards(s).length > 0);
   document.body.classList.toggle('show-attack', s.zones.battlefield.some(id => s.cards[id].attacking));
 
   // Build / reuse elements

@@ -20,16 +20,15 @@ const pile = p => plain(p) && Object.keys(p).every(k => ['ids', 'to', 'pos'].inc
   && DIG_TO.includes(p.to) && (p.to === 'library' ? p.pos === 'top' || p.pos === 'bottom' : p.pos === undefined);
 const piles = v => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(pile) && v.reduce((n, p) => n + p.ids.length, 0) <= 5000;
 const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end', 'tokens', 'gain', 'draw', 'sacrifice', 'counter'];
-const TODO_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part', 'one', 'cap'];
-// A line for the To do tab (see triggers.js).
-const todo = x => plain(x) && Object.keys(x).every(k => TODO_KEYS.includes(k)) && str(x.ref, 64) && str(x.name, 200) && CAUSES.includes(x.when)
-  && int(x.i, 0, 50) && seatId(x.owner) && (x.flipped === undefined || bool(x.flipped)) && (x.one === undefined || bool(x.one)) && (x.cap === undefined || str(x.cap, 60)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
-  && (x.of === undefined || (idList(x.of) && x.of.length <= 500))
+// Something for the stack (stack.js, triggers.js): a trigger and what set it off. `text`: one that another made, as its effect is in no card.
+// `from`: the delayed one it was; `turn`: whose step a delayed one waits for (DELAY).
+const ITEM_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part', 'cap', 'next', 'text', 'from', 'turn'];
+const waiting = x => plain(x) && Object.keys(x).every(k => ITEM_KEYS.includes(k)) && str(x.ref, 64) && str(x.name, 200) && CAUSES.includes(x.when)
+  && int(x.i, 0, 50) && seatId(x.owner) && ['flipped', 'next'].every(k => x[k] === undefined || bool(x[k])) && (x.cap === undefined || str(x.cap, 60)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
+  && (x.of === undefined || (idList(x.of) && x.of.length <= 500)) && (x.text === undefined || str(x.text, 2000)) && (x.from === undefined || cardId(x.from)) && (x.turn === undefined || ['you', 'each'].includes(x.turn))
   && (x.amt === undefined || int(x.amt, 1, 99999)) && (x.part === undefined || x.part === '' || seatId(x.part));
-// Something for the stack (stack.js): a trigger, with what set it off. `from`: the delayed one it was (DELAY).
-const waiting = x => { const { from, text, next, ...y } = plain(x) ? x : {}; return todo(y) && (from === undefined || cardId(from)) && (text === undefined || str(text, 2000)) && (next === undefined || bool(next)); };
 // What a step of it may do, besides what any player may: a spell that says so makes every Survivor draw.
-export const STEP_ACTIONS = new Set(['MOVE', 'TAP', 'COUNTER', 'TAKE', 'PUMP', 'CREATE', 'CLONE', 'MILL', 'DIG', 'DRAW', 'SEAT_DRAW', 'LIFE', 'POISON', 'HORDE_LIFE', 'DAMAGE_HORDE', 'NOTE', 'STACK_PUSH']);
+export const STEP_ACTIONS = new Set(['MOVE', 'TAP', 'COUNTER', 'TAKE', 'PUMP', 'CREATE', 'CLONE', 'MILL', 'DIG', 'DRAW', 'SEAT_DRAW', 'LIFE', 'POISON', 'HORDE_LIFE', 'DAMAGE_HORDE', 'NOTE', 'STACK_PUSH', 'DELAY']);
 const byStep = f => v => plain(v) && Object.keys(v).length <= 60 && Object.entries(v).every(([k, x]) => /^\d{1,4}$/.test(k) && f(x));
 // Keywords a PUMP may give until end of turn.
 export const PUMP_KW = ['trample', 'flying', 'haste', 'vigilance', 'menace', 'reach', 'lifelink', 'deathtouch', 'first strike', 'double strike',
@@ -48,7 +47,7 @@ const pairs = v => Array.isArray(v) && v.length <= 2000 && v.every(x => Array.is
 const FIELDS = {
   d: num, damage: num, poison: num,
   eot: (v, a) => bool(v) && a.t === 'TAKE',                                   // until end of turn
-  flipped: bool, times: v => int(v, 1, 500),                                     // `times`: how many events it is (triggers.js)
+  flipped: bool,
   sac: (v, a) => bool(v) && a.t === 'MOVE' && a.to === 'graveyard',
   dp: modBy, dt: modBy,
   v: (v, a) => num(v) || bool(v) || (a.t === 'SIDE_KW' && v === null),          // null: Auto
@@ -61,7 +60,7 @@ const FIELDS = {
   lane: v => [null, 'cre', 'oth', 'land'].includes(v), kind: v => ['loyalty', 'generic'].includes(v),
   to: v => str(v), pos: v => str(v), phase: v => str(v), from: v => str(v), ref: v => str(v), name: v => str(v), msg: v => str(v), deckName: v => str(v),
   seat: seatId, owner: seatId,
-  items: (v, a) => Array.isArray(v) && v.length >= 1 && (a.t === 'TRIGGER' ? v.length <= 60 && v.every(todo) : v.length <= 500 && v.every(waiting)),
+  items: v => Array.isArray(v) && v.length >= 1 && v.length <= 500 && v.every(waiting),
   acts: (v, a) => a.t === 'STACK_STEP' && Array.isArray(v) && v.length <= 200 && v.every(x => STEP_ACTIONS.has(x?.t) && validAction(x)),
   at: v => int(v, 0, 200), run: v => int(v, 0, 200), more: bool, side: v => ['horde', 'survivors'].includes(v), how: v => ['countered', 'skipped'].includes(v),
   vals: byStep(num), picks: byStep(v => idList(v) && v.length <= 500), modes: v => Array.isArray(v) && v.length <= 20 && v.every(k => int(k, 0, 20)),
@@ -85,12 +84,10 @@ const RULES = {
   BOOST: a => cards(a) && [null, 'all', 'other', 'none'].includes(a.mode),
   PUMP: a => cards(a) && (a.kw === undefined || (Array.isArray(a.kw) && a.kw.length <= 10 && a.kw.every(k => PUMP_KW.includes(k)))),
   GY_TO_LIBRARY: any,
-  // Triggered abilities waiting for the players (the To do tab)
-  TRIGGER: a => Array.isArray(a.items), TRIGGER_DONE: cards,
-  // The stack
-  STACK_PUSH: a => Array.isArray(a.items), STACK_STEP: a => cardId(a.id) && int(a.at, 0, 200) && Array.isArray(a.acts), STACK_POP: cards, STACK_ORDER: cards,
+  // The stack: triggered abilities and spells waiting to resolve
+  STACK_PUSH: a => Array.isArray(a.items), STACK_STEP: a => cardId(a.id) && int(a.at, 0, 200) && Array.isArray(a.acts), STACK_POP: cards, STACK_ORDER: cards, DELAY: a => Array.isArray(a.items),
   // The Horde's turn and combat
-  REVEAL: any, REVEAL_OK: a => int(a.n, 1, 500), DRAW: any, GATHER_CASTS: any, CAST_REVEALED: any, RESOLVE_STACK: any,
+  REVEAL: any, REVEAL_OK: a => int(a.n, 1, 500), DRAW: any, GATHER_CASTS: any, CAST_REVEALED: any,
   START_HORDE_TURN: any, PHASE: any, BEGIN_COMBAT: cards, ATTACK: cards, BLOCK: cards, END_COMBAT: hits,
   MILL: any, DIG: a => Array.isArray(a.piles), DAMAGE_HORDE: any, SHUFFLE: any,
   // The Survivors' turn
@@ -123,7 +120,6 @@ export function refusal(s, a, me, here) {
   if (['STACK_STEP', 'STACK_POP', 'STACK_ORDER'].includes(a.t) && (s.stack || []).some(x => (a.ids || [a.id]).includes(x.id) && theirs(x))) return 'That is another player\'s card';
   if (a.t === 'SET_OPT' && a.seat && a.seat !== me) return 'That is another player\'s setting';
   if (a.t === 'DIG' && a.seat && a.seat !== me) return 'That is another player\'s library';
-  if (a.t === 'TRIGGER_DONE' && (s.todo || []).some(x => (x.part || x.owner) && (x.part || x.owner) !== me && a.ids.includes(x.id))) return 'That is another player\'s card';
   let side;
   if (a.t === 'AREA') side = a.area != null ? areaOf(s, areaKey(a.area))?.side : a.seat;
   else if (a.t === 'AREA_NAME') side = areaOf(s, areaKey(a.area))?.side;

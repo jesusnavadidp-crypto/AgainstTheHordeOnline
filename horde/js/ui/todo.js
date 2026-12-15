@@ -1,101 +1,69 @@
-// The To do tab: what cards' triggered abilities and spells ask for, with a button to apply the part the table
-// understands (docs/ABILITIES.md). What to show and when to open: todorules.js (pure). Reading and planning: triggers.js, effects.js.
-import { db, ensure } from '../scryfall.js';
+// The Stack tab: the triggered abilities and spells waiting to resolve, the next one first, with a button that does the part the table
+// understands (docs/STACK.md). What to show and when to open: todorules.js (pure). Resolving: stack.js.
+import { db } from '../scryfall.js';
 import { esc } from '../view.js';
 import { zoneOf } from '../game.js';
+import { started } from '../stack.js';
 import { face } from '../rules.js';
-import { WHENS, newTriggers, triggerOf } from '../triggers.js';
-import { pickToken, planStep, readEffects, splitHands, stepsOf, handSeats, readModes, resolveSteps } from '../effects.js';
+import { WHENS, triggerOf } from '../triggers.js';
+import { automatic, setOff } from '../effects.js';
 import { stackKey } from '../copies.js';
 import { $, $$ } from './dom.js';
 import { mySeat, store } from './store.js';
-import { dispatch, era } from './dispatch.js';
-import { toast } from './fx.js';
+import { dispatch } from './dispatch.js';
 import { editNumber } from './numedit.js';
 import { closeAutoPanel, openPanel, panelInfo, panelOpen } from './sidepanel.js';
-import { findToken, runAbility } from './abilitymenu.js';
-import { afterResolve } from './cards.js';
-import { badgeText, emptied, groupPool, mustWait, newLines, normPrefs, numKey, pruneKept, shouldAutoOpen, togglePick, visible, modeText, toggleMode } from './todorules.js';
+import { afterStack } from './turn.js';
+import { choiceOf, counterSpell, keepChoices, lineOf, mine, resolve, resolveAll, resolving, skip } from './stack.js';
+import { arrived, badgeText, emptied, groupPool, modeText, normPrefs, resolvable, seatFor, shouldAutoOpen, stackGroups, toggleMode, togglePick } from './todorules.js';
 
-/* =================== finding what an action set off =================== */
-const QUIET = new Set(['TRIGGER', 'TRIGGER_DONE', 'NOTE']);   // these never set anything off
-const CHUNK = 60;
-
-/** From settle (dispatch.js): the steps it took, [{ before, after, a }]. Adds what they set off to the list, in TRIGGER actions.
- *  A failure here must never break the action that caused it. */
+/** From settle (dispatch.js): the steps it took, [{ before, after, a }]. Puts what they set off on the stack. A failure here must
+ *  never break the action that caused it. */
 export async function noteTriggers(steps) {
   try {
-    const items = [];
-    for (const { before, after, a } of steps) if (before && after && a && !QUIET.has(a.t)) items.push(...splitHands(after, db, newTriggers(before, after, db, a)));
-    for (let i = 0; i < items.length; i += CHUNK) await dispatch({ t: 'TRIGGER', items: items.slice(i, i + CHUNK) }, false);
+    const a = setOff(steps.filter(x => x.before && x.after && x.a), db);
+    if (a) await dispatch(a, false);
   } catch (err) { console.error('Reading triggers failed:', err); }
 }
 
-/* =================== reminder switches (the Abilities tab) =================== */
+/* =================== the switches for triggered abilities (the Abilities tab) =================== */
+// They belong to the game, so everyone sees the same stack; the player's choice is kept for their next games.
 const PREFS = 'horde.remind';
-let prefs = normPrefs((() => { try { return JSON.parse(localStorage.getItem(PREFS)); } catch { return null; } })());
+const prefs = normPrefs((() => { try { return JSON.parse(localStorage.getItem(PREFS)); } catch { return null; } })());
+const holder = k => (k === 'mine' ? store.state?.seats?.[mySeat()] : store.state?.opts);
+const setTriggers = (k, v) => dispatch({ t: 'SET_OPT', k: 'triggers', v, ...(k === 'mine' && { seat: mySeat() }) }, false);
 function paintPrefs() {
   for (const g of $$('#td-remind [data-pref]')) {
-    const on = prefs[g.dataset.pref];
+    const on = (holder(g.dataset.pref)?.triggers ?? prefs[g.dataset.pref]) !== false;
     g.style.setProperty('--i', on ? 0 : 1);
     for (const b of g.querySelectorAll('button')) { const sel = (b.dataset.v === '1') === on; b.classList.toggle('on', sel); b.setAttribute('aria-checked', sel); }
   }
 }
+// A new game starts with what this player last chose (in a room, only for their own cards).
+function carryPrefs() {
+  for (const k in prefs) { const o = holder(k); if (o && o.triggers === undefined && !prefs[k] && (k === 'mine' || !store.online)) setTriggers(k, false); }
+}
 $('#td-remind').addEventListener('click', e => {
   const b = e.target.closest('[data-v]'), g = b?.closest('[data-pref]');
   if (!g) return;
-  prefs = { ...prefs, [g.dataset.pref]: b.dataset.v === '1' };
+  const k = g.dataset.pref;
+  prefs[k] = b.dataset.v === '1';
   try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch {}
-  paintPrefs(); refresh();
+  if (holder(k)) setTriggers(k, prefs[k]);
+  paintPrefs();
 });
 paintPrefs();
 
 /* =================== the list =================== */
-const lines = s => visible(s?.todo, mySeat(), !!store.online, prefs);
-/** How many lines wait for this player (the badge). */
-export const todoCount = () => lines(store.state).length;
+/** How many things wait on the stack (the badge). */
+export const todoCount = () => store.state?.stack.length || 0;
 
-let kept = {};            // numbers typed by the player: numKey(line id, step) → number
-let picks = {};           // cards chosen for a step: numKey(line id, step) → [card ids]
-let working = false;      // applying a line: the buttons wait
 let lastHtml = '';
-const seen = new Set();   // lines already shown once: only new ones slide in
-const effects = new Map();
-
-// What a line says and what each of its steps would do now.
-function planLine(item) {
-  const trig = triggerOf(db, item);
-  if (!trig) return { trig: null, steps: [], plans: [], check: true };
-  const key = `${item.name}\n${trig.effect}`;
-  if (!effects.has(key)) effects.set(key, readEffects(trig.effect, item.name));
-  const modal = readModes(trig.effect, item.name);
-  if (modal) return planModes(item, trig, modal);
-  const { steps: all, check } = effects.get(key), steps = stepsOf(item, all);
-  return { trig, steps, keys: steps.map((st, i) => i), item, check: check && !item.part, plans: steps.map((st, i) => plan(item, st, i)) };
-}
-// "Choose one —": the steps of the options chosen, each with a number of its own (`keys`), so choosing another option doesn't
-// move what was set on this one. `ends`: after which step each option's end.
-let chose = {};
-const chosenModes = item => chose[numKey(item.id, 'm')] || [];
-function planModes(item, trig, modal) {
-  const on = [...chosenModes(item)].sort((a, b) => a - b), seats = Object.keys(store.state.seats || {}), steps = [], keys = [], of = [];
-  let check = modal.check, unread = false;
-  // "Each opponent discards", with one Survivor: theirs to choose, right here. With several, it's up to them.
-  if (!item.owner && seats.length === 1) item = { ...item, part: seats[0] };
-  for (const k of on) {
-    const m = modal.modes[k];
-    check ||= m.check; unread ||= !m.steps.length;
-    m.steps.forEach((st, i) => {
-      if (handSeats(store.state, item, st).length > 1) { check = true; return; }
-      steps.push(st); keys.push(100 * (k + 1) + i); of.push(k);
-    });
-  }
-  return { trig, modal, on, steps, keys, of, item, unread, check: on.length > 0 && check, plans: steps.map((st, i) => plan(item, st, keys[i])) };
-}
-const plan = (item, st, i) => planStep(store.state, db, item, st, kept[numKey(item.id, i)], picks[numKey(item.id, i)]);
+const seen = new Set();   // already shown once: only new ones slide in
 const actionable = (st, p) => !!p.ask || p.missing || p.actions?.length > 0 || p.pick?.pool.length > 0;
-// A choice still to make: Apply waits for it.
+// A choice still to make: Resolve waits for it.
 const undecided = p => !!p.pick && !p.pick.upTo && p.pick.chosen.length < p.pick.need;
+const safeLine = item => { try { return lineOf(item); } catch (err) { console.error(err); return { trig: null, steps: [], plans: [], keys: [], choice: { vals: {} }, check: true }; } };
 
 // The cards to choose from, as small cards to click; nothing to click when all of them go.
 const pickGroups = p => groupPool(p.pick.pool, id => { const c = store.state.cards[id]; return zoneOf(store.state, id) === 'battlefield' ? stackKey(db, c, c.owner, store.state) : `${c.ref}|${+!!c.flipped}`; });
@@ -109,161 +77,124 @@ function pickHtml(p, off) {
   return `<div class="td-pick">${says ? `<small class="td-hint">${says}</small>` : ''}<div class="td-cards">${cards}</div></div>`;
 }
 
-function lineHtml(item, off) {
-  const s = store.state;
-  let pl;
-  try { pl = planLine(item); } catch (err) { console.error(err); pl = { trig: null, steps: [], plans: [], check: true }; }
-  const { trig, steps, plans, check, modal, keys = [] } = pl;
-  const d = face(db, { ref: item.ref, flipped: item.flipped });
-  const art = d.art || d.img, card = item.srcs.find(id => s.cards[id]);
-  const who = item.owner && !store.online ? s.seats?.[item.owner]?.name : '';
+const whoOf = item => { const seat = seatFor(item); return seat ? store.state.seats?.[seat]?.name || '' : 'Horde'; };
+function headHtml(item, n, rest = '') {
+  const s = store.state, d = face(db, { ref: item.ref, flipped: item.flipped }), art = d.art || d.img, card = item.srcs.find(id => s.cards[id]);
+  return `<header class="td-head"><span class="vcard td-art" data-id="${card ?? ''}">${art ? `<img src="${esc(art)}" alt="" draggable="false">` : ''}</span>
+      <div class="td-title"><b class="td-name">${esc(item.name)}${n > 1 ? ` <span class="td-x">×${n}</span>` : ''}</b>
+        <span class="td-tags"><span class="td-when">${esc(item.kind === 'spell' ? 'Spell' : WHENS[item.when] || item.when)}</span><span class="td-who">${esc(whoOf(item))}</span></span></div>${rest}</header>`;
+}
+// One that waits under the top one: what it is, and its text.
+function waitHtml(g) {
+  const item = g[0], text = triggerOf(db, item)?.line || '';
+  return `<article class="td-line td-wait${seen.has(item.id) ? '' : ' new'}" data-id="${item.id}">${headHtml(item, g.length)}${text ? `<p class="td-text" title="${esc(text)}">${esc(text.split('\n')[0])}</p>` : ''}</article>`;
+}
+// The top one (and those like it right under it, `g`), with what each step would do now.
+function topHtml(g, off) {
+  const item = g[0], pl = safeLine(item), { trig, steps, plans, check, modal, keys, gone } = pl, from = item.at;
   const rowsOf = steps.map((st, i) => {
+    if (i < from) return '';                                  // done
     const p = plans[i], todo = actionable(st, p), n = p.n;
-    const guess = p.guess && kept[numKey(item.id, keys[i])] === undefined;
+    const guess = p.guess && pl.choice.vals[keys[i]] === undefined;
     const stepper = p.edit && n != null ? `<span class="td-num"><button class="step sm" data-d="-1" aria-label="Less"${off ? ' disabled' : ''}>−</button><b class="td-n num-edit${guess ? ' guess' : ''}" title="Click to type a number">${Math.abs(n)}</b><button class="step sm" data-d="1" aria-label="More"${off ? ' disabled' : ''}>+</button></span>` : '';
     return `<div class="td-step${todo ? '' : ' none'}" data-i="${i}"><span class="td-lbl">${esc(p.label || '')}</span>${stepper}${guess ? '<small class="td-hint">Set the number</small>' : ''}${todo ? '' : `<small class="td-hint">${p.pick ? 'No such cards here' : 'Nothing to do'}</small>`}${p.pick?.pool.length && p.pick.need ? pickHtml(p, off) : ''}</div>`;
   });
   const rows = modal ? '' : rowsOf.join('');
-  const go = plans.some((p, i) => actionable(steps[i], p));
   // The options of a "choose one", each with its steps under it once chosen.
-  const many = modal?.max > 1, short = modal && pl.on.length < Math.max(1, modal.min);
+  const many = modal?.max > 1, short = !!pl.short, fixed = off || started(item);
   const modes = !modal ? '' : `<div class="td-modes" role="${many ? 'group' : 'radiogroup'}" aria-label="${esc(modeText(modal, 0))}"><small class="td-hint">${esc(modeText(modal, pl.on.length))}</small>${modal.modes.map((m, k) => {
     const on = pl.on.includes(k), own = rowsOf.filter((_, i) => pl.of[i] === k).join('');
-    return `<button type="button" class="td-mode${on ? ' on' : ''}" data-mode="${k}" role="${many ? 'checkbox' : 'radio'}" aria-checked="${on}"${off ? ' disabled' : ''}>${esc(m.text)}</button>${on ? own ? `<div class="td-steps">${own}</div>` : '<p class="td-check">This one is up to you.</p>' : ''}`;
+    return `<button type="button" class="td-mode${on ? ' on' : ''}" data-mode="${k}" role="${many ? 'checkbox' : 'radio'}" aria-checked="${on}"${fixed ? ' disabled' : ''}>${esc(m.text)}</button>${on ? own ? `<div class="td-steps">${own}</div>` : '<p class="td-check">This one is up to you.</p>' : ''}`;
   }).join('')}</div>`;
-  const btns = modal ? `<button class="primary td-apply" data-act="${go ? 'apply' : 'skip'}"${off || short || plans.some(undecided) ? ' disabled' : ''}>${go || short ? 'Apply' : 'Done'}</button><button class="ghost-btn td-skip" data-act="skip"${off ? ' disabled' : ''}>Skip</button>`
-    : steps.length
-    ? `${go ? `<button class="primary td-apply" data-act="apply"${off || plans.some(undecided) ? ' disabled' : ''}>Apply</button>` : ''}<button class="ghost-btn td-skip" data-act="skip"${off ? ' disabled' : ''}>Skip</button>`
-    : `<button class="ghost-btn td-skip" data-act="skip"${off ? ' disabled' : ''}>Done</button>`;
-  const cls = `td-line${seen.has(item.id) ? '' : ' new'}`;
-  return `<article class="${cls}" data-id="${item.id}">
-    <header class="td-head"><span class="vcard td-art" data-id="${card ?? ''}">${art ? `<img src="${esc(art)}" alt="" draggable="false">` : ''}</span>
-      <div class="td-title"><b class="td-name">${esc(item.name)}${item.srcs.length > 1 ? ` <span class="td-x">×${item.srcs.length}</span>` : ''}</b>
-        <span class="td-tags"><span class="td-when">${esc(WHENS[item.when] || item.when)}</span>${who ? `<span class="td-who">${esc(who)}</span>` : ''}</span></div></header>
+  const does = plans.some((p, i) => i >= from && actionable(steps[i], p)), dis = off ? ' disabled' : '';
+  const all = g.length > 1 && automatic(pl) ? `<button class="ghost-btn" data-act="all"${dis}>All ${g.length}</button>` : '';
+  const btns = mine(item) ? `<button class="primary td-apply" data-act="resolve"${off || short || plans.some((p, i) => i >= from && undecided(p)) ? ' disabled' : ''}>${does || short || gone || item.kind === 'spell' ? 'Resolve' : 'Done'}</button>${all}<button class="ghost-btn td-skip" data-act="${item.kind === 'spell' ? 'counter' : 'skip'}"${dis}>${item.kind === 'spell' ? 'Countered' : 'Skip'}</button>`
+    : `<p class="td-check">${esc(whoOf(item))} resolves this one.</p>`;
+  const says = gone ? 'Its condition isn\'t met any more: it does nothing.' : !steps.length && !modal && check ? 'This one is up to you.' : check ? 'Check the card: the table can\'t tell if this applies, or part of it is up to you.' : '';
+  return `<article class="td-line td-topmost${seen.has(item.id) ? '' : ' new'}" data-id="${item.id}" data-n="${g.length}">${headHtml(item, g.length)}
     ${trig?.line ? `<p class="td-text">${esc(modal ? trig.line.split('•')[0].trim() : trig.line)}</p>` : ''}
     ${modes}
     ${rows ? `<div class="td-steps">${rows}</div>` : ''}
-    ${!steps.length && !modal ? '<p class="td-check">This one is up to you.</p>' : check ? '<p class="td-check">Check the card: the table can\'t tell if this applies, or part of it is up to you.</p>' : ''}
+    ${says ? `<p class="td-check">${says}</p>` : ''}
     <div class="td-btns">${btns}</div></article>`;
 }
-
-const stackN = s => (s.phase === 'resolve' ? s.zones.stack.length : 0);
-// A Horde spell still on the stack: what it does, and the same two buttons as under the card. Resolved, it becomes a line.
-function spellHtml(id) {
-  const c = store.state.cards[id], d = face(db, c), art = d.art || d.img, off = store.busy ? ' disabled' : '';
-  return `<article class="td-line td-spell" data-spell="${id}">
-    <header class="td-head"><span class="vcard td-art" data-id="${id}">${art ? `<img src="${esc(art)}" alt="" draggable="false">` : ''}</span>
-      <div class="td-title"><b class="td-name">${esc(c.name)}</b><span class="td-tags"><span class="td-when">On the stack</span></span></div></header>
-    ${d.text ? `<p class="td-text">${esc(d.text)}</p>` : ''}
-    <div class="td-btns"><button class="primary td-apply" data-spell-act="resolve"${off}>Resolved</button><button class="ghost-btn" data-spell-act="counter"${off}>Countered</button></div></article>`;
-}
+const groups = () => stackGroups(store.state.stack, x => triggerOf(db, x)?.effect);
+export const stackOff = () => store.busy || resolving() || !resolvable(store.state);
 
 export function renderTodo() {
   const s = store.state;
   if (!s) return;
-  kept = pruneKept(kept, s.todo); picks = pruneKept(picks, s.todo); chose = pruneKept(chose, s.todo);
-  const list = lines(s), off = store.busy || working || s.phase === 'horde';
-  $('#td-skipall').hidden = list.length < 2;
+  paintPrefs();
+  const gs = groups(), off = stackOff();
+  $('#td-skipall').hidden = s.stack.length < 2;
   $('#td-skipall').disabled = off;
-  $('#td-sub').textContent = list.length || stackN(s) ? '' : 'Triggered abilities and spells will show here when they happen, with a button to apply what they do.';
-  const stack = s.phase === 'resolve' ? s.zones.stack : [];
-  const html = stack.map(id => spellHtml(id)).join('') + list.map(x => lineHtml(x, off)).join('');
+  $('#td-sub').textContent = s.stack.length > 1 ? 'The first one resolves next.' : s.stack.length ? '' : 'Triggered abilities and spells wait here until they resolve, the last one first.';
+  const html = gs.map((g, i) => (i ? waitHtml(g) : topHtml(g, off))).join('');
   if (html !== lastHtml) $('#td-list').innerHTML = lastHtml = html;
-  for (const x of list) seen.add(x.id);
-}
-// A change to the list or the switches: redraw what shows.
-function refresh() {
-  updateBadges();
-  if (store.state && panelOpen('todo')) renderTodo();
+  for (const x of s.stack) seen.add(x.id);
 }
 
 function updateBadges() {
-  const t = badgeText(store.state ? todoCount() : 0);
+  const t = badgeText(todoCount());
   for (const b of [$('#td-badge'), $('#sp-tabs [data-tab="todo"] .td-badge')]) if (b) { if (b.textContent === t) continue; if (t) b.classList.remove('pop'); b.textContent = t; b.hidden = !t; if (t) { void b.offsetWidth; b.classList.add('pop'); } }
 }
 
-let held = false;   // lines arrived while the tab had to wait (mustWait)
-/** After each render: the badges, opening the tab when something triggered or a spell went on the stack, closing it when the
- *  list is empty again. On a phone it would cover the whole table: there only the badge tells. */
+// The primary button while something waits on the stack: it resolves the top one. Returns false when nothing does.
+export function stackPrimary(btn) {
+  const s = store.state, g = !store.busy && resolvable(s) && groups()[0], item = g?.[0];
+  if (!item) return false;
+  const pl = safeLine(item), wait = !!pl.short || pl.plans.some((p, i) => i >= item.at && undecided(p));
+  btn.textContent = !mine(item) ? `Waiting for ${whoOf(item)}` : wait ? `Choose for ${item.name}` : `Resolve ${item.name}`;
+  btn.disabled = resolving() || !mine(item) || wait;
+  return true;
+}
+/** What the primary button does then. */
+export function stackGo() { const item = store.state.stack.at(-1); if (mine(item)) resolve(item.id); }
+
+let held = false;   // something arrived while the tab had to wait (resolvable)
+/** After each render: the badges, opening the tab when something was put on the stack, closing it when it is empty again, and going on with
+ *  the turn then. On a phone it would cover the whole table: there only the badge tells. */
 export function watchTodo(prev) {
   const s = store.state;
   if (!s) return;
+  keepChoices(); carryPrefs();
   updateBadges();
-  const open = matchMedia('(min-width: 761px)').matches && shouldAutoOpen(prev, s, mySeat(), !!store.online, prefs, panelInfo(), held);
-  held = mustWait(s) && (held || newLines(prev, s, mySeat(), !!store.online, prefs).length > 0) && todoCount() > 0;
+  const open = matchMedia('(min-width: 761px)').matches && shouldAutoOpen(prev, s, panelInfo(), held);
+  held = s.stack.length > 0 && !resolvable(s) && (held || arrived(prev, s).length > 0);
   if (open) openPanel('todo', 'auto');
-  else if (prev && !s.zones.stack.length && (emptied(lines(prev).length, todoCount()) || (prev.zones.stack.length && !todoCount())) && panelOpen('todo')) closeAutoPanel();
+  else if (prev && emptied(prev.stack?.length || 0, s.stack.length) && panelOpen('todo')) closeAutoPanel();
+  afterStack();
 }
 
-/* =================== skipping and applying =================== */
-const find = id => store.state?.todo.find(x => x.id === id);
-
-async function skip(ids) {
-  if (working || !ids.length) return;
-  working = true; renderTodo();
-  try { await dispatch({ t: 'TRIGGER_DONE', ids }); } finally { working = false; renderTodo(); }
-}
-
-// The token's card data, loaded: from the card's related tokens, else a search.
-async function tokenRef(item, st) {
-  await ensure(db[item.ref]?.parts || []).catch(() => {});
-  return pickToken(store.state, db, item, st) || (await findToken(st.name, st.p, st.t))?.id || null;
-}
-
-async function apply(id) {
-  if (working || store.busy || store.state.phase === 'horde') return;
-  if (!find(id)) return;
-  working = true; renderTodo();
-  try {
-    const { steps: found, plans, keys, item } = planLine(find(id));
-    if (plans.some(undecided)) return;
-    const steps = [], mine = plans.map(p => p.pick?.chosen);       // (the choices go with the line)
-    for (let i = 0; i < found.length; i++) {
-      let st = found[i];
-      if (plan(item, st, keys[i]).missing) {
-        const ref = await tokenRef(item, st.then || st).catch(() => null);
-        if (!ref) { toast(`Couldn't load the ${(st.then || st).name || 'token'}: check the connection.`); return; }
-        st = st.then ? { ...st, then: { ...st.then, ref } } : { ...st, ref };
-      }
-      steps.push(st);
-    }
-    const r = await dispatch({ t: 'TRIGGER_DONE', ids: [id] });          // first, so two players pressing at once apply it once
-    if (!r.before?.todo?.some(x => x.id === id)) return;
-    const now = era.n, set = steps.map((st, i) => kept[numKey(id, keys[i])]);
-    await resolveSteps(steps, {
-      plan: (i, n) => planStep(store.state, db, item, steps[i], set[i] ?? n, mine[i]),
-      send: async a => !!(await dispatch(a, false)).before,
-      ask: (x, at, of) => runAbility(x.key, x.n, item.owner, at, of),
-      alive: () => !!store.state && era.n === now && !find(id),          // (back on the list: someone undid it)
-    });
-  } finally { working = false; renderTodo(); }
-}
-
-$('#td-skipall').addEventListener('click', () => skip(lines(store.state).map(x => x.id)));
+/* =================== the buttons =================== */
+$('#td-skipall').addEventListener('click', () => skip(store.state.stack.filter(mine).map(x => x.id)));
 $('#td-list').addEventListener('click', e => {
-  const sp = e.target.closest('[data-spell-act]');
-  if (sp) { dispatch({ t: 'RESOLVE_STACK', id: +sp.closest('[data-spell]').dataset.spell, ...(sp.dataset.spellAct === 'counter' ? { countered: true } : {}) }).then(afterResolve); return; }
-  const el = e.target.closest('[data-act], [data-mode], .step, .td-n, .td-c'), line = el?.closest('.td-line');
-  if (!line || el.disabled) return;
-  const id = +line.dataset.id;
-  if (el.dataset.act === 'apply') { apply(id); return; }
-  if (el.dataset.act === 'skip') { skip([id]); return; }
-  const item = find(id);
-  if (item && el.dataset.mode !== undefined) {
-    const { modal } = planLine(item);
-    if (modal) { chose[numKey(id, 'm')] = toggleMode(chosenModes(item), +el.dataset.mode, modal.max); renderTodo(); }
+  const el = e.target.closest('[data-act], [data-mode], .step, .td-n, .td-c'), box = el?.closest('.td-line');
+  if (!box || el.disabled) return;
+  el.blur?.();                                        // or it would take the next Space for itself
+  const id = +box.dataset.id, item = store.state?.stack.find(x => x.id === id);
+  if (!item) return;
+  switch (el.dataset.act) {
+    case 'resolve': resolve(id); return;
+    case 'all': resolveAll(groups()[0].map(x => x.id)); return;
+    case 'skip': skip([id]); return;
+    case 'counter': counterSpell(item.card); return;
+  }
+  const line = safeLine(item), chosen = choiceOf(id);
+  if (el.dataset.mode !== undefined) {
+    if (line.modal) { chosen.modes = toggleMode(line.on, +el.dataset.mode, line.modal.max); renderTodo(); }
     return;
   }
   const i = +el.closest('.td-step')?.dataset.i;
-  if (!item || Number.isNaN(i)) return;
-  const line1 = planLine(item), p = line1.plans[i], at = numKey(id, line1.keys[i]);
+  if (Number.isNaN(i)) return;
+  const p = line.plans[i], at = line.keys[i];
   if (el.classList.contains('td-c')) {
     const g = pickGroups(p)[+el.dataset.g];
-    if (g?.includes(+el.dataset.id)) { picks[at] = togglePick(p.pick.chosen, g, p.pick.need); renderTodo(); }
+    if (g?.includes(+el.dataset.id)) { chosen.picks[at] = togglePick(p.pick.chosen, g, p.pick.need); renderTodo(); }
     return;
   }
   if (p?.n == null) return;
-  const sign = p.n < 0 ? -1 : 1, set = v => { kept[at] = sign * v; renderTodo(); };
+  const sign = p.n < 0 ? -1 : 1, set = v => { chosen.vals[at] = sign * v; renderTodo(); };
   if (el.classList.contains('td-n')) editNumber(el, { get: () => Math.abs(p.n), set, min: 0, max: 999 });
   else set(Math.max(0, Math.min(999, Math.abs(p.n) + +el.dataset.d)));
 });

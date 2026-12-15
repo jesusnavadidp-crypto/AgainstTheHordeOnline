@@ -1,6 +1,7 @@
 // Triggered abilities ("When this creature enters, …"): reading them from card text, and finding which ones an action
 // set off by comparing the state before and after it. Pure. What their effects do: effects.js. See docs/ABILITIES.md.
 import { parseSubject } from './cardtext.js';
+import { condition, holds } from './effects/conditions.js';
 import { combatStrikes } from './combat.js';
 import { KW_TOGGLES, blockersOf, isArea, seatOf, survivorsTurn, zoneOf } from './game.js';
 import { face, isFaceDown, isSpellCard, kwOn, power, reaches, sidesOf } from './rules.js';
@@ -36,9 +37,8 @@ const FIXED = [
 // Keyword abilities that are triggers: [keyword, when, the text they stand for (n: its number)].
 const WORDS = ['no', 'a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const some = (n, one) => `${WORDS[n] || n} ${one}${n === 1 ? '' : 's'}`;
-// `says(n, k)` with a 4th item true: printed k times on a line, it is one entry that says so ("Cascade, cascade").
 const KEYWORDS = [
-  ['cascade', 'cast', (n, k) => (k > 1 ? `cascade ${some(k, 'time')}` : 'cascade'), true],
+  ['cascade', 'cast', () => 'cascade'],
   ['annihilator', 'attacks', n => `defending player sacrifices ${some(n, 'permanent')} of their choice`],
   ['ingest', 'hits', () => 'that player exiles the top card of their library'],
   ['battle cry', 'attacks', () => 'each other attacking creature gets +1/+0 until end of turn'],
@@ -208,12 +208,12 @@ const isSpellType = type => /\b(?:Instant|Sorcery)\b/.test(type) && !/\b(?:Creat
 function keywordEntries(line) {
   const items = line.toLowerCase().replace(/\.$/, '').split(/[,;] */), out = [];
   if (!items.every(x => KEYWORD_ITEM.test(x))) return out;
-  items.forEach((x, at) => { for (const [kw, when, says, together] of KEYWORDS) {
+  for (const x of items) for (const [kw, when, says] of KEYWORDS) {       // ("Cascade, cascade": each is an ability of its own)
     const k = x.match(new RegExp(`^${kw}(?: (\\d+))?$`));
-    if (!k || (together && items.indexOf(x) < at)) continue;
-    const effect = says(+k[1] || 1, items.filter(y => y === x).length);
-    out.push(entry({ when }, effect, together ? line : `${x[0].toUpperCase() + x.slice(1)}: ${effect}`));
-  } });
+    if (!k) continue;
+    const effect = says(+k[1] || 1), name = x[0].toUpperCase() + x.slice(1);
+    out.push(entry({ when }, effect, effect === x ? name : `${name}: ${effect}`));
+  }
   return out;
 }
 function parseTriggers(text, type, name) {
@@ -253,38 +253,34 @@ export function readTriggers(text, type = '', name = '') {
   return r;
 }
 const triggersOf = (db, c) => { if (!db[c.ref] || isFaceDown(db, c)) return NONE; const f = face(db, c); return readTriggers(f.text, f.type, f.name || c.name); };
-/** The ability a to-do item is about, or null (its card data isn't loaded, or changed). */
-export const triggerOf = (db, item) => triggersOf(db, item)[item.i] || null;
+/** The ability or spell something on the stack is, or null (its card data isn't loaded, or changed). `text`: one that another made. */
+export function triggerOf(db, item) {
+  if (item.text) return { when: item.when, subj: null, effect: item.text, line: item.text.replace(/<them>/g, 'them').replace(/~/g, item.name) };
+  const ts = triggersOf(db, item);
+  return (item.when === 'spell' ? ts.find(t => t.when === 'spell') : ts[item.i]) || null;
+}
 
 /* ---------- which ones an action set off ---------- */
 // Actions that move whole decks around, or change nothing a card reacts to.
-const QUIET = new Set(['TRIGGER', 'TRIGGER_DONE', 'NOTE', 'SEAT', 'SEAT_DECK', 'SEAT_MULLIGAN', 'SEAT_SHUFFLE', 'SHUFFLE', 'POISON', 'ANTHEM',
+const QUIET = new Set(['STACK_PUSH', 'STACK_POP', 'STACK_ORDER', 'STACK_STEP', 'NOTE', 'SEAT', 'SEAT_DECK', 'SEAT_MULLIGAN', 'SEAT_SHUFFLE', 'SHUFFLE', 'POISON', 'ANTHEM',
   'TAP', 'PUMP', 'KW', 'SIDE_KW', 'BOOST', 'LANE', 'ORDER', 'SEAT_MOD', 'SET_OPT', 'AREA_NAME', 'SEAT_TOP', 'REVEAL', 'REVEAL_OK', 'TAKE', 'FLIP', 'COPY', 'ATTACH']);
 const onBoards = s => new Set(sidesOf(s).flatMap(zs => zs.battlefield));
 const isCreature = (db, c) => { const t = face(db, c).type; return t ? /\bCreature\b/.test(t) : !!c.creature; };
 // A token taken off the battlefield is gone from the state: the action says whether it died.
 const killed = a => a.t === 'SBA' || a.t === 'END_COMBAT' || (a.t === 'MOVE' && a.to === 'graveyard');
 
-// One action can be several events: three triggers that each make a Treasure are one CREATE of 3 with `times: 3`, and what
-// watches sees three Treasures made one by one. `parts`: how much of `n` is in each; `events`: the same for a list.
-const parts = (n, times = 1) => { const k = Math.max(1, Math.min(times, n)); return Array.from({ length: k }, (_, i) => Math.ceil((n - i) / k)); };
-const events = (list, times) => { let at = 0; return list.length ? parts(list.length, times).map(n => list.slice(at, at += n)) : []; };
-
-/** The to-do items action `a` (state `prev` → `s`) set off. */
+/** What action `a` (state `prev` → `s`) set off: an item for each time, in the order it happened (docs/ABILITIES.md). */
 export function newTriggers(prev, s, db, a) {
   if (!prev || !s || !a || prev === s || QUIET.has(a.t)) return [];
-  const was = onBoards(prev), now = onBoards(s), items = new Map();
+  const was = onBoards(prev), now = onBoards(s), items = [];
   // `amt`: the damage dealt, or how many cards did it ("that many" in its effect).
   const turnNow = [prev.turn, prev.sTurn || 1, prev.setupLeft || 0, +survivorsTurn(prev)].join('.');
   const add = (src, i, t, of, amt = 0) => {
-    const one = t.effect.includes('•');                       // "choose one": chosen each time, so each time is a line of its own
-    const key = [src.ref, t.when, i, src.owner || '', !!src.flipped, ...(one ? [items.size] : [])].join('|');
-    let it = items.get(key);
-    if (!it) items.set(key, it = { ref: src.ref, name: src.name, ...(src.flipped && { flipped: true }), when: t.when, i, ...(src.owner && { owner: src.owner }), ...(one && { one }), ...(t.cap && { cap: turnNow }), srcs: [] });
-    if (t.cap && it.srcs.includes(src.id)) return;          // once each turn (the reducer knows about earlier in the turn)
-    if (it.srcs.length < 200) it.srcs.push(src.id);
-    if (amt > 0) it.amt = Math.min(99999, (it.amt || 0) + amt);
-    if (of.length) it.of = [...new Set([...it.of || [], ...of])].slice(0, 500);
+    if (t.cap && items.some(x => x.srcs[0] === src.id && x.when === t.when && x.i === i)) return;          // once each turn (the reducer knows about earlier in the turn)
+    const it = { ref: src.ref, name: src.name, ...(src.flipped && { flipped: true }), when: t.when, i, ...(src.owner && { owner: src.owner }), ...(t.cap && { cap: turnNow }), srcs: [src.id],
+      ...(of.length && { of: of.slice(0, 500) }), ...(amt > 0 && { amt: Math.min(99999, amt) }) };
+    const cond = condition(t.effect, src.name);
+    if (!cond || holds(s, db, it, cond.words) !== false) items.push(it);
   };
   // Who watches: the cards on a battlefield, as they are now, or as they were (they see what dies with them).
   const watchers = (st, ids) => [...ids].flatMap(id => { const c = st.cards[id], ts = c ? triggersOf(db, c) : NONE; return ts.length ? [{ c, ts }] : []; });
@@ -293,12 +289,11 @@ export function newTriggers(prev, s, db, a) {
   // Whose turn it is now, for "during your turn": `who` did it, `w` is the card that says it.
   const inTurn = (w, by, who, st = s) => !by?.during || survivorsTurn(st) === (by.during === 'you' ? !!w.owner : by.during === 'opp' ? !w.owner : !!who);
   // `cards` did `when`: their own abilities, then those of the cards watching.
-  // `blind`: cards that weren't there to see it.
-  const fire = (when, cards, old = false, amt = () => 0, blind = []) => {
+  const fire = (when, cards, old = false, amt = () => 0) => {
     if (!cards.length) return;
     for (const c of cards) triggersOf(db, c).forEach((t, i) => { if (t.when === when && !t.subj && inTurn(c, t.by, c.owner)) add(c, i, t, [], amt(c)); });
     for (const { c: w, ts } of watch(old)) ts.forEach((t, i) => {
-      if (t.when !== when || !t.subj || !inTurn(w, t.by, w.owner) || blind.includes(w.id)) return;
+      if (t.when !== when || !t.subj || !inTurn(w, t.by, w.owner)) return;
       const hit = cards.filter(c => (t.subj.self && c.id === w.id) || (seen(w, c, t.subj)));
       if (t.once) { if (hit.length >= (t.min || 1)) add(w, i, t, hit.map(c => c.id), hit.reduce((n, c) => n + amt(c), 0) || hit.length); } else for (const c of hit) add(w, i, t, [c.id], amt(c));
     });
@@ -311,22 +306,20 @@ export function newTriggers(prev, s, db, a) {
   const zoneWas = id => (prev.cards[id] ? zoneOf(prev, id) : null);
 
   // Cast: the Horde's revealed cards and what goes on the stack; a Survivor's nonland card played from a hand, command zone or area.
-  const moved = a.t === 'CAST_REVEALED' ? (prev.zones.reveal || []).filter(id => !(s.zones.reveal || []).includes(id))
-    : (s.zones.stack || []).filter(id => !(prev.zones.stack || []).includes(id));
+  const stacks = st => sidesOf(st).flatMap(zs => zs.stack || []), moved = a.t === 'CAST_REVEALED' ? (prev.zones.reveal || []).filter(id => !(s.zones.reveal || []).includes(id))
+    : stacks(s).filter(id => !stacks(prev).includes(id));
   const played = [...now].filter(id => !was.has(id) && s.cards[id].owner && (['hand', 'command'].includes(zoneWas(id)) || isArea(zoneWas(id))) && !/\bLand\b/.test(face(db, s.cards[id]).type || ''));
   // What a cascade or a discover found and played was cast too, so its own cascade triggers.
   if (a.t === 'DIG' && /^(?:Cascade|Discover)\b/.test(a.title || '')) for (const id of now) if (zoneWas(id) === 'library' && !/\bLand\b/.test(face(db, s.cards[id]).type || '')) played.push(id);
   fire('cast', [...moved, ...played].map(id => s.cards[id]).filter(c => c && !c.token && !isFaceDown(db, c)));
-  if (a.t === 'RESOLVE_STACK' && !a.countered && prev.zones.stack?.includes(a.id) && !s.zones.stack.includes(a.id)) fire('spell', [prev.cards[a.id]]);
-  fire('spell', [...now].filter(id => !was.has(id) && s.cards[id].owner && isSpellCard(db, s.cards[id])).map(id => s.cards[id]));
 
   const came = [...now].filter(id => !was.has(id)).map(id => s.cards[id]).filter(c => !isSpellCard(db, c));
-  events(came, a.times).forEach((cs, i, all) => fire('enters', cs, false, undefined, all.slice(i + 1).flat().map(c => c.id)));
+  fire('enters', came);
   // Tokens made by an effect (not `extra`: those already come from one of these). What doubles them counts for the ones after
   // it too: with two doublers, one token becomes four, and "plus that many" is four more.
   if (a.t === 'CREATE' || a.t === 'CLONE') {
     const all = [...now].filter(id => !prev.cards[id]).map(id => s.cards[id]), every = watch(true);
-    for (const made of events(all, a.times)) {
+    for (const made of all.length ? [all] : []) {
       const n = made.length, ids = made.map(c => c.id), mine = every.filter(({ c: w }) => (w.owner || '') === (made[0].owner || ''));
       const fits = (w, t) => (t.who === 'all' || (w.owner || '') === (made[0].owner || '')) && (!t.kind || (t.kind === 'creature' ? isCreature(db, made[0]) : new RegExp(`\\b${t.kind}\\b`, 'i').test(face(db, made[0]).type || made[0].name)));
       let k = 1;
@@ -339,14 +332,13 @@ export function newTriggers(prev, s, db, a) {
   }
   const left = [...was].filter(id => !now.has(id) && (s.cards[id] ? zoneOf(s, id) === 'graveyard' : killed(a))).map(id => prev.cards[id]);
   // Any card's own "put into a graveyard" counts; others watch creatures.
-  events(left, a.times).forEach((cs, i, all) => fireDead(cs, all.slice(0, i).flat().map(c => c.id)));
-  function fireDead(cards, gone) {
-    const cre = cards.filter(c => isCreature(db, c));
-    for (const c of cards) if (!cre.includes(c)) triggersOf(db, c).forEach((t, i) => { if (t.when === 'dies' && !t.subj) add(c, i, t, []); });
-    fire('dies', cre, true, undefined, gone);
+  {
+    const cre = left.filter(c => isCreature(db, c));
+    for (const c of left) if (!cre.includes(c)) triggersOf(db, c).forEach((t, i) => { if (t.when === 'dies' && !t.subj) add(c, i, t, []); });
+    fire('dies', cre, true);
   }
 
-  if (a.sac) events((a.ids || []).filter(id => was.has(id) && !now.has(id)).map(id => prev.cards[id]), a.times).forEach((cs, i, all) => fire('sacrifice', cs, true, undefined, all.slice(0, i).flat().map(c => c.id)));
+  if (a.sac) fire('sacrifice', (a.ids || []).filter(id => was.has(id) && !now.has(id)).map(id => prev.cards[id]), true);
   // Life gained and cards drawn, by each side that did ('' is the Horde).
   const sides = ['', ...Object.keys(s.seats || {})], of = (st, k) => (k ? st.seats?.[k] : st) || {}, newTurn = (s.sTurn || 1) !== (prev.sTurn || 1);
   const byPlayer = (when, k, f, st = s) => { for (const { c: w, ts } of watch(false)) ts.forEach((t, i) => {
@@ -354,7 +346,7 @@ export function newTriggers(prev, s, db, a) {
   }); };
   if ((a.t === 'LIFE' || a.t === 'HORDE_LIFE') && a.d > 0) for (const k of sides) {
     const first = !of(prev, k).gained;
-    if (of(s, k).gained > (of(prev, k).gained || 0)) byPlayer('gain', k, (w, i, t) => { for (const d of t.by.nth ? first ? [parts(a.d, a.times)[0]] : [] : parts(a.d, a.times)) add(w, i, t, [], d); });
+    if (of(s, k).gained > (of(prev, k).gained || 0)) byPlayer('gain', k, (w, i, t) => { if (!t.by.nth || first) add(w, i, t, [], a.d); });
   }
   // Lifelink: each creature's damage is a gain of its own, in the turn the combat was in.
   if (a.gain && prev !== s) {
@@ -371,7 +363,9 @@ export function newTriggers(prev, s, db, a) {
     const had = newTurn ? 0 : of(prev, k).drew || 0, n = (of(s, k).drew || 0) - had, step = newTurn || a.t === 'SEAT_KEEP' ? 1 : 0;
     if (n > 0) byPlayer('draw', k, (w, i, t) => {
       const hits = t.by.nth ? t.by.nth.filter(x => x > had && x <= had + n).length : n - (t.by.notStep ? step : 0);
-      if (t.once) { if (hits > 0) for (const m of parts(hits, a.times)) add(w, i, t, [], m); } else for (let j = hits; j > 0; j--) add(w, i, t, []);
+      const from = items.length;
+      if (t.once) { if (hits > 0) add(w, i, t, [], hits); } else for (let j = hits; j > 0; j--) add(w, i, t, []);
+      if (newTurn) for (const x of items.slice(from)) x.next = true;             // after that turn's upkeep (stack.js)
     });
   }
   if (a.t === 'COUNTER' || (a.t === 'END_COMBAT' && a.counters)) {
@@ -382,11 +376,9 @@ export function newTriggers(prev, s, db, a) {
     });
     for (const { c: w, ts } of watch(false)) ts.forEach((t, i) => {
       if (t.when !== 'counter') return;
-      for (let e = 0, k = a.times || 1; e < k; e++) {
-      const hit = put.map(x => { const n = t.by.any ? x.all : x.p; return { c: x.c, n: n ? parts(n, k)[e] || 0 : 0 }; }).filter(x => x.n && (x.c.id === w.id ? !t.subj || t.subj.self || seen(w, x.c, t.subj) : t.subj && seen(w, x.c, t.subj)));
-      if (t.once) { if (hit.length) add(w, i, t, hit.map(x => x.c.id), hit.reduce((m, x) => m + x.n, 0)); continue; }
+      const hit = put.map(x => ({ c: x.c, n: t.by.any ? x.all : x.p })).filter(x => x.n && (x.c.id === w.id ? !t.subj || t.subj.self || seen(w, x.c, t.subj) : t.subj && seen(w, x.c, t.subj)));
+      if (t.once) { if (hit.length) add(w, i, t, hit.map(x => x.c.id), hit.reduce((m, x) => m + x.n, 0)); return; }
       for (const x of hit) for (let j = t.by.each ? x.n : 1; j > 0; j--) add(w, i, t, t.subj ? [x.c.id] : [], t.by.each ? 1 : x.n);
-      }
     });
   }
 
@@ -414,5 +406,5 @@ export function newTriggers(prev, s, db, a) {
   if ((s.sTurn || 1) > (prev.sTurn || 1)) turn('upkeep', true);
   if (s.phase === 'combat' && prev.phase !== 'combat') turn('combat', false);
   if (survivorsTurn(s) && s.step === 'combat' && prev.step !== 'combat') turn('combat', true);
-  return [...items.values()].filter(x => !x.owner || seatOf(s, x.owner));
+  return items.filter(x => !x.owner || seatOf(s, x.owner));
 }
