@@ -18,6 +18,8 @@
     <key>ROOMS_FILE</key><string>@DATA@/rooms.json</string>
     <key>IMAGE_CACHE_DIR</key><string>@DATA@/card-images</string>
     <key>IMAGE_CACHE_MAX_MB</key><string>5000</string>
+    <!-- Voice relay servers, from ice-servers.json in the data folder (docs/HOSTING.md); empty = the built-in default. -->
+    <key>ICE_SERVERS</key><string>@ICE@</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

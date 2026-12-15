@@ -146,7 +146,10 @@ test('server: disabled by default, enabled by IMAGE_CACHE_DIR', async () => {
   const run = async (env) => {
     const port = await new Promise(r => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
     const child = spawn('node', ['server.js'], { cwd: path.join(here, '../server'), env: { ...process.env, IMAGE_CACHE_DIR: '', ...env, PORT: port, ROOMS_FILE: path.join(tmp(), 'rooms.json') }, stdio: ['ignore', 'pipe', 'inherit'] });
-    await new Promise(r => child.stdout.on('data', d => String(d).includes('Horde Table on') && r()));
+    await new Promise((r, no) => {
+      child.stdout.on('data', d => String(d).includes('Horde Table on') && r());
+      child.on('exit', code => no(new Error(`the server didn't start (exit ${code}): run npm run build`)));
+    });
     try {
       const html = await (await fetch(`http://127.0.0.1:${port}/`)).text();
       const meta = html.match(/<meta name="images" content="(\w+)">/)?.[1];

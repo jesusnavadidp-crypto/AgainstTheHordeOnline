@@ -80,8 +80,8 @@ async function download() {
   const btn = $('#btn-prep');
   btn.textContent = 'Cancel'; btn.classList.add('busy');
   bar(0);
-  try { await navigator.storage?.persist?.(); } catch {}
-  await workerReady();   // ask the browser not to clear it when space runs low
+  try { await navigator.storage?.persist?.(); } catch {}   // ask the browser not to clear it when space runs low
+  await workerReady();
   let done = 0, failed = 0, total = 0, full = false;
   try {
     const ids = await allCards(signal);

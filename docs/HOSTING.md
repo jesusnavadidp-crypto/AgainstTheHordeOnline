@@ -7,7 +7,7 @@ An alternative to Render: run the server on an always-on Mac and publish it with
 - **Funnel** puts the game on the public internet at `https://<device>.<tailnet>.ts.net`. Friends need no Tailscale. (**Serve** is the same but tailnet-only: only people on your tailnet can open it.) Funnel is the one to use for friends.
 - The address is fixed by Tailscale: no custom domain. Public ports are only 443, 8443 and 10000.
 - Tailscale applies bandwidth limits to Funnel that you can't configure.
-- Funnel has no UDP. Voice chat (WebRTC) goes directly between players, not through Funnel, so it works when each pair can connect. If a pair can't, either both join your tailnet, or add a TURN server by setting the env `ICE_SERVERS` (a JSON list) in the plist.
+- Funnel has no UDP. Voice chat (WebRTC) goes directly between players, not through Funnel, so it works when each pair can connect. If a pair can't, either both join your tailnet, or add a TURN server: save its settings as a JSON list in `~/Library/Application Support/HordeTable/ice-servers.json` (the list replaces the built-in one, so include a STUN server too), then run `install.sh` again. Everyone in a room receives these settings, so use credentials meant for that.
 - Needs MagicDNS, HTTPS certificates and the `funnel` node attribute (all in the Tailscale admin console; Funnel's first use offers to switch them on).
 - On macOS install the **Standalone** Tailscale app from tailscale.com. The Mac App Store version doesn't support Funnel.
 

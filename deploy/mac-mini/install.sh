@@ -20,10 +20,12 @@ NODE="$(cd "$(dirname "$NODE")" && pwd -P)/$(basename "$NODE")"   # absolute: la
 
 # Fills the template; values go in through the environment and are XML-escaped, so spaces and & < > are safe.
 render() {
-  NODE="$NODE" REPO="$REPO" DATA="$DATA" LOGS="$LOGS" "$NODE" -e '
+  local ice=""
+  if [ -f "$DATA/ice-servers.json" ]; then ice="$(cat "$DATA/ice-servers.json")"; fi   # kept outside the plist, so a re-install keeps it
+  ICE="$ice" NODE="$NODE" REPO="$REPO" DATA="$DATA" LOGS="$LOGS" "$NODE" -e '
     const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     let t = require("fs").readFileSync(process.argv[1], "utf8");
-    for (const k of ["NODE", "REPO", "DATA", "LOGS"]) t = t.split("@" + k + "@").join(esc(process.env[k]));
+    for (const k of ["NODE", "REPO", "DATA", "LOGS", "ICE"]) t = t.split("@" + k + "@").join(esc(process.env[k]));
     process.stdout.write(t);
   ' "$HERE/$LABEL.plist.template"
 }
@@ -41,6 +43,7 @@ fi
 mkdir -p "$DATA/card-images" "$LOGS" "$AGENTS"
 PLIST="$AGENTS/$LABEL.plist"
 render > "$PLIST.new"
+chmod 600 "$PLIST.new"   # it can hold relay credentials
 plutil -lint "$PLIST.new" >/dev/null
 mv "$PLIST.new" "$PLIST"
 
