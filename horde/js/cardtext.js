@@ -4,7 +4,7 @@ import { signedPT } from './game.js';
 
 /* ---------- static +N/+N from card text ("Other Zombies you control get +1/+1") ---------- */
 // boosts(text) lists the bonuses a card's text gives while it's on the battlefield:
-// [{ p, t, other, who: 'you'|'all'|'opp', filter }]. `other`: not itself. `filter`: null (any creature) or a list
+// [{ p, t, other, who: 'you'|'all'|'opp', filter }], or { p, t, attached: true } for an Aura's or Equipment's. `other`: not itself. `filter`: null (any creature) or a list
 // of alternatives, each a list of atoms that must all hold: ['sub', typed, singular], ['token'], ['nontoken'],
 // ['color', 'W'] ('': colorless), ['type', 'artifact'], ['super', 'legendary']. Only plain, permanent statements count: anything
 // conditional, timed, triggered or activated, or about a qualifier it doesn't understand is skipped, and so is
@@ -83,6 +83,7 @@ function parseBoosts(text, name) {
     if (!m || !/^(?:and\b.*|,.*)?$/.test(m[4].trim())) continue;
     const cnt = per ? { per: per.per, on: per.on } : {};
     if (per && m[1] === '~') { out.push({ p: +m[2], t: +m[3], self: true, other: false, who: 'you', filter: null, ...cnt }); continue; }
+    if (!per && /^(?:equipped|enchanted) creature(?: has .+ and)?$/.test(m[1])) { out.push({ p: +m[2], t: +m[3], attached: true }); continue; }
     const subs = m[1].split(/(?<=\bcontrols?) and /).map(parseSubject);
     // Who gets it isn't understood ("of the chosen type"): its numbers are still right for the card's own setting (BOOST).
     if (subs.includes(null)) { if (per?.on === 'src') out.nums ||= { p: +m[2], t: +m[3], ...cnt }; continue; }
@@ -105,41 +106,93 @@ export function describeBoost(b) {
   const per = b.n !== undefined ? ` (${b.n} counter${b.n === 1 ? '' : 's'})`
     : b.per ? ` for each ${{ plus: '+1/+1 counter', minus: '−1/−1 counter' }[b.per] || 'counter'} on it` : '';
   if (b.self) return `${signedPT(b.p, b.t)} to itself${per}`;
+  if (b.attached) return `${signedPT(b.p, b.t)} to the creature it's attached to`;
   const what = b.filter ? b.filter.map(alt => alt.map(atom).join(' ')).join(' and ') : 'creatures';
   return `${signedPT(b.p, b.t)} to ${b.other ? 'other ' : ''}${what}${b.who === 'you' ? ' you control' : b.who === 'opp' ? ' your opponents control' : ''}${per}`;
 }
 
-/* ---------- haste from other cards ("Creatures you control have haste") ---------- */
-// hasteGrants(text) lists who a card gives haste while it's on the battlefield: boosts() subjects ({ other, who, filter }),
-// { attached: true } (Equipment, Auras), or with `entering` ("Whenever a creature you control enters, it gains haste").
-// As with boosts, conditional, activated and one-shot text is skipped: the Haste switches cover those.
-const hasteCache = new Map();
-function parseHaste(text) {
+/* ---------- keyword abilities ---------- */
+// A line that is only keywords ("Flying, first strike, protection from black") against a sentence that names some ("Creatures you
+// control have flying, first strike, and trample").
+const SENTENCE = /\b(?:has|have|gains?|gets?|loses?|is|are|can|can't|you|creatures?|when|whenever|if|as|at|until|target|each|choose|with|all|other)\b|[:"•]/;
+const plain = text => text.replace(/\([^)]*\)/g, '').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/"[^"]*"/g, '');
+const NO_KWS = Object.freeze(new Set()), kwCache = new Map();
+/** The keywords a card has by its own keyword lines, in lower case ("toxic 2" with its number). Not those it gives to others, nor
+ * a level's or a station's. */
+export function ownKeywords(text) {
+  if (!text) return NO_KWS;
+  let r = kwCache.get(text);
+  if (r) return r;
+  r = new Set();
+  for (const line of plain(text).toLowerCase().split('\n')) {
+    const l = line.trim().replace(/\.$/, '');
+    if (/^level \d/.test(l)) break;
+    if (!l || SENTENCE.test(l.replace(/\b(protection|hexproof) from [^,;]*/g, '$1'))) continue;
+    for (const x of l.split(/[,;]/)) r.add(x.trim());
+  }
+  kwCache.set(text, r);
+  return r;
+}
+
+// kwGrants(text) lists the keywords a card gives while it's on the battlefield: boosts() subjects with `kw` ({ kw, other, who,
+// filter }), { attached: true } (Equipment, Auras) or { self: true }; `turn`: only during its controller's turn, `attacking`: only
+// attackers, `plus`: only creatures with a +1/+1 counter; `entering` (haste only): "Whenever a creature you control enters, it
+// gains haste". As with boosts, other conditions, activated and one-shot text are skipped: the switches cover those.
+const GIVEN = new Set(['flying', 'reach', 'menace', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'indestructible', 'infect',
+  'wither', 'vigilance', 'haste', 'defender']);
+const grantCache = new Map();
+function parseGrants(text) {
   const out = [];
-  const t = text.replace(/\([^)]*\)/g, '').replace(/"[^"]*"/g, '').replace(/[’]/g, "'");
-  for (const line of t.split(/\n|(?<=[.!?])\s+/)) {
-    const l = line.trim().replace(/\.$/, '').toLowerCase();
-    if (!/\bhaste\b/.test(l) || /:|\b(if|unless|as long as|may|pay|instead|chosen|target|loses?|during)\b/.test(l)) continue;
+  for (const line of plain(text).split(/\n|(?<=[.!?])\s+/)) {
+    let l = line.trim().replace(/\.$/, '').toLowerCase();
+    const turn = /^during your turn, | during your turn$/.test(l);
+    if (turn) l = l.replace(/^during your turn, | during your turn$/, '');
+    if (/:|\b(if|unless|as long as|may|pay|instead|chosen|target|loses?|during)\b/.test(l)) continue;
     const e = l.match(/^whenever (.+?) enters?(?: the battlefield)?( under your control)?, (?:it|they|that creature|those creatures)\b.*\bgains? (?:.+ )?haste\b/);
     if (e) {
       const h = e[1].replace(/^.+ or another /, 'each ').replace(/^another /, 'each other ').replace(/^one or more (other )?/, 'all $1').replace(/^an? /, 'each ');
       const x = parseSubject(h + (e[2] ? ' you control' : ''));
-      if (x) out.push({ ...x, entering: true });
+      if (x) out.push({ kw: 'haste', ...x, entering: true });
       continue;
     }
-    const m = l.match(/^(.+?) (?:gets? [+-]\d+\/[+-]\d+,? and )?(?:has|have) (?:.+ )?haste\b/);
+    const m = l.match(/^(.+?) (?:gets? [+-]\d+\/[+-]\d+,? (?:and )?)?(?:has|have) (.+)$/);
     if (!m || /^(when|whenever|at|until)\b/.test(l)) continue;
-    if (/^(equipped|enchanted) creature$/.test(m[1])) { out.push({ attached: true }); continue; }
-    const subs = m[1].split(/(?<=\bcontrols?) and /).map(parseSubject);
-    if (!subs.includes(null)) out.push(...subs);
+    const kws = m[2].split(/,? and |, /).map(x => x.trim().replace(/^(?:has|have) /, '')).filter(x => GIVEN.has(x));
+    if (!kws.length) continue;
+    let who = m[1];
+    const more = { ...(turn && { turn }) };
+    if (/^(other )?attacking /.test(who)) { more.attacking = true; who = who.replace('attacking ', ''); }
+    if (/ with a \+1\/\+1 counter on (?:it|them)$/.test(who)) { more.plus = true; who = who.replace(/ with a \+1\/\+1 counter on (?:it|them)$/, ''); }
+    const subs = /^(?:equipped|enchanted) creature$/.test(who) ? [{ attached: true }] : who === 'this creature' ? [{ self: true, other: false, who: 'you', filter: null }]
+      : who.split(/(?<=\bcontrols?) and /).map(parseSubject);
+    if (!subs.includes(null)) for (const kw of kws) out.push(...subs.map(x => ({ kw, ...x, ...more })));
   }
   return out;
 }
-export function hasteGrants(text) {
-  if (!text || !/haste/i.test(text)) return NO_BOOSTS;
-  let r = hasteCache.get(text);
-  if (!r) hasteCache.set(text, r = parseHaste(text));
+export function kwGrants(text) {
+  if (!text || !/\b(?:ha(?:s|ve)|gains?)\b/i.test(text)) return NO_BOOSTS;
+  let r = grantCache.get(text);
+  if (!r) grantCache.set(text, r = parseGrants(text));
   return r;
+}
+
+/* ---------- entering tapped ---------- */
+const tapCache = new Map();
+/** What a card makes enter tapped ("Creatures and nonbasic lands your opponents control enter tapped"): [{ who: 'you' | 'opp' |
+ * 'all', type, word }], `type` 'permanent' for any, `word` a condition on it ('nonbasic', 'snow', 'non-phyrexian') or ''. Only plain
+ * statements: not "this turn", nor with "as long as". */
+export function entersTappedRules(text) {
+  if (!text || !/ enter (?:the battlefield )?tapped/i.test(text)) return NO_BOOSTS;
+  let out = tapCache.get(text);
+  if (out) return out;
+  out = [];
+  for (const line of plain(text).toLowerCase().split('\n')) {
+    const m = line.trim().match(/^(?:[^—•|]{1,40} — )?([a-z, -]+?)( your opponents control| you control)? enter (?:the battlefield )?tapped\.?$/);
+    const kinds = m && m[1].split(/,? and |, /).map(x => x.match(/^(?:(nonbasic|basic|snow|non-[a-z]+) )?(creature|artifact|land|enchantment|planeswalker|permanent)s$/));
+    if (kinds && !kinds.includes(null)) for (const k of kinds) out.push({ who: !m[2] ? 'all' : / you /.test(m[2]) ? 'you' : 'opp', type: k[2], word: k[1] || '' });
+  }
+  tapCache.set(text, out);
+  return out;
 }
 
 /* ---------- maximum hand size ---------- */

@@ -20,10 +20,10 @@ const pile = p => plain(p) && Object.keys(p).every(k => ['ids', 'to', 'pos'].inc
   && DIG_TO.includes(p.to) && (p.to === 'library' ? p.pos === 'top' || p.pos === 'bottom' : p.pos === undefined);
 const piles = v => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(pile) && v.reduce((n, p) => n + p.ids.length, 0) <= 5000;
 const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end', 'tokens', 'gain', 'draw', 'sacrifice', 'counter'];
-const TODO_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part'];
+const TODO_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part', 'one', 'cap'];
 // A line for the To do tab (see triggers.js).
 const todo = x => plain(x) && Object.keys(x).every(k => TODO_KEYS.includes(k)) && str(x.ref, 64) && str(x.name, 200) && CAUSES.includes(x.when)
-  && int(x.i, 0, 50) && seatId(x.owner) && (x.flipped === undefined || bool(x.flipped)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
+  && int(x.i, 0, 50) && seatId(x.owner) && (x.flipped === undefined || bool(x.flipped)) && (x.one === undefined || bool(x.one)) && (x.cap === undefined || str(x.cap, 60)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
   && (x.of === undefined || (idList(x.of) && x.of.length <= 500))
   && (x.amt === undefined || int(x.amt, 1, 99999)) && (x.part === undefined || x.part === '' || seatId(x.part));
 // Keywords a PUMP may give until end of turn.
@@ -36,9 +36,14 @@ const entry = e => e && typeof e === 'object' && str(e.ref, 64) && str(e.name, 2
 // Far enough to go from one end to the other at once.
 const modBy = (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -2 * MOD_MAX, 2 * MOD_MAX);
 
+// [[card, number]], at most a few per creature in a very big combat.
+const pairs = v => Array.isArray(v) && v.length <= 2000 && v.every(x => Array.isArray(x) && cardId(x[0]) && num(x[1]));
+
 // What each field must look like in any action that has it.
 const FIELDS = {
   d: num, damage: num, poison: num,
+  eot: (v, a) => bool(v) && a.t === 'TAKE',                                   // until end of turn
+  flipped: bool, times: v => int(v, 1, 500),                                     // `times`: how many events it is (triggers.js)
   sac: (v, a) => bool(v) && a.t === 'MOVE' && a.to === 'graveyard',
   dp: modBy, dt: modBy,
   v: (v, a) => num(v) || bool(v) || (a.t === 'SIDE_KW' && v === null),          // null: Auto
@@ -54,7 +59,7 @@ const FIELDS = {
   items: v => Array.isArray(v) && v.length >= 1 && v.length <= 60 && v.every(todo),
   piles, title: v => str(v, 60), open: bool,
   entries: v => Array.isArray(v) && v.length <= 400 && v.every(entry),
-  counters: v => Array.isArray(v) && v.length <= 200 && v.every(x => Array.isArray(x) && cardId(x[0]) && num(x[1])),
+  counters: pairs, gain: (v, a) => ['END_COMBAT', 'SURVIVOR_ATTACK'].includes(a.t) && pairs(v),
 };
 
 // Every action, with what it can't do without (FIELDS has already checked the fields it has).

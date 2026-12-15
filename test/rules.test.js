@@ -115,9 +115,9 @@ test('combat strikes: what each attacker deals, in order, adding up to the total
 });
 
 test('keywords are read from the keyword line only', () => {
-  assert.ok(keywords(db, { ref: 'golem' }).deathtouch);
-  assert.ok(!keywords({ x: cr(1, 1, 'Whenever a creature with deathtouch dies, draw a card.') }, { ref: 'x' }).deathtouch);
-  assert.equal(keywords(db, { ref: 'toxic' }).toxic, 2);
+  assert.ok(keywords(game([]), db, { ref: 'golem' }).deathtouch);
+  assert.ok(!keywords(game([]), { x: cr(1, 1, 'Whenever a creature with deathtouch dies, draw a card.') }, { ref: 'x' }).deathtouch);
+  assert.equal(keywords(game([]), db, { ref: 'toxic' }).toxic, 2);
 });
 
 test('double-faced cards: the front face, or the back once transformed', () => {
@@ -140,7 +140,7 @@ test('a face-down card (not double-faced) is a nameless 2/2 with no text or abil
   assert.ok(!isFaceDown(db, { ref: 'wolf', flipped: true }), 'a transformed double-faced card is face up');
   assert.ok(!hasKw(db, c, 'vigilance'));
   assert.ok(!vigilant(game([]), db, c));
-  assert.deepEqual(keywords(db, { ref: 'golem', flipped: true }), keywords(db, { ref: 'zombie' }));
+  assert.deepEqual(keywords(game([]), db, { ref: 'golem', flipped: true }), keywords(game([]), db, { ref: 'zombie' }));
   assert.deepEqual(power(game([]), db, { ...c, counters: 1 }), { p: 3, t: 3, raw: true });
   assert.equal(autoLane(db, { ref: 'forest', flipped: true }), 'cre');
   assert.ok(!isWalker(db, { ref: 'jace', flipped: true }));

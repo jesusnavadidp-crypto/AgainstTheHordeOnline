@@ -3,9 +3,11 @@
 
 export const PILES = ['library', 'graveyard', 'exile'];
 // Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
-export const KW_TOGGLES = ['vigilance', 'haste', 'defender', 'menace'];
-/** Whether a switchable ability means anything for a card of this owner: Menace only matters on the Horde's attackers (the Horde never blocks). */
-export const kwForSide = (kw, owner) => kw !== 'menace' || !owner;
+export const KW_TOGGLES = ['flying', 'reach', 'menace', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'indestructible', 'infect', 'wither',
+  'vigilance', 'haste', 'defender'];
+/** Whether a switchable ability means anything for a card of this owner. The Horde never blocks: Menace and Trample only matter
+ * on its attackers, and Reach on the Survivors' blockers. Its Lifelink needs a Horde life total (`s`: the game). */
+export const kwForSide = (kw, owner, s) => (owner ? kw !== 'menace' && kw !== 'trample' : kw !== 'reach' && (kw !== 'lifelink' || s?.hordeLife != null));
 /** The creatures blocking attacker `c`, in order: `blockedBy` first, then `blockedAlso` (absent in old states). */
 export const blockersOf = c => [c.blockedBy, ...(c.blockedAlso || [])].filter(x => x != null);
 /** A bonus as written on a card: "+1/+1", "-2/+0". */
@@ -52,6 +54,7 @@ function migrate(s) {
   s.sTurn ||= 1;
   s.areas ||= {};
   s.nextArea ||= 1;
+  s.fired ||= null;                    // "triggers only once each turn": what did, this turn
   s.todo ||= [];                       // triggered abilities waiting in the To do tab
   s.nextTodo ||= 1;
   s.overkill ??= null;                 // damage past the Horde's last card (null: it isn't beaten by damage)
@@ -104,7 +107,7 @@ export function initState({ deck, entries, opts }) {
     seats: {}, sTurn: 1,        // sTurn counts Survivor turns (setup ones included), for summoning sickness
     areas: {}, nextArea: 1,     // drop areas (see areasOf)
     overkill: null,             // see hordeHp
-    todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
+    fired: null, todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
     log: [], nextId: 1, startSize: entries.length,
   };
   if (opts.haste) s.sideKw = { haste: true };        // the Horde's Haste starts Active (the Abilities tab changes it)
@@ -172,7 +175,48 @@ function dropBlocker(s, aid, bid) {
 }
 // A turn ends: "until end of turn" bonuses wear off, and what still waited in the To do tab has passed.
 // `next`: the Horde's turn follows the Survivors' at once, so what their end step set off stays for it.
+// Life from lifelink: [[card, damage it dealt]]. For a Survivor's creature the shared life, for the Horde's its own, if it has any.
+function lifelink(s, gain) {
+  const by = new Map();
+  for (const [id, n] of gain || []) {
+    const c = s.cards[id], seat = c?.owner && seatOf(s, c.owner);
+    if (!c || !(n > 0) || (c.owner ? !seat : s.hordeLife == null)) continue;
+    if (seat) s.life += n; else s.hordeLife += n;
+    (seat || s).gained = ((seat || s).gained || 0) + 1;
+    const who = seat ? seat.name : 'The Horde';
+    by.set(who, (by.get(who) || 0) + n);
+  }
+  for (const [who, n] of by) log(s, `${who} ${who === 'You' ? 'gain' : 'gains'} ${n} life (lifelink).`);
+}
+// Card `id` to the side of seat `side` (null: the Horde), keeping whose it is in `orig`.
+function changeSides(s, id, side, to = 'battlefield') {
+  const c = s.cards[id], was = zoneOf(s, id);
+  if (c.orig === undefined) c.orig = c.owner || null;                      // null: the Horde owns it
+  c.owner = side || undefined;
+  if ((c.orig || null) === (c.owner || null)) c.orig = undefined;           // back with its owner
+  if (was !== 'battlefield') { put(s, id, to); return; }
+  detach(s, id);                                                            // a change of control
+  if (c.blocking) dropBlocker(s, c.blocking, id);
+  freeBlockers(s, c);
+  c.attacking = false; c.blocked = false; c.blocking = null; c.lane = null;
+  homeOf(s, c).battlefield.push(id);
+  arrive(s, c);
+}
+// Cards taken "until end of turn" go back to who had them (`c.back`; null: the Horde).
+function giveBack(s) {
+  const by = new Map();
+  for (const id in s.cards) {
+    const c = s.cards[id], to = c.back;
+    if (to === undefined) continue;
+    delete c.back;
+    if (zoneOf(s, c.id) !== 'battlefield' || (to && !seatOf(s, to))) continue;
+    changeSides(s, c.id, to);
+    by.set(to, [...(by.get(to) || []), c.id]);
+  }
+  for (const [to, ids] of by) log(s, `${names(s, ids)} ${ids.length > 1 ? 'go' : 'goes'} back to ${to ? seatName(s, to) : 'the Horde'}.`);
+}
 function turnOver(s, next = false) {
+  giveBack(s);
   for (const id in s.cards) delete s.cards[id].eot;
   for (const o of [s, ...Object.values(s.seats || {})]) { delete o.drew; delete o.gained; }
   s.todo = next ? s.todo.filter(x => x.when === 'end') : [];
@@ -181,7 +225,7 @@ export const TODO_MAX = 60;
 // How far a +N/+N set by hand can go (a Survivor's bonus, the Horde's, until end of turn), either way.
 export const MOD_MAX = 9999;
 const addMod = (v, d) => Math.max(-MOD_MAX, Math.min(MOD_MAX, (v || 0) + (Number.isInteger(d) ? d : 0)));
-const sameTodo = (x, y) => ['ref', 'when', 'i', 'owner', 'part'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
+const sameTodo = (x, y) => !x.one && !y.one && ['ref', 'when', 'i', 'owner', 'part'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
 // Start of a Survivor turn: everyone untaps and draws a card.
 function survivorsUpkeep(s) {
   s.sTurn = (s.sTurn || 1) + 1;
@@ -233,6 +277,7 @@ function put(s, id, to, pos) {
     if (!(playFrom(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
   }
   if (to !== 'battlefield') {
+    delete c.back;
     // Leaving the battlefield: it falls off what it was attached to, and what was attached to it
     // falls off too (Auras go to the graveyard with it, Equipment stays).
     if (from === 'battlefield' || c.attachedTo) {
@@ -462,6 +507,7 @@ export function reduce(s0, a) {
       // Results of blocks, worked out by the client that knows the cards' power and toughness:
       // counters: [[id, delta]] (infect / wither), kill: [ids] that die.
       for (const [id, d] of a.counters || []) if (s.cards[id]) s.cards[id].counters += d;
+      lifelink(s, a.gain);                                          // before anything that dies is gone
       const dead = (a.kill || []).filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
       if (dead.length) log(s, `Dies in combat: ${names(s, dead)}.`);
       for (const id of dead) put(s, id, 'graveyard');
@@ -611,22 +657,13 @@ export function reduce(s0, a) {
       if (!ids.length) break;
       const label = names(s, ids);
       for (const id of ids) {
-        const c = s.cards[id];
-        const was = zoneOf(s, id);
-        if (c.orig === undefined) c.orig = c.owner || null;                      // null: the Horde owns it
-        c.owner = side || undefined;
-        if ((c.orig || null) === (c.owner || null)) c.orig = undefined;           // back with its owner
-        if (was === 'battlefield') {                                              // a change of control
-          detach(s, id);
-          if (c.blocking) dropBlocker(s, c.blocking, id);
-          freeBlockers(s, c);
-          c.attacking = false; c.blocked = false; c.blocking = null; c.lane = null;
-          homeOf(s, c).battlefield.push(id);
-          arrive(s, c);
-        } else put(s, id, a.to);
+        const c = s.cards[id], had = c.owner || null, kept = c.back;
+        delete c.back;                                                            // a new controller, for good…
+        changeSides(s, id, side, a.to);
+        if (a.eot && zoneOf(s, id) === 'battlefield' && kept !== side) c.back = kept === undefined ? had : kept;      // …or until end of turn
       }
       const who = side ? seatName(s, side) : 'The Horde';
-      log(s, `${who} gains control of ${label}.`);
+      log(s, `${who} gains control of ${label}${a.eot ? ' until end of turn' : ''}.`);
       break;
     }
     case 'AREA': {
@@ -686,6 +723,8 @@ export function reduce(s0, a) {
         const c = s.cards[id] = mkCard(id, { ref: a.ref, name: a.name, type: 'token', creature: a.creature }, owner);
         arrive(s, c);
         c.tapped = !!a.tapped; c.attacking = attacking;
+        if (a.flipped) c.flipped = true;                                                             // its other face
+        if (s.cards[a.host] && zoneOf(s, a.host) === 'battlefield') { c.attachedTo = a.host; c.aura = true; }       // a Role, made on a creature
         bf.push(id);
       }
       log(s, `Created ${a.n}× ${a.name} for ${owner ? seatName(s, owner) : 'the Horde'}${attacking ? ', attacking' : a.tapped ? ', tapped' : ''}.`);
@@ -815,6 +854,7 @@ export function reduce(s0, a) {
       for (const id of a.tap || []) if (s.cards[id]?.owner) s.cards[id].tapped = true;
       if (survivorsTurn(s)) s.step = 'main2';
       if (ids.length) log(s, `Survivors attack the Horde with ${names(s, ids)} for ${a.damage}.`);
+      lifelink(s, a.gain);
       return reduce(s, { t: 'DAMAGE_HORDE', n: Math.max(0, a.damage | 0) });
     }
     case 'GY_TO_LIBRARY': {
@@ -936,7 +976,14 @@ export function reduce(s0, a) {
     }
     case 'TRIGGER': {
       // Triggered abilities for the To do tab. The same one again before it's dealt with counts up on its line.
-      for (const x of a.items || []) {
+      for (let x of a.items || []) {
+        if (x.cap) {                                        // "only once each turn": not the cards that already did, this turn
+          if (s.fired?.turn !== x.cap) s.fired = { turn: x.cap, keys: [] };
+          const key = id => [id, x.when, x.i, x.part ?? '-'].join('|'), srcs = [...new Set(x.srcs)].filter(id => !s.fired.keys.includes(key(id)));
+          if (!srcs.length) continue;
+          s.fired.keys = [...s.fired.keys, ...srcs.map(key)].slice(-1000);
+          x = { ...x, srcs };
+        }
         const old = s.todo.find(y => sameTodo(x, y));
         if (old) {
           old.srcs = [...old.srcs, ...x.srcs].slice(0, 200);

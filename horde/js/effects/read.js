@@ -1,0 +1,296 @@
+// Card text → steps. readEffects() reads an effect, readModes() a "choose one —". New wordings: an entry in PATTERNS.
+import { PUMP_KW } from '../actions.js';
+import { abilityByKey, readAbilities } from '../abilities.js';
+import { AMT, COLORS, NOT_COUNTERS, NUMW, WORDS, isKw, esc } from './words.js';
+import { amount, bonus, neg } from './amounts.js';
+import { parseGroup } from './groups.js';
+
+/* ---------- reading the text ---------- */
+// Players: "you", "each opponent"… ('opp': the other side; the Survivors are one side; 'that': thatPlayer()).
+const PLAYER = /^(you|each opponent|each of your opponents|your opponents|target opponent|an opponent|each other player|the defending player|defending player|that player|that source's controller|each player|target player) /i;
+const whoOf = w => (w = w.toLowerCase()) === 'you' ? 'you' : w === 'each player' ? 'each' : w === 'that player' ? 'that' : 'opp';
+const everyOne = w => /^(?:each|your opponents)/i.test(w);      // each of them does it, not one
+const SELF = /^(?:~|this creature|him|her)$/i, OF = /^(?:it|that creature|that token|that permanent|them|those creatures|those tokens)$/i;
+const PLAYERS = { 'each opponent': 'opp', 'target opponent': 'opp', 'an opponent': 'opp', 'defending player': 'opp', 'the defending player': 'opp', 'that player': 'that',
+  'target opponent or planeswalker': 'opp', 'target player or planeswalker': 'opp', 'any target': 'opp', 'each other player': 'opp', 'each player': 'each', you: 'you', 'target player': 'opp' };
+// What a step acts on: the card ('self'), the creature that caused it ('of'), or a group.
+// "it" after the effect made a token is that token: not the card that caused it.
+const onWhat = (t, ctx) => SELF.test(t) ? 'self' : OF.test(t) ? (ctx.made ? null : 'of') : /\btarget\b/i.test(t) ? targetOf(t) : parseGroup(t);
+// "target creature you control", "up to two target creatures": { pick: which cards qualify, n, upTo }.
+function targetOf(t) {
+  const m = t.match(new RegExp(`^(up to )?(?:(another|one|two|three|four|five|six|seven|eight)(?: other)? )?target (.+)$`, 'i'));
+  if (!m) return null;
+  const n = NUMW[m[2]?.toLowerCase()] || 1, on = parseGroup(`${n > 1 ? 'all' : 'each'} ${/^another$/i.test(m[2] || '') ? 'other ' : ''}${m[3]}`);
+  return on && { pick: on, n, ...(m[1] && { upTo: true }) };
+}
+// A step on a target becomes "choose the cards, then do this to them".
+const aimed = step => (step.on?.pick ? { do: 'pick', on: step.on.pick, n: step.on.n, ...(step.on.upTo && { upTo: true }), then: { ...step, on: undefined } } : step);
+// "sacrifices two permanents", "discards a card": a player chooses among their own.
+const own = (act, who, ctx, n, on) => ({ do: 'pick', who, n, ...(ctx.all && who !== 'you' && { each: true }), ...(on ? { on: { ...on, who: 'you' } } : { hand: true }), then: { do: act } });
+// "Each player" chooses side by side: the card's own side, then the other.
+const bySide = (who, f) => (who === 'each' ? [f('you'), f('opp')] : [f(who)]);
+const kwList = w => { const l = w.toLowerCase().split(/,? and |, /).map(x => x.trim()); return l.every(k => PUMP_KW.includes(k)) ? l : null; };
+
+// One token ("two 2/2 black Zombie creature tokens", "a Treasure token", "a token that's a copy of ~").
+function tokenPart(part, ctx) {
+  let p = part.trim();
+  const cp = p.match(new RegExp(`^${AMT} tokens? that(?:'s| is| are) (?:a )?cop(?:y|ies) of ~$`, 'i'));
+  if (cp) { const n = amount(cp[1], ctx); return n === undefined ? null : { do: 'copy', n }; }
+  const m = p.match(new RegExp(`^(a number of|${AMT.slice(1, -1)}) (.+)$`, 'i'));
+  if (!m) return null;
+  let n, rest = m[2], name = null;
+  if (/^a number of$/i.test(m[1])) {
+    const eq = rest.match(/^(.+?) equal to (.+)$/i);
+    if (!eq) return null;
+    n = { x: eq[2].toLowerCase() }; rest = eq[1];
+  } else if ((n = amount(m[1], ctx)) === undefined) return null;
+  let tapped = false, attacking = false;
+  for (let again = true; again;) {
+    again = false;
+    const t = rest.match(/\s+(?:that(?:'s| is| are) |and are )?(tapped and attacking|tapped|attacking)$/i);
+    if (t) { tapped ||= /tapped/i.test(t[1]); attacking ||= /attacking/i.test(t[1]); rest = rest.slice(0, t.index); again = true; }
+    const nm = rest.match(/\s+named (.+)$/i);
+    if (nm) { name = nm[1].trim(); rest = rest.slice(0, nm.index); again = true; }
+    const w = rest.match(/\s+(?:with|that has|that have|and has|and have) ((?:<q>|[a-z ]+?)(?: \d+)?(?:(?:,| and) (?:<q>|[a-z ]+?))*)$/i);
+    if (w) {
+      if (!w[1].split(/,? and |, /).every(k => k === '<q>' || isKw(k.trim().toLowerCase()))) return null;
+      rest = rest.slice(0, w.index); again = true;
+    }
+  }
+  if (!/\stokens?$/i.test(rest)) return null;
+  let desc = rest.replace(/\s+tokens?$/i, '');
+  if (/^tapped /i.test(desc)) { tapped = true; desc = desc.slice(7); }
+  const pt = desc.match(/^(\d+|x)\/(\d+|x) /i);
+  if (pt) desc = desc.slice(pt[0].length);
+  let colors = null; const nameWords = [];
+  for (const w of desc.split(/\s+/)) {
+    const lw = w.toLowerCase();
+    if (lw in COLORS) colors = (colors || '') + COLORS[lw];
+    else if (lw === 'and' && colors !== null && !nameWords.length) continue;
+    else if (['creature', 'artifact', 'enchantment', 'legendary', 'snow'].includes(lw)) continue;
+    else if (/^(?:[A-Z][A-Za-z'-]*|~)$/.test(w)) nameWords.push(w);      // (a card named like its token: "~")
+    else return null;
+  }
+  name = (name || nameWords.join(' ')).replace(/~/g, ctx.short);
+  if (!name) return null;
+  if (pt && (pt[1] === 'x' || pt[2] === 'x')) ctx.check = true;      // as big as something counted: the token card can't say
+  const step = { do: 'token', n, name, p: pt && /^\d+$/.test(pt[1]) ? +pt[1] : null, t: pt && /^\d+$/.test(pt[2]) ? +pt[2] : null };
+  if (colors !== null) step.colors = colors;
+  if (tapped) step.tapped = true;
+  if (attacking) step.attacking = true;
+  return step;
+}
+function create(rest, ctx) {
+  const parts = rest.split(new RegExp(`,? and (?=(?:an? |x |\\d+ |(?:${WORDS}) |that many ))`, 'i'));
+  if (parts.length > 1 && ctx.each) return null;
+  const steps = parts.map(p => tokenPart(p, ctx));
+  return steps.includes(null) ? null : steps;
+}
+
+const ok = (...steps) => steps;
+const noop = () => [];
+// [pattern, builder, anyone]: the pattern is matched against one clause with its subject cut off; the builder returns
+// steps (an empty list: understood, nothing to do) or null. `anyone`: the subject may be a player other than "you".
+// (m: the match, ctx: the effect so far, who: the subject.) New kinds of text go here.
+const PATTERNS = [
+  [new RegExp(`^(lose|gain)s? ${AMT} life$`, 'i'), (m, ctx, who) => {
+    const v = amount(m[2], ctx);
+    return v === undefined ? null : ok({ do: 'life', who, n: /^lose/i.test(m[1]) ? neg(v) : v });
+  }, true],
+  [/^(lose|gain)s? life equal to (.+)$/i, (m, ctx, who) => ok({ do: 'life', who, n: /^lose/i.test(m[1]) ? { x: '-1 times ' + m[2].toLowerCase() } : { x: m[2].toLowerCase() } }), true],
+  [new RegExp(`^(?:~|it) deals? (?:${AMT} damage|damage equal to (.+?)) to (.+)$`, 'i'), (m, ctx) => dealt(m[1] ? amount(m[1], ctx) : { x: m[2].toLowerCase() }, m[3]), false],
+  [/^(?:~|it) deals? damage to (.+?) equal to (.+)$/i, (m) => dealt({ x: m[2].toLowerCase() }, m[1]), false],
+  [new RegExp(`^gets? ${AMT} poison counters?$`, 'i'), (m, ctx, who) => { const v = amount(m[1], ctx); return v === undefined ? null : ok({ do: 'poison', who, n: v }); }, true],
+  [new RegExp(`^draws? ${AMT} cards?$`, 'i'), (m, ctx, who) => { const v = amount(m[1], ctx); return v === undefined ? null : ok({ do: 'draw', who, n: v }); }, true],
+  [/^draws? cards equal to (.+)$/i, (m, ctx, who) => ok({ do: 'draw', who, n: { x: m[1].toLowerCase() } }), true],
+  [new RegExp(`^mills? ${AMT} cards?$`, 'i'), (m, ctx, who) => { const v = amount(m[1], ctx); return v === undefined ? null : ok({ do: 'mill', who, n: v }); }, true],
+  [new RegExp(`^put ${AMT} (\\+1/\\+1|-1/-1|[a-z]+) counters? on (.+)$`, 'i'), (m, ctx) => {
+    const v = amount(m[1], ctx), kind = m[2].toLowerCase(), on = onWhat(m[3], ctx);
+    if (v === undefined || !on || NOT_COUNTERS.includes(kind)) return null;
+    return ok(aimed(kind === '-1/-1' ? { do: 'counters', on, n: neg(v), kind: '' } : kind === '+1/+1' ? { do: 'counters', on, n: v, kind: '' }
+      : { do: 'counters', on, n: v, kind: 'generic', word: kind }));
+  }, false],
+  [new RegExp(`^(.+?) gets? ([+-]\\d+|[+-]x)/([+-]\\d+|[+-]x)(?: and (?:gains?|has|have) (.+?))?( until end of turn)?$`, 'i'), (m, ctx) => {
+    if (!m[5] && !ctx.eot) return null;
+    const on = onWhat(m[1], ctx), p = bonus(m[2], ctx), t = bonus(m[3], ctx), kw = m[4] ? kwList(m[4]) : [];
+    return !on || p === undefined || t === undefined || !kw ? null : ok(aimed({ do: 'pump', on, p, t, kw }));
+  }, false],
+  [new RegExp(`^(.+?) (?:gains?|have|has) (.+?) and gets? ([+-]\\d+|[+-]x)/([+-]\\d+|[+-]x)( until end of turn)?$`, 'i'), (m, ctx) => {
+    if (!m[5] && !ctx.eot) return null;
+    const on = onWhat(m[1], ctx), p = bonus(m[3], ctx), t = bonus(m[4], ctx), kw = kwList(m[2]);
+    return !on || p === undefined || t === undefined || !kw ? null : ok(aimed({ do: 'pump', on, p, t, kw }));
+  }, false],
+  [/^(.+?) (?:gains?|have|has) (.+?) until end of turn$/i, (m, ctx) => {
+    const on = onWhat(m[1], ctx), kw = kwList(m[2]);
+    return !on || !kw ? null : ok(aimed({ do: 'pump', on, p: 0, t: 0, kw }));
+  }, false],
+  [/^(destroy|exile|tap) (all|each|every) (.+)$/i, (m) => { const on = parseGroup(`${m[2]} ${m[3]}`); return on ? ok({ do: m[1].toLowerCase(), on }) : null; }, false],
+  [/^(destroy|exile|tap) ((?:up to )?.*\btarget .+?)( until ~ leaves the battlefield)?$/i, (m, ctx) => {
+    const on = targetOf(m[2]);
+    if (m[3]) ctx.check = true;                        // it comes back later: the players see to that
+    return on && ok(aimed({ do: m[1].toLowerCase(), on }));
+  }, false],
+  [/^return ((?:up to )?.*\btarget .+?) to (?:their|its) owners?'?s? hands?$/i, (m) => { const on = targetOf(m[1]); return on && ok(aimed({ do: 'bounce', on })); }, false],
+  [/^(?:~|it) fights (.*\btarget .+)$/i, (m) => { const on = targetOf(m[1]); return on && ok(aimed({ do: 'fight', on })); }, false],
+  [new RegExp(`^(sacrifice|exile)s? (another|${AMT.slice(1)} (.+?)(?: (?:they|you) control)?(?: of (?:their|your) choice)?$`, 'i'), (m, ctx, who) => {
+    if (/^exile/i.test(m[1]) && !/ (?:they|you) control/i.test(m[0])) return null;
+    const other = /^another$/i.test(m[2]), n = other ? 1 : amount(m[2], ctx), on = parseGroup(`${typeof n === 'number' && n > 1 || n?.x ? 'all' : 'each'} ${other ? 'other ' : ''}${m[3]}`);
+    return n === undefined || !on ? null : bySide(who, w => own(/^exile/i.test(m[1]) ? 'exile' : 'sacrifice', w, ctx, n, on));
+  }, true],
+  [new RegExp(`^discards? ${AMT} cards?$`, 'i'), (m, ctx, who) => { const v = amount(m[1], ctx); return v === undefined ? null : bySide(who, w => own('discard', w, ctx, v)); }, true],
+  [new RegExp(`^exiles? ${AMT} cards? from (?:their|your) hand$`, 'i'), (m, ctx, who) => { const v = amount(m[1], ctx); return v === undefined ? null : bySide(who, w => own('exile', w, ctx, v)); }, true],
+  [new RegExp(`^exiles? the top (?:${AMT} )?cards? of (?:their|your) library$`, 'i'), (m, ctx, who) => { const v = m[1] ? amount(m[1], ctx) : 1; return v === undefined ? null : ok({ do: 'exiletop', who, n: v }); }, true],
+  [/^return (all|each|every) (.+?) to (?:their|its) owners?'? hands?(,? except for .+)?$/i, (m) => { const on = parseGroup(`${m[1]} ${m[2]}${m[3] || ''}`); return on ? ok({ do: 'bounce', on }) : null; }, false],
+  [/^sacrifices? (~|this creature|it|that creature|that token)$/i, (m, ctx) => (SELF.test(m[1]) ? ok({ do: 'destroy', on: 'self' }) : ctx.made ? null : ok({ do: 'destroy', on: 'of' })), false],
+  [/^proliferate$/i, () => ok({ do: 'proliferate' }), false],
+  [/^[Cc]reate an? ([A-Z][A-Za-z ]+?) Role token attached to (.+)$/, (m, ctx) => { const on = onWhat(m[2], ctx); return on && ok(aimed({ do: 'role', name: m[1], on })); }, false],
+  // "Gain control of all creatures with power 4 or greater until end of turn", "Untap all creatures and gain control of them…".
+  // What follows about them ("Untap those creatures. They gain haste…") joins this step: see `follow`.
+  [/^(untap )?(?:(.+) and )?gain control of (.+?)( until end of turn)?$/i, (m, ctx) => {
+    if (!m[1] !== !m[2] || (m[1] && !/^them$|^it$/i.test(m[3]))) return null;
+    const on = onWhat(m[2] || m[3], ctx);
+    return on && typeof on !== 'string' ? ok(aimed({ do: 'control', on, ...((m[4] || ctx.eot) && { eot: true }), ...(m[1] && { untap: true }) })) : null;
+  }, false],
+  [/^create that many more of those tokens$/i, () => ok({ do: 'again' }), false],
+  [/^create (.+)$/i, (m, ctx) => create(m[1], ctx), false],
+  [/^(?:they|it) can'?t be regenerated$/i, noop, true],
+  [/^(?:it|they|those tokens?|that token|each of them|the tokens?) (?:gains?|has|have) haste(?: until end of turn)?$/i, noop, true],    // the table does haste
+  [/^(?:it|they|those tokens?|that token|each of them|the tokens?) (?:gains?|has|have) <q>$/i, noop, true],                        // a token's own ability
+];
+// "~ deals N damage to …": players lose life, creatures take damage.
+function dealt(n, to) {
+  if (n === undefined) return null;
+  const T = to.toLowerCase().trim(), both = T.match(/^(.+?) and each (player|opponent)$/);
+  const steps = [];
+  if (both) {
+    const g = parseGroup(both[1]);
+    if (!g) return null;
+    steps.push({ do: 'damage', on: g, n }, { do: 'life', who: both[2] === 'player' ? 'each' : 'opp', n: neg(n) });
+  } else if (PLAYERS[T]) steps.push({ do: 'life', who: PLAYERS[T], n: neg(n) });
+  else if (/\btarget\b/.test(T)) { const on = targetOf(T); if (!on) return null; steps.push(aimed({ do: 'damage', on, n })); }
+  else { const g = parseGroup(T); if (!g) return null; steps.push({ do: 'damage', on: g, n }); }
+  if (/^target player|planeswalker$|^any target$/.test(T)) steps.check = true;
+  return steps;
+}
+// Scry, surveil, investigate, "reveal the top 4": abilities.js reads them; only a clause that is nothing else counts.
+const ABILITY_CLAUSE = /^(?:you )?(?:(?:scry|surveil|discover|investigate)\b[\w ]*|reveal the top [\w ]+ of your library|look at the top [\w ]+ of your library|reveal cards from the top of your library until you reveal an? [a-z ]+? cards?)$/i;
+function abilities(c, ctx) {
+  // "cascade", "scry 2 twice", "discover X three times": done `repeat` times, one after another.
+  const times = !/investigate/i.test(c) && c.match(/ (?:twice|(\w+) times)$/i), repeat = times ? times[1] ? amount(times[1], ctx) : 2 : 1;
+  if (times) c = c.slice(0, times.index);
+  if (typeof repeat !== 'number') return null;
+  const again = repeat > 1 && { repeat }, cas = c.match(/^cascade(?: (\d+|x))?$/i);
+  if (cas) return [{ do: 'ability', key: 'cascade', n: cas[1] ? amount(cas[1], ctx) : { x: '~\'s mana value' }, ...again }];
+  if (!ABILITY_CLAUSE.test(c) || /for each|that many|number of/i.test(c)) return null;
+  const hits = readAbilities(c);
+  if (hits.length !== 1) return null;
+  const a = abilityByKey(hits[0].key);
+  return [a.does === 'token' ? { do: 'token', n: hits[0].n ?? 1, name: a.token.name, p: null, t: null } : { do: 'ability', key: a.key, n: hits[0].n ?? (/ x\b/i.test(c) ? amount('x', ctx) : null), ...again }];
+}
+
+function clause(c, ctx) {
+  c = c.trim().replace(/^(?:then|also|and) /i, '');
+  ctx.eot = /^until end of turn,? /i.test(c);
+  if (ctx.eot) c = c.replace(/^until end of turn,? /i, '');
+  if (/^you may /i.test(c)) { ctx.check = true; c = c.slice(8); }
+  const e = c.match(/,? for each (.+)$/i);
+  ctx.each = e ? e[1].toLowerCase() : null;
+  if (e) c = c.slice(0, e.index);
+  let who = ctx.who;
+  const sm = c.match(PLAYER);
+  if (sm) { who = ctx.who = whoOf(sm[1]); ctx.all = everyOne(sm[1]); c = c.slice(sm[0].length); if (/^target player$/i.test(sm[1])) ctx.check = true; }
+  for (const [re, build, anyone] of PATTERNS) {
+    if (!anyone && who !== 'you') continue;
+    const m = c.match(re), steps = m && build(m, ctx, who);
+    if (steps) {
+      ctx.who = who;
+      if (steps.check) ctx.check = true;
+      return steps;
+    }
+  }
+  const a = who === 'you' && !e && abilities(c, ctx);
+  if (a) { ctx.who = who; return a; }
+  return null;
+}
+// Clauses of a sentence: "you lose 1 life and create a Clue token", "…, then proliferate".
+const VERB = '(?:you|each|that|they|it|~|creates?|draws?|gains?|loses?|put|mills?|destroy|exiles?|return|tap|sacrifices?|discards?|proliferate|investigate|scry|surveil|reveal|look|deals?)\\b';
+const SPLIT = new RegExp(`,? then |, and then |; | and (?=${VERB})|, (?=${VERB})`, 'i');
+// After "gain control of…": "Untap those creatures", "They gain haste until end of turn" are about the cards just taken.
+const THEM = '(?:it|they|them|(?:that|those) (?:creature|permanent|artifact)s?)';
+const UNTAP = new RegExp(`^untap ${THEM}$`, 'i'), GIVEN = new RegExp(`^(until end of turn, )?${THEM} gains? (.+?)( until end of turn)?$`, 'i');
+function follow(t, ctx) {
+  const last = ctx.steps.at(-1), st = last?.do === 'pick' ? last.then : last;
+  if (st?.do !== 'control') return false;
+  const both = t.match(/^(untap .+?) and (.+)$/i);
+  if (both && UNTAP.test(both[1]) && GIVEN.test(both[2])) return follow(both[1], ctx) && follow(both[2], ctx);
+  if (UNTAP.test(t)) { st.untap = true; return true; }
+  const m = t.match(GIVEN), kw = m && (m[1] || m[3]) && kwList(m[2]);
+  if (kw) st.kw = [...st.kw || [], ...kw];
+  return !!kw;
+}
+function sentence(text, ctx) {
+  let t = text.replace(/\.$/, '').trim();
+  if (!t || follow(t, ctx)) return;
+  if (/\binstead\b|^(?:otherwise|for each|repeat|twice)\b|\bunless\b|\brepeat this process\b/i.test(t)) { ctx.check = true; return; }       // replaces or undoes something: no step of its own
+  const cond = t.match(/^(?:if|as long as|when|whenever|at) [^,]+, /i);
+  if (cond) { ctx.check = true; t = t.slice(cond[0].length); }
+  const tail = t.match(/,? if .+$/i);
+  if (tail) { ctx.check = true; t = t.slice(0, tail.index); }
+  const wh = t.match(/,? where x is (?:equal to )?(.+)$/i);
+  ctx.where = wh ? wh[1].toLowerCase() : null;
+  if (wh) t = t.slice(0, wh.index);
+  ctx.who = 'you'; ctx.all = false;
+  let steps = clause(t, ctx);
+  if (!steps) { steps = t.split(SPLIT).map(p => clause(p, ctx)); if (steps.includes(null)) ctx.check = true; steps = steps.filter(Boolean).flat(); }
+  // "…, where X is …": X is worked out once, before the first of them (resolve.js).
+  if (ctx.where && steps.length > 1) { const same = ctx.xs = (ctx.xs || 0) + 1; steps = steps.map(st => ({ ...st, same })); }
+  for (const st of steps) { ctx.steps.push(st); if (st.do === 'token' || st.do === 'copy') ctx.made = true; if ('n' in st) ctx.last = st.n; }
+}
+
+const cache = new Map();
+/** The steps an effect's text makes, and whether the text has more than they cover (a condition, a choice, a target…).
+ * `name`: the card's, so "Kangee deals 2 damage" reads as "this creature deals…". */
+/** "Choose one —" and its options: { min, max, modes: [{ text, steps, check }], check }, or null when there are none. How many to
+ * choose: `min` to `max`. `check`: more than the options (a condition, a cost, "that hasn't been chosen") is up to the players. */
+export function readModes(effect, name = '') {
+  if (!effect?.includes('•')) return null;
+  const key = name + '\0' + effect;
+  if (modeCache.has(key)) return modeCache.get(key);
+  const [head, ...rest] = effect.split('•'), m = head.match(/\bchoose\b([\s\S]*)$/i), tail = [];
+  let r = null;
+  if (m) {
+    const modes = rest.map(x => {
+      const [line, ...more] = x.trim().split('\n');
+      tail.push(...more.filter(y => y.trim()));
+      return { text: line.trim(), ...parse(line.trim().replace(/^[^—.]{1,40} — /, ''), name) };      // without its name ("Sell Contraband — ")
+    });
+    const h = m[1].toLowerCase(), all = modes.length, n = h.match(/^ (up to )?(one|two|three|four|five)\b/);
+    let min = n ? NUMW[n[2]] : 1, max = n ? min : all;
+    if (n?.[1] || !n) min = 0;
+    if (/\bone or (?:both|more)\b|\byou may choose (?:both|two|any number)/.test(h)) max = all;
+    r = { min: Math.min(min, all), max: Math.min(max, all), modes, check: !/^\s*choose [^.]*$/i.test(head) || /hasn't been|random|\bx\b/.test(h) || tail.length > 0 };
+  }
+  modeCache.set(key, r);
+  return r;
+}
+const modeCache = new Map();
+export function readEffects(effect, name = '') {
+  const key = name + '\0' + effect;
+  let r = cache.get(key);
+  if (!r) cache.set(key, r = parse(effect || '', name));
+  return r;
+}
+function parse(effect, name) {
+  let t = effect.replace(/[’]/g, "'").replace(/[−–]/g, '-').replace(/[“”]/g, '"').replace(/\([^)]*\)/g, '').replace(/\[[^\]]*\]/g, '').replace(/"[^"]*"/g, '<q>');
+  for (const n of new Set([name, name.split(',')[0], name.split(' // ')[0]])) if (n.length > 2) t = t.replace(new RegExp(`\\b${esc(n)}\\b`, 'g'), '~');
+  t = t.replace(/\bthis (?:creature|permanent|artifact|enchantment|land|vehicle|token|card|spell|aura|equipment|saga|planeswalker)\b/gi, '~').replace(/~'s\b/g, '~\'s');
+  const ctx = { steps: [], check: false, short: name.split(',')[0] };
+  if (/\bchoose (?:one|two|three|four|any number|up to|one or both)\b|•/i.test(t)) return { steps: [], check: true };
+  for (const line of t.split(/\n+|(?<=[.!?])\s+/)) sentence(line, ctx);
+  let steps = ctx.steps;
+  // "Exile it, then return it to the battlefield": a blink isn't an exile.
+  if (/\breturns? (?:it|them|those cards?|that card|the exiled cards?|each of them)[^.]*\bto the battlefield\b/i.test(t) && steps.some(x => x.do === 'exile' || x.do === 'bounce')) {
+    steps = steps.filter(x => x.do !== 'exile' && x.do !== 'bounce'); ctx.check = true;
+  }
+  return { steps, check: ctx.check };
+}

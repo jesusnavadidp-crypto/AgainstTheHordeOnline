@@ -13,9 +13,11 @@ export function toggleBlock(a, b) {
   return by == null ? { t: 'BLOCK', ids: [a.id], v: false } : { t: 'BLOCK', ids: [a.id], v: true, by, ...(also.length ? { also } : {}) };
 }
 
-/** What the bar says while choosing: `menace` needs two. */
-export function blockText(a, menace) {
+/** What the bar says while choosing: `menace` needs two; `cant` are the names of its blockers that can't reach a flier. The table only
+ * says so: a card it can't read may allow it. */
+export function blockText(a, menace, cant = []) {
   const n = blockersOf(a).length;
+  if (cant.length) return `${a.name} has flying: ${cant.join(' and ')} ${cant.length > 1 ? 'have' : 'has'} neither flying nor reach`;
   if (menace && n < 2) return `${a.name} has menace: choose ${n ? 'one more blocker' : 'two or more blockers'}`;
   return n ? `${a.name}: ${n} blocker${n > 1 ? 's' : ''}` : `Choose who blocks ${a.name}`;
 }

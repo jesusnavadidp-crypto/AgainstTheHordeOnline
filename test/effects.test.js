@@ -498,7 +498,7 @@ test('a target: nothing until it is chosen, then the step is done to it', () => 
   p = plan(s, item(), 'it deals 3 damage to target creature an opponent controls.', [wall]);
   assert.deepEqual([p.n, p.actions], [3, []]);                                                        // a 0/5 survives
   assert.equal(plan(s, item(), 'it deals 3 damage to target creature an opponent controls.', [wall], 5).actions.length, 1);
-  assert.deepEqual(plan(s, item({ srcs: [1, 1] }), 'return target nonland permanent to its owner\'s hand.', [bear, wall]).actions, [{ t: 'MOVE', ids: [bear, wall], to: 'hand' }]);
+  assert.deepEqual(plan(s, item({ srcs: [1, 1] }), 'return target nonland permanent to its owner\'s hand.', [bear, wall]).actions, [{ t: 'MOVE', ids: [bear, wall], to: 'hand', times: 2 }]);
   assert.deepEqual(plan(s, item(), 'put two +1/+1 counters on target creature you control.', []).actions, [{ t: 'COUNTER', ids: [host], d: 2 }]);   // the only one
   assert.deepEqual(plan(s, item(), 'target creature gets +2/+2 until end of turn.', [bear]).actions, [{ t: 'PUMP', ids: [bear], dp: 2, dt: 2 }]);
 });

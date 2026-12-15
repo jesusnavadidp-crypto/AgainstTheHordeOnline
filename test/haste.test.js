@@ -1,8 +1,8 @@
 // Haste (the card's, its side's setting, the Horde's rule, other cards) and summoning sickness (rules.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attackTaps, hasteFrom, hordeAttackers, kwState, showsSick, summoningSick, survivorCanAttack } from '../horde/js/rules.js';
-import { hasteGrants } from '../horde/js/cardtext.js';
+import { attackTaps, kwsGiven, hordeAttackers, kwState, showsSick, summoningSick, survivorCanAttack } from '../horde/js/rules.js';
+import { kwGrants } from '../horde/js/cardtext.js';
 import { allCopies, stackKey } from '../horde/js/copies.js';
 import { card, game, run, skipSetup, castTop } from './helpers.js';
 
@@ -53,16 +53,16 @@ test('haste from another card in play, its name with it', () => {
   // The Horde's card doesn't help Ann; one for everybody does.
   const h = run(ann('bear').s, { t: 'CREATE', ref: 'fervor', name: 'fervor', n: 1, creature: false });
   const bear = h.seats.s1.zones.battlefield[0];
-  assert.equal(hasteFrom(h, db, h.cards[bear]), null);
+  assert.equal(kwsGiven(h, db, h.cards[bear]).get('haste'), undefined);
   const all = run(h, { t: 'CREATE', ref: 'hysteria', name: 'hysteria', n: 1, creature: false });
-  assert.equal(hasteFrom(all, db, all.cards[bear]), 'hysteria');
+  assert.equal(kwsGiven(all, db, all.cards[bear]).get('haste'), 'hysteria');
 });
 
 test('Equipment gives it only to the creature wearing it', () => {
   const { s, ids } = ann('bear', 'goblin', 'boots');
   const on = run(s, { t: 'ATTACH', id: ids[2], host: ids[0] });
-  assert.equal(hasteFrom(on, db, on.cards[ids[0]]), 'boots');
-  assert.equal(hasteFrom(on, db, on.cards[ids[1]]), null);
+  assert.equal(kwsGiven(on, db, on.cards[ids[0]]).get('haste'), 'boots');
+  assert.equal(kwsGiven(on, db, on.cards[ids[1]]).get('haste'), undefined);
 });
 
 test('"whenever a creature enters, it gains haste" reaches only the ones that enter after its card', () => {
@@ -70,8 +70,8 @@ test('"whenever a creature enters, it gains haste" reaches only the ones that en
   assert.deepEqual([0, 1, 2].map(i => summoningSick(s, db, c(i))), [true, true, false]);
 });
 
-test('hasteGrants: what it reads and what it leaves alone', () => {
-  const n = t => hasteGrants(t).length;
+test('haste from text: what it reads and what it leaves alone', () => {
+  const n = t => kwGrants(t).filter(g => g.kw === 'haste').length;
   for (const t of ['Goblins you control have haste.', 'Creatures you control have trample and haste.', 'Creature tokens you control have haste.',
     'Enchanted creature gets +1/+0 and has haste.', 'Whenever a creature enters under your control, it gains haste until end of turn.',
     'Whenever a Dragon you control enters, it gains haste until end of turn.', 'All Sliver creatures have haste.'])
@@ -79,8 +79,9 @@ test('hasteGrants: what it reads and what it leaves alone', () => {
   for (const t of ['', 'Flying, haste', '{R}: Creatures you control gain haste until end of turn.', 'Target creature gains haste until end of turn.',
     'As long as you control a Mountain, creatures you control have haste.', 'Creatures you control gain haste until end of turn.',
     'This creature has haste as long as you control another Goblin.', 'Creatures your opponents control lose haste.',
-    'Whenever a creature you control enters, you may pay {1}. If you do, it gains haste until end of turn.', 'Attacking creatures you control have haste.'])
+    'Whenever a creature you control enters, you may pay {1}. If you do, it gains haste until end of turn.'])
     assert.equal(n(t), 0, t);
+  assert.ok(kwGrants('Attacking creatures you control have haste.')[0].attacking, 'only once it attacks: it lets nothing attack');
 });
 
 test('the Horde: its deck\'s rule, its setting and its cards; a sick creature stays out of the attack', () => {
@@ -115,9 +116,9 @@ test('"whenever another creature enters" doesn\'t reach a Horde creature that wa
   s = run(s, { t: 'START_HORDE_TURN' }, { t: 'CREATE', ref: 'token', name: 'token', n: 1, creature: true });
   const [tok] = s.zones.battlefield;
   s = castTop(s, 1);
-  assert.equal(hasteFrom(s, db, s.cards[tok]), null, 'the token came in before the Ogre');
+  assert.equal(kwsGiven(s, db, s.cards[tok]).get('haste'), undefined, 'the token came in before the Ogre');
   s = castTop(s, 1);
-  assert.equal(hasteFrom(s, db, s.cards[s.zones.battlefield[2]]), 'driver', 'the bear came in after it');
+  assert.equal(kwsGiven(s, db, s.cards[s.zones.battlefield[2]]).get('haste'), 'driver', 'the bear came in after it');
 });
 
 test('a new game can start with the Horde\'s Haste active, whatever its deck\'s rule; Auto goes back to that rule', () => {

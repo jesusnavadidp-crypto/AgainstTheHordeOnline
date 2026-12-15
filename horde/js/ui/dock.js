@@ -3,7 +3,7 @@ import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { esc } from '../view.js';
 import { attackTaps } from '../rules.js';
-import { survivorStrikes } from '../combat.js';
+import { survivorLifelink, survivorStrikes } from '../combat.js';
 import { MOD_MAX, areasOf } from '../game.js';
 import { $ } from './dom.js';
 import { mySeat, store } from './store.js';
@@ -143,10 +143,10 @@ export function survivorAttackDamage() {
 export async function survivorAttack() {
   const ids = survivorAttackers();
   const damage = survivorAttackDamage();
-  const tap = attackTaps(store.state, db, ids);
+  const tap = attackTaps(store.state, db, ids), gain = survivorLifelink(store.state, db, ids);
   banner('THE SURVIVORS STRIKE');
   store.busy = true;
-  try { await survivorStrike(ids); await dispatch({ t: 'SURVIVOR_ATTACK', ids, tap, damage }); }
+  try { await survivorStrike(ids); await dispatch({ t: 'SURVIVOR_ATTACK', ids, tap, damage, ...(gain.length && { gain }) }); }
   finally { store.busy = false; renderAll(store.state); }
 }
 

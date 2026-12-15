@@ -3,7 +3,7 @@ import { $ } from './dom.js';
 import { store } from './store.js';
 import { renderAll } from './render.js';
 import { refreshHand } from './handhover.js';
-import { RATIO, flowNeed, lanesNeed, largest, perLine, spreadIn } from '../stacks.js';
+import { RATIO, flowNeed, lanesNeed, largest, mostPiles, perLine, spreadIn } from '../stacks.js';
 
 /* =================== view size preferences =================== */
 const VIEW_KEY = 'horde.view';
@@ -88,7 +88,7 @@ export function planStacks(ents, s) {
       groups.forEach((g, i) => { st[g.li].n += k[i]; if (g.t) st[g.li].tapped += k[i]; });
       return st;
     };
-    const k = spreadIn(groups.map(g => g.e.ids.length), (k, cw) => need(stats(k), cw), H, min, comfort);
+    const k = spreadIn(groups.map(g => g.e.ids.length), (k, cw) => need(stats(k), cw), H, min, comfort, groups.map(g => mostPiles(g.e.ids.length, !!store.state.cards[g.e.ids[0]]?.token)));
     groups.forEach((g, i) => piles.set(g.e.key, k[i]));
   };
   const sz = sizes();
