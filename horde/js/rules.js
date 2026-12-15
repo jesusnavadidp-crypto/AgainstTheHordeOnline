@@ -2,7 +2,7 @@
 // and what the text of other cards adds. Pure functions, so the tests in test/ can run them in Node.
 // Reading the text itself: cardtext.js. Combat: combat.js.
 import { homeOf, seatOf, survivorSick, survivorsTurn, zoneOf } from './game.js';
-import { NO_BOOSTS, boosts, handLimits, kwGrants, ownKeywords } from './cardtext.js';
+import { NO_BOOSTS, boosts, entersTappedRules, handLimits, kwGrants, ownKeywords } from './cardtext.js';
 
 // The usual Magic card back (the same picture as the Horde's library), shown on a face-down card.
 export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
@@ -255,6 +255,28 @@ export function settleBoard(prev, s, db) {
     } else if ((was.counters !== c.counters || (was.eot?.t || 0) !== (c.eot?.t || 0) || !!was.flipped !== !!c.flipped || (!c.owner && prev.anthem !== s.anthem) || (shifts && power(prev, db, was).t > 0)) && noToughness(s, db, c)) die.push(id);
   }
   return { counters, die, unknown };
+}
+
+/** The cards that entered a battlefield untapped with this action (`prev` → `s`) and that a card already there makes enter tapped
+ * (Kinjalli's Sunwing), haste or not: a map of that card's name → [ids]. */
+export function entersTapped(prev, s, db) {
+  const out = new Map(), rules = [];
+  for (const zs of sidesOf(prev)) for (const id of zs.battlefield) {
+    const src = prev.cards[id];
+    if (src && db[src.ref]) for (const r of entersTappedRules(face(db, src).text)) rules.push({ ...r, src });
+  }
+  if (!rules.length) return out;
+  const is = (c, type, { type: want, word }) => (want === 'permanent' || (want === 'creature' ? isCreatureNow(db, c) : new RegExp(`\\b${want}\\b`).test(type)))
+    && (!word || (word === 'nonbasic' ? !/\bbasic\b/.test(type) : word.startsWith('non-') ? !type.includes(word.slice(4)) : new RegExp(`\\b${word}\\b`).test(type)));
+  const was = new Set(sidesOf(prev).flatMap(zs => zs.battlefield));
+  for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
+    const c = s.cards[id];
+    if (!c || c.tapped || was.has(id)) continue;
+    const type = (face(db, c).type || '').toLowerCase();
+    const r = rules.find(x => (x.who === 'all' || (x.who === 'you' ? (x.src.owner || '') === (c.owner || '') : !x.src.owner !== !c.owner)) && is(c, type, x));
+    if (r) out.set(r.src.name, [...out.get(r.src.name) || [], id]);
+  }
+  return out;
 }
 
 /* ---------- the end of the Survivors' turn: hands ---------- */

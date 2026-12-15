@@ -211,6 +211,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Bug: a trampler killed by a first striker still dealt its damage past it.
 - [x] Lifelink gains life in combat and on attacks on the Horde.
 - [x] Auras and Equipment give their printed +N/+N to the creature they're on.
+- [x] "Creatures your opponents control enter tapped" (Kinjalli's Sunwing, Authority of the Consuls, Thalia, Kismet…): they enter tapped, haste or not (`entersTapped` in `rules.js`). A card's own "this land enters tapped" isn't done yet.
 - [x] Bug: "whenever a creature you control with haste attacks" (Ognis) wasn't read. "With" now takes every switchable ability, and counts given and switched-on ones.
 
 ## Noticed, not yet planned

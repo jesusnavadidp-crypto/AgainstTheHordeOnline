@@ -176,6 +176,25 @@ export function kwGrants(text) {
   return r;
 }
 
+/* ---------- entering tapped ---------- */
+const tapCache = new Map();
+/** What a card makes enter tapped ("Creatures and nonbasic lands your opponents control enter tapped"): [{ who: 'you' | 'opp' |
+ * 'all', type, word }], `type` 'permanent' for any, `word` a condition on it ('nonbasic', 'snow', 'non-phyrexian') or ''. Only plain
+ * statements: not "this turn", nor with "as long as". */
+export function entersTappedRules(text) {
+  if (!text || !/ enter (?:the battlefield )?tapped/i.test(text)) return NO_BOOSTS;
+  let out = tapCache.get(text);
+  if (out) return out;
+  out = [];
+  for (const line of plain(text).toLowerCase().split('\n')) {
+    const m = line.trim().match(/^(?:[^—•|]{1,40} — )?([a-z, -]+?)( your opponents control| you control)? enter (?:the battlefield )?tapped\.?$/);
+    const kinds = m && m[1].split(/,? and |, /).map(x => x.match(/^(?:(nonbasic|basic|snow|non-[a-z]+) )?(creature|artifact|land|enchantment|planeswalker|permanent)s$/));
+    if (kinds && !kinds.includes(null)) for (const k of kinds) out.push({ who: !m[2] ? 'all' : / you /.test(m[2]) ? 'you' : 'opp', type: k[2], word: k[1] || '' });
+  }
+  tapCache.set(text, out);
+  return out;
+}
+
 /* ---------- maximum hand size ---------- */
 const HAND_N = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const HAND_WHO = { you: 'you', your: 'you', players: 'all', 'each player': 'all', "each player's": 'all', 'each opponent': 'opp', "each opponent's": 'opp', 'your opponents': 'opp' };
