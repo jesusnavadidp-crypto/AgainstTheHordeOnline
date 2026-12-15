@@ -187,7 +187,7 @@ test('power adds counters, the Horde bonus or the modifier, and text together', 
   assert.deepEqual(bonusParts(s, db, s.cards[h[0]]).map(x => x.label), ['Horde bonus']);
 });
 
-test('SEAT_MOD adds deltas, clamps to 99, drops at 0/0 and logs a run as one line', () => {
+test('SEAT_MOD adds deltas, goes past 99 and stops at 9999, drops at 0/0 and logs a run as one line', () => {
   let s = run(game([]), { t: 'SEAT', seat: 's1', name: 'Ann' });
   assert.equal(s.seats.s1.mod, undefined);
   s = run(s, { t: 'SEAT_MOD', seat: 's1', dp: 1 }, { t: 'SEAT_MOD', seat: 's1', dp: 1 }, { t: 'SEAT_MOD', seat: 's1', dt: 1 });
@@ -195,8 +195,14 @@ test('SEAT_MOD adds deltas, clamps to 99, drops at 0/0 and logs a run as one lin
   assert.deepEqual(s.log.filter(l => /creature bonus/.test(l.msg)).map(l => l.msg), ["Ann's creature bonus +0/+0 → +2/+1."]);
   s = run(s, { t: 'SEAT_MOD', seat: 's1', dp: -2, dt: -1 });
   assert.equal(s.seats.s1.mod, undefined);
-  s = run(s, { t: 'SEAT_MOD', seat: 's1', dp: 99 }, { t: 'SEAT_MOD', seat: 's1', dp: 50, dt: -99 }, { t: 'SEAT_MOD', seat: 's1', dt: -5 });
-  assert.deepEqual(s.seats.s1.mod, { p: 99, t: -99 });
+  s = run(s, { t: 'SEAT_MOD', seat: 's1', dp: 99 }, { t: 'SEAT_MOD', seat: 's1', dp: 50 });
+  assert.deepEqual(s.seats.s1.mod, { p: 149, t: 0 });
+  s = run(s, { t: 'SEAT_MOD', seat: 's1', dp: 9999, dt: -9999 }, { t: 'SEAT_MOD', seat: 's1', dt: -5 });
+  assert.deepEqual(s.seats.s1.mod, { p: 9999, t: -9999 });
+  assert.equal(run(s, { t: 'ANTHEM', d: 500 }).anthem, 500);
+  assert.equal(run(s, { t: 'ANTHEM', d: 20000 }).anthem, 9999);
+  assert.ok(validAction({ t: 'SEAT_MOD', seat: 's1', dp: -19998 }) && !validAction({ t: 'SEAT_MOD', seat: 's1', dp: 19999 }));
+  assert.ok(validAction({ t: 'SURVIVOR_ATTACK', ids: [1], damage: 200 * 9999 }), 'a whole board at the maximum can attack');
   assert.equal(run(s, { t: 'SEAT_MOD', seat: 'nobody', dp: 1 }).seats.nobody, undefined);
   const before = JSON.stringify(s);
   run(s, { t: 'SEAT_MOD', seat: 's1', dp: -1 });
@@ -289,9 +295,9 @@ test('settleBoard: a lord leaving takes toughness from what it kept alive, and t
 });
 
 test('validAction: SEAT_MOD and BOOST', () => {
-  for (const a of [{ t: 'SEAT_MOD', seat: 's1', dp: 1 }, { t: 'SEAT_MOD', seat: 'a-b', dp: -99, dt: 99 }, { t: 'BOOST', ids: [1, 2], mode: 'all' }, { t: 'BOOST', ids: [1], mode: null }, { t: 'BOOST', ids: [1], mode: 'other' }, { t: 'BOOST', ids: [1], mode: 'none' }])
+  for (const a of [{ t: 'SEAT_MOD', seat: 's1', dp: 1 }, { t: 'SEAT_MOD', seat: 'a-b', dp: -9999, dt: 9999 }, { t: 'BOOST', ids: [1, 2], mode: 'all' }, { t: 'BOOST', ids: [1], mode: null }, { t: 'BOOST', ids: [1], mode: 'other' }, { t: 'BOOST', ids: [1], mode: 'none' }])
     assert.ok(validAction(a), JSON.stringify(a));
-  for (const a of [{ t: 'SEAT_MOD', dp: 1 }, { t: 'SEAT_MOD', seat: 's1', dp: 1.5 }, { t: 'SEAT_MOD', seat: 's1', dp: 100 }, { t: 'SEAT_MOD', seat: 's1', dt: '1' }, { t: 'SEAT_MOD', seat: '__proto__', dp: 1 },
+  for (const a of [{ t: 'SEAT_MOD', dp: 1 }, { t: 'SEAT_MOD', seat: 's1', dp: 1.5 }, { t: 'SEAT_MOD', seat: 's1', dp: 20000 }, { t: 'SEAT_MOD', seat: 's1', dt: '1' }, { t: 'SEAT_MOD', seat: '__proto__', dp: 1 },
     { t: 'SEAT_MOD', seat: 's1', dp: NaN }, { t: 'BOOST', ids: [1], mode: 'both' }, { t: 'BOOST', mode: 'all' }, { t: 'BOOST', ids: 'x', mode: 'all' }, { t: 'MOVE', ids: [1], to: 'hand', dp: 1 }])
     assert.ok(!validAction(a), JSON.stringify(a));
   assert.ok(SEAT_ACTIONS.has('SEAT_MOD'));

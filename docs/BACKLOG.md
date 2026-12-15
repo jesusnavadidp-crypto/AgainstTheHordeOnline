@@ -196,6 +196,8 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] End of turn: a Survivor with more than 7 cards discards down first, in the bar over their hand. The limit follows cards in play ("no maximum hand size", "reduced by one": `handLimits`, `maxHand`). An emblem or a resolved spell can't be seen: "I have no hand limit", or the Abilities tab. In a room the turn waits in its End step; once it does, a player who is done can go on without the others.
 - [x] The To do tab opens whenever something triggers: your own cards too, in combat too, from 761 px wide. Not over another tab that is pinned or being used, and not while the Horde reveals (it opens right after). Phones keep the badge: it would cover the table.
 - [x] "Those tokens plus that many…" (Chatterfang) and "twice that many of those tokens" (Parallel Lives, Doubling Season) show as a line when tokens are made, with the counts Magic gives when there are several. "Whenever you create a token" too.
+- [x] The first turn draws a card too, when the opening hand is kept (`SEAT_KEEP`).
+- [x] +N/+N set by hand (your creatures, the Horde's, until end of turn) goes to ±9999 (`MOD_MAX`); it stopped at 99.
 
 ## Noticed, not yet planned
 

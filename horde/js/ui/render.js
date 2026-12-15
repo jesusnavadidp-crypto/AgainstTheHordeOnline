@@ -1,6 +1,6 @@
 // Drawing the table after every change (life totals, phase, the primary button), the result screen and the HUD buttons.
 import { db } from '../scryfall.js';
-import { status, survivorsTurn } from '../game.js';
+import { MOD_MAX, status, survivorsTurn } from '../game.js';
 import { render, stalePlan } from '../view.js';
 import { allAttackers, attackTaps, handsOver } from '../rules.js';
 import { myDiscard } from './mydeck.js';
@@ -177,5 +177,5 @@ const typed = (get, t, min, max) => ({ min, max,
 numberField($('#life-num'), typed(s => s.life, 'LIFE', -999, 9999));
 numberField($('#hlife-num'), typed(s => s.hordeLife, 'HORDE_LIFE', 0, 999));
 numberField($('#poison-num'), typed(s => s.poison, 'POISON', 0, 99));
-numberField($('#anthem-num'), typed(s => s.anthem, 'ANTHEM', -99, 99));
+numberField($('#anthem-num'), typed(s => s.anthem, 'ANTHEM', -MOD_MAX, MOD_MAX));
 $('#life-box').addEventListener('wheel', e => { e.preventDefault(); if (store.state) dispatch({ t: 'LIFE', d: e.deltaY < 0 ? 1 : -1 }); }, { passive: false });

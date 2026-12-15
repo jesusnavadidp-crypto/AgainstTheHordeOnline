@@ -484,8 +484,20 @@ test('mulligan, then keep with cards on the bottom', () => {
   const bottom = seat().zones.hand[0];
   s = run(s, { t: 'SEAT_KEEP', seat: 's1', ids: [bottom] });
   assert.equal(seat().kept, true);
-  assert.equal(seat().zones.hand.length, 6);
+  assert.equal(seat().zones.hand.length, 7, '6 kept, and the first turn draws one');
   assert.equal(seat().zones.library.at(-1), bottom);
+});
+
+test('the first turn draws a card too, once, when the opening hand is kept', () => {
+  const keep = { t: 'SEAT_KEEP', seat: 's1', ids: [] }, hand = x => x.seats.s1.zones.hand.length;
+  const entries = Array.from({ length: 20 }, (_, i) => ({ ref: `c${i}`, name: `Card ${i}` }));
+  const s = run(game([zombie]), { t: 'SEAT_DECK', seat: 's1', entries, order: entries.map((_, i) => i), hand: 7 });
+  assert.equal(hand(s), 7, 'nothing before the hand is kept');
+  const k = run(s, keep);
+  assert.equal(hand(k), 8);
+  assert.equal(hand(run(k, keep)), 8, 'keeping twice draws once');
+  assert.equal(hand(run(k, { t: 'END_SURVIVOR_TURN', setupLeft: 3 })), 9, 'the next turn draws its own');
+  assert.equal(hand(run({ ...s, phase: 'horde' }, keep)), 7, 'joined during the Horde\'s turn: the next Survivor turn draws');
 });
 
 test('SEAT_TOP: a seat reveals its top card on and off; a new deck, a bad value or an unknown seat change nothing', () => {

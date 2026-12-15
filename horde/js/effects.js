@@ -4,7 +4,7 @@
 // A clause it doesn't fully understand sets `check` and adds no step: a wrong step is worse than a missing one.
 // The contract is in docs/ABILITIES.md ("effects.js").
 import { PUMP_KW } from './actions.js';
-import { seatOf, signedPT, survivorsTurn } from './game.js';
+import { MOD_MAX, seatOf, signedPT, survivorsTurn } from './game.js';
 import { parseSubject, singular } from './cardtext.js';
 import { abilityByKey, readAbilities } from './abilities.js';
 import { face, hasKw, isFaceDown, power, reaches } from './rules.js';
@@ -513,7 +513,7 @@ function plan1(s, db, item, step, n, picked) {
       const mult = self ? ids.length || 1 : times;
       const pv = value(step.p), tv = value(step.t), cnt = step.p?.x || step.t?.x;
       let dp = n !== undefined && step.p?.x ? Math.sign(pv || 1) * Math.abs(n) : pv * mult, dt = n !== undefined && step.t?.x ? Math.sign(tv || 1) * Math.abs(n) : tv * mult;
-      dp = clamp(dp, -99, 99); dt = clamp(dt, -99, 99);
+      dp = clamp(dp, -MOD_MAX, MOD_MAX); dt = clamp(dt, -MOD_MAX, MOD_MAX);
       r.n = Math.abs(dp || dt); r.edit = !!cnt || r.guess;
       const bits = [(dp || dt) && signedPT(dp, dt), ...step.kw].filter(Boolean).join(' and ');
       r.label = `${bits ? `Give ${bits} to` : 'Give nothing to'} ${describe(s, item, step.on, ids)} until end of turn`;

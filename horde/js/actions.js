@@ -2,10 +2,10 @@
 // it reaches the reducer (a malformed action could corrupt or hang a room).
 // Adding an action: handle it in game.js `reduce`, add a line to RULES below (and to FIELDS for a field no other
 // action has), and test it. test/actions.test.js fails if this list and the reducer disagree.
-import { KW_TOGGLES, SURVIVOR_STEPS, areaOf, areaKey } from './game.js';
+import { KW_TOGGLES, MOD_MAX, SURVIVOR_STEPS, areaOf, areaKey } from './game.js';
 
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e6;
+const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e9;
 const str = (v, max = 500) => typeof v === 'string' && v.length <= max;
 const bool = v => typeof v === 'boolean';
 const cardId = v => int(v, 0, 1e7);
@@ -33,12 +33,15 @@ const SECTIONS = new Set(['commander', 'main', 'side', 'maybe']);
 const entry = e => e && typeof e === 'object' && str(e.ref, 64) && str(e.name, 200) && (e.section === undefined || SECTIONS.has(e.section))
   && (e.type === undefined || str(e.type, 20));
 
+// Far enough to go from one end to the other at once.
+const modBy = (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -2 * MOD_MAX, 2 * MOD_MAX);
+
 // What each field must look like in any action that has it.
 const FIELDS = {
   d: num, damage: num, poison: num,
-  dp: (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -99, 99), dt: (v, a) => ['SEAT_MOD', 'PUMP'].includes(a.t) && int(v, -99, 99),
+  dp: modBy, dt: modBy,
   v: (v, a) => num(v) || bool(v) || (a.t === 'SIDE_KW' && v === null),          // null: Auto
-  n: (v, a) => int(v, 0, a.t === 'DAMAGE_HORDE' ? 1e6 : 500), hand: v => int(v, 0, 30), setupLeft: v => int(v, 0, 3),
+  n: (v, a) => int(v, 0, a.t === 'DAMAGE_HORDE' ? 1e9 : 500), hand: v => int(v, 0, 30), setupLeft: v => int(v, 0, 3),
   ids: idList, order: idList, kill: idList, tap: idList,
   also: (v, a) => idList(v) && v.length <= 20 && a.t === 'BLOCK' && a.by != null,                // further blockers, only with `by`
   id: idOrNull, by: idOrNull, host: idOrNull, target: idOrNull, of: idOrNull,

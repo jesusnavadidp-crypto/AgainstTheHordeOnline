@@ -170,6 +170,9 @@ function turnOver(s, next = false) {
   s.todo = next ? s.todo.filter(x => x.when === 'end') : [];
 }
 export const TODO_MAX = 60;
+// How far a +N/+N set by hand can go (a Survivor's bonus, the Horde's, until end of turn), either way.
+export const MOD_MAX = 9999;
+const addMod = (v, d) => Math.max(-MOD_MAX, Math.min(MOD_MAX, (v || 0) + (Number.isInteger(d) ? d : 0)));
 const sameTodo = (x, y) => ['ref', 'when', 'i', 'owner', 'part'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
 // Start of a Survivor turn: everyone untaps and draws a card.
 function survivorsUpkeep(s) {
@@ -649,8 +652,10 @@ export function reduce(s0, a) {
       if (!seat) break;
       const ids = [...new Set(a.ids || [])].filter(id => seat.zones.hand.includes(id));
       for (const id of ids) put(s, id, 'library', 'bottom');
-      seat.kept = true;
       log(s, `${seat.name} keeps ${seat.zones.hand.length}${ids.length ? ` (${ids.length} on the bottom)` : ''}.`);
+      // Their first turn draws a card too, once the opening hand is settled. (Keeping during the Horde's turn: the next one does.)
+      if (!seat.kept && survivorsTurn(s) && seatDraw(s, a.seat, 1)) log(s, `${seat.name} draws a card for the turn.`);
+      seat.kept = true;
       break;
     }
     case 'CREATE': {
@@ -880,11 +885,10 @@ export function reduce(s0, a) {
     }
     case 'SEAT_MOD': {
       // A Survivor's standing +N/+N for all their creatures (seat.mod = { p, t }; no entry: +0/+0). Deltas, so
-      // two players' clicks add up; the totals stay within ±99.
+      // two players' clicks add up; the totals stay within ±MOD_MAX.
       const seat = seatOf(s, a.seat);
       if (!seat) break;
-      const add = (v, d) => Math.max(-99, Math.min(99, v + (Number.isInteger(d) ? d : 0)));
-      const was = { p: seat.mod?.p || 0, t: seat.mod?.t || 0 }, now = { p: add(was.p, a.dp), t: add(was.t, a.dt) };
+      const was = { p: seat.mod?.p || 0, t: seat.mod?.t || 0 }, now = { p: addMod(was.p, a.dp), t: addMod(was.t, a.dt) };
       if (now.p || now.t) seat.mod = now; else delete seat.mod;
       logTotal(s, 'mod:' + a.seat, `${seat.name}'s creature bonus`, signedPT(was.p, was.t), signedPT(now.p, now.t));
       break;
@@ -904,10 +908,9 @@ export function reduce(s0, a) {
       const ids = [...new Set(a.ids || [])].filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
       const dp = a.dp || 0, dt = a.dt || 0, kw = a.kw || [];
       if (!ids.length || (!dp && !dt && !kw.length)) break;
-      const add = (v, d) => Math.max(-999, Math.min(999, (v || 0) + d));
       for (const id of ids) {
         const c = s.cards[id], was = c.eot;
-        c.eot = { p: add(was?.p, dp), t: add(was?.t, dt), kw: [...new Set([...was?.kw || [], ...kw])].sort() };
+        c.eot = { p: addMod(was?.p, dp), t: addMod(was?.t, dt), kw: [...new Set([...was?.kw || [], ...kw])].sort() };
         if (!c.eot.p && !c.eot.t && !c.eot.kw.length) delete c.eot;
       }
       log(s, `${names(s, ids)}: ${[(dp || dt) && signedPT(dp, dt), ...kw].filter(Boolean).join(', ')} until end of turn.`);
@@ -927,7 +930,7 @@ export function reduce(s0, a) {
       break;
     }
     case 'TRIGGER_DONE': s.todo = s.todo.filter(x => !(a.ids || []).includes(x.id)); break;
-    case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;
+    case 'ANTHEM': s.anthem = addMod(0, a.d !== undefined ? s.anthem + a.d : a.v); break;
     case 'NOTE': log(s, a.msg); break;
   }
   if (z.library.length && s.overkill != null) s.overkill = null;         // cards put back into its library: it lives on
