@@ -26,6 +26,11 @@ const todo = x => plain(x) && Object.keys(x).every(k => TODO_KEYS.includes(k)) &
   && int(x.i, 0, 50) && seatId(x.owner) && (x.flipped === undefined || bool(x.flipped)) && (x.one === undefined || bool(x.one)) && (x.cap === undefined || str(x.cap, 60)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
   && (x.of === undefined || (idList(x.of) && x.of.length <= 500))
   && (x.amt === undefined || int(x.amt, 1, 99999)) && (x.part === undefined || x.part === '' || seatId(x.part));
+// Something for the stack (stack.js): a trigger, with what set it off. `from`: the delayed one it was (DELAY).
+const waiting = x => { const { from, text, next, ...y } = plain(x) ? x : {}; return todo(y) && (from === undefined || cardId(from)) && (text === undefined || str(text, 2000)) && (next === undefined || bool(next)); };
+// What a step of it may do, besides what any player may: a spell that says so makes every Survivor draw.
+export const STEP_ACTIONS = new Set(['MOVE', 'TAP', 'COUNTER', 'TAKE', 'PUMP', 'CREATE', 'CLONE', 'MILL', 'DIG', 'DRAW', 'SEAT_DRAW', 'LIFE', 'POISON', 'HORDE_LIFE', 'DAMAGE_HORDE', 'NOTE', 'STACK_PUSH']);
+const byStep = f => v => plain(v) && Object.keys(v).length <= 60 && Object.entries(v).every(([k, x]) => /^\d{1,4}$/.test(k) && f(x));
 // Keywords a PUMP may give until end of turn.
 export const PUMP_KW = ['trample', 'flying', 'haste', 'vigilance', 'menace', 'reach', 'lifelink', 'deathtouch', 'first strike', 'double strike',
   'indestructible', 'infect', 'wither', 'hexproof'];
@@ -56,7 +61,10 @@ const FIELDS = {
   lane: v => [null, 'cre', 'oth', 'land'].includes(v), kind: v => ['loyalty', 'generic'].includes(v),
   to: v => str(v), pos: v => str(v), phase: v => str(v), from: v => str(v), ref: v => str(v), name: v => str(v), msg: v => str(v), deckName: v => str(v),
   seat: seatId, owner: seatId,
-  items: v => Array.isArray(v) && v.length >= 1 && v.length <= 60 && v.every(todo),
+  items: (v, a) => Array.isArray(v) && v.length >= 1 && (a.t === 'TRIGGER' ? v.length <= 60 && v.every(todo) : v.length <= 500 && v.every(waiting)),
+  acts: (v, a) => a.t === 'STACK_STEP' && Array.isArray(v) && v.length <= 200 && v.every(x => STEP_ACTIONS.has(x?.t) && validAction(x)),
+  at: v => int(v, 0, 200), run: v => int(v, 0, 200), more: bool, side: v => ['horde', 'survivors'].includes(v), how: v => ['countered', 'skipped'].includes(v),
+  vals: byStep(num), picks: byStep(v => idList(v) && v.length <= 500), modes: v => Array.isArray(v) && v.length <= 20 && v.every(k => int(k, 0, 20)),
   piles, title: v => str(v, 60), open: bool,
   entries: v => Array.isArray(v) && v.length <= 400 && v.every(entry),
   counters: pairs, gain: (v, a) => ['END_COMBAT', 'SURVIVOR_ATTACK'].includes(a.t) && pairs(v),
@@ -79,6 +87,8 @@ const RULES = {
   GY_TO_LIBRARY: any,
   // Triggered abilities waiting for the players (the To do tab)
   TRIGGER: a => Array.isArray(a.items), TRIGGER_DONE: cards,
+  // The stack
+  STACK_PUSH: a => Array.isArray(a.items), STACK_STEP: a => cardId(a.id) && int(a.at, 0, 200) && Array.isArray(a.acts), STACK_POP: cards, STACK_ORDER: cards,
   // The Horde's turn and combat
   REVEAL: any, REVEAL_OK: a => int(a.n, 1, 500), DRAW: any, GATHER_CASTS: any, CAST_REVEALED: any, RESOLVE_STACK: any,
   START_HORDE_TURN: any, PHASE: any, BEGIN_COMBAT: cards, ATTACK: cards, BLOCK: cards, END_COMBAT: hits,
@@ -88,7 +98,7 @@ const RULES = {
   // Totals and settings
   LIFE: any, POISON: any, HORDE_LIFE: any, ANTHEM: any, NOTE: any,
   SIDE_KW: a => KW_TOGGLES.includes(a.kw) && (a.v === null || bool(a.v)),
-  SET_OPT: a => a.k === 'tokensPersist' && bool(a.v),
+  SET_OPT: a => bool(a.v) && (a.seat === undefined ? ['tokensPersist', 'triggers'] : ['triggers']).includes(a.k),
   // Survivor seats
   SEAT: any, SEAT_DECK: any, SEAT_DRAW: any, SEAT_SHUFFLE: any, SEAT_MULLIGAN: any, SEAT_KEEP: any, UNTAP_ALL: any,
   SEAT_TOP: a => bool(a.on), SEAT_MOD: a => typeof a.seat === 'string',
@@ -106,8 +116,12 @@ export function validAction(a) {
 export const SEAT_ACTIONS = new Set(['SEAT', 'SEAT_DECK', 'SEAT_DRAW', 'SEAT_SHUFFLE', 'SEAT_TOP', 'SEAT_MULLIGAN', 'UNTAP_ALL', 'SEAT_KEEP', 'SEAT_MOD', 'HAND_LIMIT']);
 
 /** Why a room refuses action `a` from player `me` on state `s` (null: it doesn't). A Survivor's areas are
- * theirs: only they put cards into them or rename them; anyone manages the Horde's. */
-export function refusal(s, a, me) {
+ * theirs: only they put cards into them or rename them; anyone manages the Horde's. `here`: the seats of the players who are
+ * online (left out: all). What someone who left has on the stack is for the others to deal with. */
+export function refusal(s, a, me, here) {
+  const theirs = x => { const seat = x?.part || x?.owner; return !!seat && seat !== me && (!here || here.includes(seat)); };
+  if (['STACK_STEP', 'STACK_POP', 'STACK_ORDER'].includes(a.t) && (s.stack || []).some(x => (a.ids || [a.id]).includes(x.id) && theirs(x))) return 'That is another player\'s card';
+  if (a.t === 'SET_OPT' && a.seat && a.seat !== me) return 'That is another player\'s setting';
   if (a.t === 'DIG' && a.seat && a.seat !== me) return 'That is another player\'s library';
   if (a.t === 'TRIGGER_DONE' && (s.todo || []).some(x => (x.part || x.owner) && (x.part || x.owner) !== me && a.ids.includes(x.id))) return 'That is another player\'s card';
   let side;

@@ -1,5 +1,6 @@
 // Pure game state + reducer. Every change is a serializable action, so the
 // same reducer can later run on a server and be broadcast to all players.
+import { advance, endOfTurn, migrateStack, push, reorder, settle, takes, topOf } from './stack.js';
 
 export const PILES = ['library', 'graveyard', 'exile'];
 // Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
@@ -14,7 +15,7 @@ export const blockersOf = c => [c.blockedBy, ...(c.blockedAlso || [])].filter(x 
 export const signedPT = (p, t) => `${p < 0 ? '-' : '+'}${Math.abs(p)}/${t < 0 ? '-' : '+'}${Math.abs(t)}`;
 export const kwName = kw => kw[0].toUpperCase() + kw.slice(1);
 // Each Survivor ("seat") has their own zones. Their cards carry `owner: seatId`.
-export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command'];
+export const SEAT_ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command', 'stack'];
 const seatZones = () => Object.fromEntries(SEAT_ZONES.map(z => [z, []]));
 /** The zones object a card lives in: its owner's, or the Horde's. */
 const own = (o, k) => !!o && Object.hasOwn(o, k);
@@ -55,6 +56,7 @@ function migrate(s) {
   s.areas ||= {};
   s.nextArea ||= 1;
   s.fired ||= null;                    // "triggers only once each turn": what did, this turn
+  migrateStack(s);
   s.todo ||= [];                       // triggered abilities waiting in the To do tab
   s.nextTodo ||= 1;
   s.overkill ??= null;                 // damage past the Horde's last card (null: it isn't beaten by damage)
@@ -79,7 +81,7 @@ function migrate(s) {
 }
 /** A state ready to draw: an old saved game or room brought up to date (a copy), or the same state. */
 export function upgrade(s) {
-  if (!s || (s.areas && !Object.values(s.seats || {}).some(x => x.zones && 'stolen' in x.zones))) return s;
+  if (!s || (s.areas && s.stack && !Object.values(s.seats || {}).some(x => x.zones && 'stolen' in x.zones))) return s;
   return migrate(structuredClone(s));
 }
 
@@ -108,6 +110,7 @@ export function initState({ deck, entries, opts }) {
     areas: {}, nextArea: 1,     // drop areas (see areasOf)
     overkill: null,             // see hordeHp
     fired: null, todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
+    stack: [], pending: [], delayed: [], nextStack: 1,      // see stack.js
     log: [], nextId: 1, startSize: entries.length,
   };
   if (opts.haste) s.sideKw = { haste: true };        // the Horde's Haste starts Active (the Abilities tab changes it)
@@ -220,6 +223,7 @@ function turnOver(s, next = false) {
   for (const id in s.cards) delete s.cards[id].eot;
   for (const o of [s, ...Object.values(s.seats || {})]) { delete o.drew; delete o.gained; }
   s.todo = next ? s.todo.filter(x => x.when === 'end') : [];
+  endOfTurn(s, next);
 }
 export const TODO_MAX = 60;
 // How far a +N/+N set by hand can go (a Survivor's bonus, the Horde's, until end of turn), either way.
@@ -263,7 +267,7 @@ const PLAY_FROM = ['hand', 'command', 'reveal', 'stack'];
 const playFrom = z => PLAY_FROM.includes(z) || isArea(z);
 // Zones a token stays in (anywhere else it ceases to exist), and where a borrowed card stays borrowed.
 const keepsToken = z => ['battlefield', 'reveal', 'stack'].includes(z) || isArea(z);
-const staysBorrowed = z => z === 'battlefield' || isArea(z);
+const staysBorrowed = z => z === 'battlefield' || z === 'stack' || isArea(z);
 
 /** Move one card. Returns 'vanish' if a token ceased to exist. */
 function put(s, id, to, pos) {
@@ -356,13 +360,24 @@ export function status(s) {
   // Normal Magic: 10 poison loses. The Phyrexian Horde replaces that with exiling cards.
   if (!s.deck.poison && s.poison >= 10) return 'lose';
   const z = s.zones;
-  if (z.library.length || z.reveal.length || z.stack.length || z.hand.length) return null;
+  if (z.library.length || z.reveal.length || z.stack.length || z.hand.length || s.stack?.some(x => !x.owner)) return null;
   if (z.battlefield.some(id => { const c = s.cards[id]; return c.creature && !c.cantAttack; })) return null;
   return 'win';
 }
 
+// A spell leaves the stack: to its owner's graveyard, or to exile after a flashback. `how`: it was countered or skipped.
+function spellDone(s, x, how) {
+  const c = s.cards[x.card];
+  if (!c) return;
+  const fb = c.castFromGy && !how, to = fb && c.flashbackExile ? 'exile' : 'graveyard';
+  put(s, c.id, to);
+  c.castFromGy = false;
+  log(s, how === 'countered' ? `${c.name} was countered.` : how ? `Skipped: ${c.name}.`
+    : fb ? `${c.name} resolved (flashback) and ${to === 'exile' ? 'was exiled' : 'went back to the graveyard'}.` : `${c.name} resolved.`);
+}
+
 export function reduce(s0, a) {
-  const s = migrate(structuredClone(s0));
+  let s = migrate(structuredClone(s0));
   const z = s.zones;
   switch (a.t) {
     case 'MOVE': {
@@ -888,6 +903,13 @@ export function reduce(s0, a) {
       break;
     }
     case 'SET_OPT': {
+      if (a.k === 'triggers') {                            // whether a side's triggered abilities go on the stack by themselves
+        const o = a.seat ? seatOf(s, a.seat) : s.opts;
+        if (!o || (o.triggers !== false) === a.v) break;
+        o.triggers = a.v;
+        log(s, `${a.seat ? `${o.name}'s` : "The Horde's"} triggered abilities ${a.v ? 'go on the stack by themselves' : 'are done by hand'}.`);
+        break;
+      }
       if (a.k !== 'tokensPersist') break;
       s.opts[a.k] = !!a.v;
       log(s, a.v ? 'Destroyed tokens now go to the graveyard.' : 'Destroyed tokens now cease to exist.');
@@ -994,6 +1016,28 @@ export function reduce(s0, a) {
       if (s.todo.length > TODO_MAX) s.todo = s.todo.slice(-TODO_MAX);
       break;
     }
+    /* ----- the stack (stack.js) ----- */
+    case 'STACK_PUSH': push(s, a.items || [], a.side); break;
+    case 'STACK_STEP': {
+      // One step of what is resolving, with everything it does, in one action: it happens once, and whole.
+      if (!takes(s, a)) break;
+      advance(s, a);
+      const from = s.nextId;
+      for (const x of a.acts || []) s = reduce(s, x);
+      const made = Object.keys(s.cards).map(Number).filter(id => id >= from), top = topOf(s);
+      if (made.length && top?.id === a.id) top.made = [...top.made || [], ...made];
+      return s;
+    }
+    case 'STACK_POP': {
+      // Resolved: only the top one. Countered or skipped: any.
+      const items = s.stack.filter(x => (a.ids || []).includes(x.id) && (a.how || x === topOf(s)));
+      s.stack = s.stack.filter(x => !items.includes(x));
+      for (const x of items) if (x.kind === 'spell') spellDone(s, x, a.how);
+      const skipped = items.filter(x => x.kind !== 'spell');
+      if (a.how && skipped.length) log(s, `${a.how === 'countered' ? 'Countered' : 'Skipped'}: ${[...new Set(skipped.map(x => x.name))].join(', ')}.`);
+      break;
+    }
+    case 'STACK_ORDER': reorder(s, a.ids || []); break;
     case 'TRIGGER_DONE': s.todo = s.todo.filter(x => !(a.ids || []).includes(x.id)); break;
     case 'ANTHEM': s.anthem = addMod(0, a.d !== undefined ? s.anthem + a.d : a.v); break;
     case 'NOTE': log(s, a.msg); break;
@@ -1008,6 +1052,7 @@ export function reduce(s0, a) {
     delete s.areas[n];
     if (zs) delete zs[areaKey(n)];
   }
+  settle(s);
   return s;
 }
 
