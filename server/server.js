@@ -30,6 +30,20 @@ const PORT = process.env.PORT ?? 8787;
 const ROOMS_FILE = process.env.ROOMS_FILE ?? path.join(here, 'rooms.json'); // env override is for tests
 // Optional card image cache on disk (images.js); off unless IMAGE_CACHE_DIR is set, so Render is unchanged.
 const images = process.env.IMAGE_CACHE_DIR ? createImageCache({ dir: process.env.IMAGE_CACHE_DIR, maxBytes: (Number(process.env.IMAGE_CACHE_MAX_MB) || 5000) * 1048576 }) : null;
+// ICE servers handed to clients for voice chat. ICE_SERVERS is a JSON array; no TURN unless the host adds one.
+const DEFAULT_ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+function parseIce(raw) {
+  if (!raw) return DEFAULT_ICE;
+  try {
+    const v = JSON.parse(raw);
+    const ok = Array.isArray(v) && v.length && v.every(x => x && typeof x === 'object' && (typeof x.urls === 'string' || (Array.isArray(x.urls) && x.urls.every(u => typeof u === 'string'))));
+    if (ok) return v;
+  } catch { /* fall through */ }
+  console.error('ICE_SERVERS is not a valid JSON array of ICE servers; using the default');
+  return DEFAULT_ICE;
+}
+const ICE = parseIce(process.env.ICE_SERVERS);
+const SIGNAL_MAX = 16 * 1024, SIGNAL_RATE = 300, SIGNAL_WINDOW = 10e3;   // per socket: 300 signals / 10 s
 const IDLE_MS = 12 * 3600e3, MAX_PLAYERS = 8, MAX_UNDO = 40;
 
 // ---------- static files ----------
@@ -82,8 +96,11 @@ const conns = new Map();
 
 const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
 const socketsOf = (room) => [...conns].filter(([, c]) => c.room === room).map(([ws, c]) => [ws, c]);
-const isOnline = (room, id) => socketsOf(room).some(([, c]) => c.id === id);
-const playerList = (room) => room.players.map(p => ({ id: p.id, name: p.name, online: isOnline(room, p.id) }));
+// voice / muted come from the live socket only: they are never saved with the room.
+const playerList = (room) => room.players.map(p => {
+  const c = socketsOf(room).find(([, c]) => c.id === p.id)?.[1];
+  return { id: p.id, name: p.name, online: !!c, voice: c?.voice ?? null, muted: !!(c?.voice && c.muted) };
+});
 const broadcast = (room, msg) => { for (const [ws] of socketsOf(room)) send(ws, msg); };
 const sendPlayers = (room) => broadcast(room, { t: 'players', players: playerList(room) });
 
@@ -144,8 +161,8 @@ function enter(ws, room, id, name) {
   if (conns.has(ws)) leave(ws); // switching rooms
   if (p) p.name = name; else { p = { id, name }; room.players.push(p); }
   room.idleSince = null;
-  conns.set(ws, { room, id, name });
-  send(ws, { t: 'joined', room: room.code, you: { id, name }, state: room.state, seq: room.seq, players: playerList(room), canUndo: room.undo.length > 0 });
+  conns.set(ws, { room, id, name, voice: null, muted: false });
+  send(ws, { t: 'joined', room: room.code, you: { id, name }, state: room.state, seq: room.seq, players: playerList(room), canUndo: room.undo.length > 0, ice: ICE });
   sendPlayers(room);
   saveSoon();
 }
@@ -169,6 +186,25 @@ function handle(ws, m) {
       const room = rooms.get(String(m.room ?? '').trim().toUpperCase());
       if (!room) return err('no-room', 'No such room');
       return enter(ws, room, id, name);
+    }
+    case 'voice': {
+      if (!c) return err('not-in-room', 'Join a room first');
+      const ok = m.sid === null || (typeof m.sid === 'string' && m.sid.length >= 1 && m.sid.length <= 64);
+      if (!ok || typeof m.muted !== 'boolean' && m.muted !== undefined) return err('bad-message', 'bad voice message');
+      c.voice = m.sid; c.muted = m.sid !== null && m.muted === true;
+      return sendPlayers(c.room);   // runtime only: no state, seq, undo or save
+    }
+    case 'signal': {
+      if (!c || !c.voice) return;
+      const now = Date.now();
+      if (now - (c.sigAt ?? 0) > SIGNAL_WINDOW) { c.sigAt = now; c.sigN = 0; }
+      if (++c.sigN > SIGNAL_RATE) return;
+      const idOk = (x) => typeof x === 'string' && x.length >= 1 && x.length <= 64;
+      if (!idOk(m.to) || !idOk(m.sid) || !idOk(m.toSid) || m.to === c.id || m.sid !== c.voice) return;
+      if (!m.data || typeof m.data !== 'object' || JSON.stringify(m.data).length > SIGNAL_MAX) return;
+      const target = socketsOf(c.room).find(([, t]) => t.id === m.to && t.voice === m.toSid);
+      if (target) send(target[0], { t: 'signal', from: c.id, sid: m.sid, toSid: m.toSid, data: m.data });
+      return;
     }
     case 'act': case 'undo': case 'reset': {
       if (!c) return err('not-in-room', 'Join a room first');

@@ -1473,3 +1473,36 @@ body:has(#setup:not(.off)) .sp-handle { display: none; }
   .td-step .step { width: 32px; height: 32px; }
 }
 @media (prefers-reduced-motion: reduce) { .td-line.new, .td-badge.pop { animation: none; } .td-c { transition: none; } .td-link { transition: none; } }
+
+/* ---- voice chat ---- */
+.voice { position: relative; display: flex; flex: none; }
+.voice[hidden] { display: none; }
+.voice .tb { padding: 5px 10px; font-size: 13px; }
+.voice #btn-voice { border-radius: 8px 0 0 8px; }
+.voice .voice-more { border-radius: 0 8px 8px 0; border-left: 0; padding: 5px 8px; }
+.voice #btn-voice.live { color: var(--poison); border-color: var(--poison); }
+.voice #btn-voice[aria-pressed="true"] { color: var(--blood2); border-color: var(--blood2); }
+.voice-pop { position: fixed; z-index: 140; width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 80px); overflow-y: auto; background: var(--glass); backdrop-filter: blur(10px);
+  border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: 13px; color: var(--ink); }
+.voice-pop[hidden] { display: none; }
+.voice-note, .voice-msg { margin: 0 0 8px; color: var(--ink2); font-size: 12px; line-height: 1.4; }
+.voice-msg:empty { display: none; }
+.voice-msg.bad { color: var(--blood2); }
+#voice-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+#voice-list:empty::before { content: "Nobody is in voice yet."; color: var(--ink3); }
+#voice-list li { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 8px; border: 1px solid transparent; transition: border-color .15s, box-shadow .15s; }
+#voice-list li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink3); }
+#voice-list li.talking { border-color: var(--poison); box-shadow: 0 0 8px rgba(124,207,79,.45); }
+#voice-list li.talking::before { background: var(--poison); }
+#voice-list .vname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#voice-list .vstate { color: var(--ink3); font-size: 11px; }
+#voice-list .vstate.bad { color: var(--blood2); }
+#voice-list .vctl { grid-column: 2 / 4; display: flex; align-items: center; gap: 8px; }
+#voice-list input[type=range] { flex: 1; min-width: 0; accent-color: var(--gold); }
+#voice-list .vmute { padding: 2px 8px; font-size: 12px; }
+#voice-list .vmute[aria-pressed="true"] { color: var(--blood2); border-color: var(--blood2); }
+.room-chip .pl { position: relative; transition: box-shadow .15s; }
+.room-chip .pl.talking { box-shadow: 0 0 0 2px var(--poison), 0 0 8px var(--poison); }
+.room-chip .pl.vmuted::after { content: "\00d7"; position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--blood); color: #fff; font-size: 10px; line-height: 12px; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .room-chip .pl, #voice-list li { transition: none; } }
+@media (max-width: 760px) { .voice .tb { font-size: 11px; padding: 4px 7px; } }

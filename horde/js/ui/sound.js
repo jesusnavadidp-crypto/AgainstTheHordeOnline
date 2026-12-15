@@ -62,7 +62,8 @@ function build() {
 function unlock() {
   try {
     if (!ctx) build();
-    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (ctx && ctx.state !== 'running')   // 'interrupted' on iOS, after a call
+      ctx.resume().catch(() => {});
   } catch { ctx = null; }
 }
 for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, unlock, { capture: true, passive: true });

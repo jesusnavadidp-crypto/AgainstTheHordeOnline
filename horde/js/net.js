@@ -53,7 +53,8 @@ export function connectNet({ onMessage, onStatus }) {
   return {
     send(msg) {
       const s = JSON.stringify(withBuild(msg));
-      if (ws.readyState === 1) ws.send(s); else queue.push(s);
+      if (ws.readyState === 1) ws.send(s);
+      else if (msg.t !== 'signal' && msg.t !== 'voice') queue.push(s);   // voice is re-announced after a rejoin; old signals would be stale
     },
     // The message to resend after every reconnect.
     rejoinWith(msg) { joinMsg = msg; },
