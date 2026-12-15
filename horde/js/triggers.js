@@ -3,6 +3,7 @@
 import { parseSubject } from './cardtext.js';
 import { moreTokens } from './replace.js';
 import { condition, holds } from './effects/conditions.js';
+import { says } from './effects/words.js';
 import { combatStrikes } from './combat.js';
 import { KW_TOGGLES, blockersOf, isArea, seatOf, survivorsTurn, zoneOf } from './game.js';
 import { face, isFaceDown, isSpellCard, kwOn, power, reaches, sidesOf } from './rules.js';
@@ -236,14 +237,14 @@ export function readTriggers(text, type = '', name = '') {
 const triggersOf = (db, c) => { if (!db[c.ref] || isFaceDown(db, c)) return NONE; const f = face(db, c); return readTriggers(f.text, f.type, f.name || c.name); };
 /** The ability or spell something on the stack is, or null (its card data isn't loaded, or changed). `text`: one that another made. */
 export function triggerOf(db, item) {
-  if (item.text) return { when: item.when, subj: null, effect: item.text, line: item.text.replace(/<them>/g, 'them').replace(/~/g, item.name) };
+  if (item.text) return { when: item.when, subj: null, effect: item.text, line: says(item.text, item.name) };
   const ts = triggersOf(db, item);
   return (item.when === 'spell' ? ts.find(t => t.when === 'spell') : ts[item.i]) || null;
 }
 
 /* ---------- which ones an action set off ---------- */
 // Actions that move whole decks around, or change nothing a card reacts to.
-const QUIET = new Set(['STACK_PUSH', 'STACK_POP', 'STACK_ORDER', 'STACK_STEP', 'NOTE', 'SEAT', 'SEAT_DECK', 'SEAT_MULLIGAN', 'SEAT_SHUFFLE', 'SHUFFLE', 'POISON', 'ANTHEM',
+const QUIET = new Set(['STACK_PUSH', 'STACK_POP', 'STACK_ORDER', 'STACK_STEP', 'DELAY', 'NOTE', 'SEAT', 'SEAT_DECK', 'SEAT_MULLIGAN', 'SEAT_SHUFFLE', 'SHUFFLE', 'POISON', 'ANTHEM',
   'TAP', 'PUMP', 'KW', 'SIDE_KW', 'BOOST', 'LANE', 'ORDER', 'SEAT_MOD', 'SET_OPT', 'AREA_NAME', 'SEAT_TOP', 'REVEAL', 'REVEAL_OK', 'TAKE', 'FLIP', 'COPY', 'ATTACH']);
 const onBoards = s => new Set(sidesOf(s).flatMap(zs => zs.battlefield));
 const isCreature = (db, c) => { const t = face(db, c).type; return t ? /\bCreature\b/.test(t) : !!c.creature; };
@@ -283,6 +284,8 @@ export function newTriggers(prev, s, db, a) {
     && (!b.kw || kwOn(s, db, c, b.kw)) && !(b.not && new RegExp(`\\b${b.not}\\b`, 'i').test(face(db, c).type || ''));
   const turn = (when, survivors, each = false) => {
     for (const { c, ts } of watch(false)) ts.forEach((t, i) => { if (t.when === when && (each || t.turn === 'each' || !!c.owner === survivors)) add(c, i, t, []); });
+    // "At the beginning of the next end step": made earlier by another effect, once.
+    for (const { id, turn: whose, ...x } of prev.delayed || []) if (x.when === when && (each || whose === 'each' || !!x.owner === survivors)) items.push({ ...x, from: id });
   };
   const zoneWas = id => (prev.cards[id] ? zoneOf(prev, id) : null);
 

@@ -174,7 +174,7 @@ function handle(ws, m) {
         if (!validAction(m.a)) return bad('Invalid action');
         // Players may only change their own seat (their deck, draws, name).
         if (SEAT_ACTIONS.has(m.a.t) && m.a.seat !== c.id) return bad('That is another player\'s seat');
-        const why = refusal(room.state, m.a, c.id);
+        const why = refusal(room.state, m.a, c.id, room.players.filter(p => isOnline(room, p.id)).map(p => p.id));
         if (why) return bad(why);
         let next;
         try { next = stampLog(reduce(room.state, structuredClone(m.a)), c.name); } catch (e) { return bad(String(e.message ?? e)); }

@@ -10,7 +10,7 @@ import { parseGroup } from './groups.js';
 const PLAYER = /^(you|each opponent|each of your opponents|your opponents|target opponent|an opponent|each other player|the defending player|defending player|that player|that source's controller|each player|target player) /i;
 const whoOf = w => (w = w.toLowerCase()) === 'you' ? 'you' : w === 'each player' ? 'each' : w === 'that player' ? 'that' : 'opp';
 const everyOne = w => /^(?:each|your opponents)/i.test(w);      // each of them does it, not one
-const SELF = /^(?:~|this creature|him|her)$/i, OF = /^(?:it|that creature|that token|that permanent|them|those creatures|those tokens)$/i;
+const SELF = /^(?:~|this creature|him|her)$/i, OF = /^(?:it|that creature|that token|that permanent|them|those creatures|those tokens|<them>)$/i;
 const PLAYERS = { 'each opponent': 'opp', 'target opponent': 'opp', 'an opponent': 'opp', 'defending player': 'opp', 'the defending player': 'opp', 'that player': 'that',
   'target opponent or planeswalker': 'opp', 'target player or planeswalker': 'opp', 'any target': 'opp', 'each other player': 'opp', 'each player': 'each', you: 'you', 'target player': 'opp' };
 // What a step acts on: the card ('self'), the creature that caused it ('of'), or a group.
@@ -142,6 +142,10 @@ const PATTERNS = [
   [new RegExp(`^exiles? the top (?:${AMT} )?cards? of (?:their|your) library$`, 'i'), (m, ctx, who) => { const v = m[1] ? amount(m[1], ctx) : 1; return v === undefined ? null : ok({ do: 'exiletop', who, n: v }); }, true],
   [/^return (all|each|every) (.+?) to (?:their|its) owners?'? hands?(,? except for .+)?$/i, (m) => { const on = parseGroup(`${m[1]} ${m[2]}${m[3] || ''}`); return on ? ok({ do: 'bounce', on }) : null; }, false],
   [/^sacrifices? (~|this creature|it|that creature|that token)$/i, (m, ctx) => (SELF.test(m[1]) ? ok({ do: 'destroy', on: 'self' }) : ctx.made ? null : ok({ do: 'destroy', on: 'of' })), false],
+  // What a delayed or "when you do" trigger is about (<them>: the cards it was made with, see `later`).
+  [/^(sacrifice|exile|tap) <them>$/i, (m) => ok({ do: m[1].toLowerCase(), on: 'of' }), false],
+  [/^return <them> to (?:their|its) owners?'?s? hands?$/i, () => ok({ do: 'bounce', on: 'of' }), false],
+  [/^return <them> to the battlefield( tapped)?(?: under (?:their|its) owners?'?s? control)?$/i, (m) => ok({ do: 'return', on: 'of', ...(m[1] && { tapped: true }) }), false],
   [/^proliferate$/i, () => ok({ do: 'proliferate' }), false],
   [/^[Cc]reate an? ([A-Z][A-Za-z ]+?) Role token attached to (.+)$/, (m, ctx) => { const on = onWhat(m[2], ctx); return on && ok(aimed({ do: 'role', name: m[1], on })); }, false],
   // "Gain control of all creatures with power 4 or greater until end of turn", "Untap all creatures and gain control of them…".
@@ -227,14 +231,40 @@ function follow(t, ctx) {
   if (kw) st.kw = [...st.kw || [], ...kw];
   return !!kw;
 }
+// An effect that makes a trigger of its own: "at the beginning of the next end step, …" (603.7), "when you do, …" (603.12). Its
+// text is kept for when it triggers. "It", "those tokens" in it: the tokens made here, the cards the step before acted on, or the
+// card that caused all this (`them`: which); <it> when that can't be told, so the player sees to it.
+const NEXT = { 'the next end step': ['end', 'each'], 'your next end step': ['end', 'you'], 'your next upkeep': ['upkeep', 'you'], "the next turn's upkeep": ['upkeep', 'each'], 'the next upkeep': ['upkeep', 'each'] };
+const NEXTS = `at the beginning of (${Object.keys(NEXT).join('|')})`;
+const LATER = new RegExp(`^${NEXTS}, (.+)$`, 'i'), LATER_END = new RegExp(`^(.+?),? ${NEXTS}$`, 'i'), DONE = /^when you do, (.+)$/i;
+const THOSE = /\b(?:it|them|(?:that|those|the) (?:creature|token|permanent|card)s?)\b/gi;
+function later(step, text, ctx) {
+  const last = ctx.steps.at(-1), them = ctx.made ? 'made' : last && last.do !== 'delay' ? (last.do === 'pick' || last.on ? 'on' : null) : ctx.check ? null : 'of';
+  let about = false;
+  text = text.replace(THOSE, () => { about = true; return them ? '<them>' : '<it>'; });
+  ctx.steps.push({ ...step, text, ...(about && them && { them }) });
+  if (about && !them) ctx.check = true;
+}
+const delay = w => { const [when, turn] = NEXT[w.toLowerCase()]; return { do: 'delay', when, turn }; };
 function sentence(text, ctx) {
   let t = text.replace(/\.$/, '').trim();
   if (!t || follow(t, ctx)) return;
+  let m = t.match(DONE);
+  if (m) { later({ do: 'when' }, m[1], ctx); return; }
+  m = t.match(LATER);
+  if (m) { later(delay(m[1]), m[2], ctx); return; }
   if (/\binstead\b|^(?:otherwise|for each|repeat|twice)\b|\bunless\b|\brepeat this process\b/i.test(t)) { ctx.check = true; return; }       // replaces or undoes something: no step of its own
   const cond = t.match(/^(?:if|as long as|when|whenever|at) [^,]+, /i);
   if (cond) { ctx.check = true; t = t.slice(cond[0].length); }
   const tail = t.match(/,? if .+$/i);
   if (tail) { ctx.check = true; t = t.slice(0, tail.index); }
+  m = t.match(LATER_END);
+  if (m) {                                              // "create a token and sacrifice it at the beginning of…": only the last of them waits
+    const parts = m[1].split(SPLIT), end = parts.pop();
+    if (parts.length) { if (end.search(THOSE) < 0) { ctx.check = true; return; } parts.forEach(p => sentence(p, ctx)); }
+    later(delay(m[2]), end, ctx);
+    return;
+  }
   const wh = t.match(/,? where x is (?:equal to )?(.+)$/i);
   ctx.where = wh ? wh[1].toLowerCase() : null;
   if (wh) t = t.slice(0, wh.index);
@@ -285,8 +315,8 @@ function parse(effect, name) {
   if (/\bchoose (?:one|two|three|four|any number|up to|one or both)\b|•/i.test(t)) return { steps: [], check: true };
   for (const line of t.split(/\n+|(?<=[.!?])\s+/)) sentence(line, ctx);
   let steps = ctx.steps;
-  // "Exile it, then return it to the battlefield": a blink isn't an exile.
-  if (/\breturns? (?:it|them|those cards?|that card|the exiled cards?|each of them)[^.]*\bto the battlefield\b/i.test(t) && steps.some(x => x.do === 'exile' || x.do === 'bounce')) {
+  // "Exile it, then return it to the battlefield": a blink isn't an exile (unless it comes back later).
+  if (!steps.some(x => x.do === 'delay') && /\breturns? (?:it|them|those cards?|that card|the exiled cards?|each of them)[^.]*\bto the battlefield\b/i.test(t) && steps.some(x => x.do === 'exile' || x.do === 'bounce')) {
     steps = steps.filter(x => x.do !== 'exile' && x.do !== 'bounce'); ctx.check = true;
   }
   return { steps, check: ctx.check };

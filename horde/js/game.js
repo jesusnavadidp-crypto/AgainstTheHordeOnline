@@ -1002,8 +1002,11 @@ export function reduce(s0, a) {
       advance(s, a);
       const from = s.nextId;
       for (const x of a.acts || []) s = reduce(s, x);
+      const on = (a.acts || []).flatMap(x => x.ids || []);
       const made = Object.keys(s.cards).map(Number).filter(id => id >= from), top = topOf(s);
       if (made.length && top?.id === a.id) top.made = [...top.made || [], ...made];
+      // For a trigger its next steps make: whether this one did something, and to which cards.
+      if (top?.id === a.id) { top.did = !!a.acts?.length; if (on.length) top.on = [...new Set(on)]; }
       return s;
     }
     case 'STACK_POP': {
@@ -1019,7 +1022,8 @@ export function reduce(s0, a) {
     case 'STACK_PASS': pass(s, a); break;
     case 'STACK_ORDER': reorder(s, a.ids || []); break;
     // "At the beginning of the next end step, …": kept until then (triggers.js finds them, STACK_PUSH takes them off).
-    case 'DELAY': for (const x of a.items || []) if (s.delayed.length < STACK_MAX) s.delayed.push({ ...x, id: s.nextStack++ }); break;
+    case 'DELAY': for (const x of a.items || []) if (s.delayed.length < STACK_MAX) s.delayed.push({ ...x, id: s.nextStack++ });
+      break;
     case 'ANTHEM': s.anthem = addMod(0, a.d !== undefined ? s.anthem + a.d : a.v); break;
     case 'NOTE': log(s, a.msg); break;
   }

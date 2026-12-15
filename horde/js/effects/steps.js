@@ -2,9 +2,10 @@
 import { MOD_MAX, seatOf, signedPT } from '../game.js';
 import { abilityByKey } from '../abilities.js';
 import { kwOn, power } from '../rules.js';
-import { plural } from './words.js';
+import { plural, says } from './words.js';
 import { count, isAmount } from './amounts.js';
 import { describe, isCreature, kindWord, onBoard, select, sideName, targets, thatPlayer } from './groups.js';
+import { splitHands } from './hands.js';
 import { pickToken, roleToken } from './tokens.js';
 
 /* ---------- planning ---------- */
@@ -140,6 +141,10 @@ function planMove({ s, db, item, step, r, act }) {
   if (!ids.length) return;
   act.push(step.do === 'tap' ? { t: 'TAP', ids, v: true } : { t: 'MOVE', ids, to: step.do === 'exile' ? 'exile' : step.do === 'bounce' ? 'hand' : 'graveyard', ...(verb === 'Sacrifice' && { sac: true }) });
 }
+const child = (item, step) => {
+  const of = step.them === 'made' ? item.made || [] : step.them === 'on' ? item.on || [] : item.of;
+  return { ref: item.ref, name: item.name, ...(item.flipped && { flipped: true }), ...(item.owner && { owner: item.owner }), when: item.when, i: item.i, srcs: item.srcs, ...(of && { of: of.slice(0, 500) }), ...(item.amt && { amt: item.amt }), text: step.text };
+};
 /** Every kind of step: `plan(k)` says what it does now: it sets k.r (label, n, edit, guess, missing) and adds ordinary actions to
  * k.act. `k`: { s, db, item, step, n, times, owner, seat, r, act } and the helpers of plan1. `chosen`: its verb when a player picks
  * the cards ("Destroy 2 creatures"); without it the step writes its own label. To add a kind of step: an entry here, and a
@@ -237,6 +242,21 @@ export const STEPS = {
     r.label = `${side ? sideName(s, side) : names(step.who)} exile${horde || side ? 's' : ''} the top ${v === 1 ? 'card' : v + ' cards'} of ${horde || side ? 'its' : 'their'} library`.replace(/^(?!Horde)(.+) its library$/, '$1 their library');
     const ids = side === null ? [] : (side ? seatOf(s, side).zones : s.zones).library.slice(0, v);
     if (ids.length) act.push({ t: 'MOVE', ids, to: 'exile' });
+  } },
+  return: { plan({ s, item, step, r, act }) {
+    const away = [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)].flatMap(z => [...z.exile, ...z.graveyard]), ids = (item.of || []).filter(id => away.includes(id));
+    r.n = ids.length;
+    r.label = `Return ${describe(s, item, 'of', ids)} to the battlefield${step.tapped ? ' tapped' : ''}`;
+    if (ids.length) act.push({ t: 'MOVE', ids, to: 'battlefield' }, ...(step.tapped ? [{ t: 'TAP', ids, v: true }] : []));
+  } },
+  // Triggers this effect makes (read.js `later`): one waits in the state for its step, the other goes on the stack after this.
+  delay: { plan({ item, step, r, act }) {
+    r.label = `At the beginning of ${step.turn === 'you' ? 'your' : 'the'} next ${step.when === 'end' ? 'end step' : 'upkeep'}: ${says(step.text, item.name)}`;
+    act.push({ t: 'DELAY', items: [{ ...child(item, step), when: step.when, turn: step.turn }] }, { t: 'NOTE', msg: `${item.name}: ${r.label[0].toLowerCase()}${r.label.slice(1)}.`.slice(0, 400) });
+  } },
+  when: { plan({ s, db, item, step, r, act }) {
+    r.label = `When you do: ${says(step.text, item.name)}`;
+    if (item.did !== false) act.push({ t: 'STACK_PUSH', items: splitHands(s, db, [child(item, step)]) });         // (nothing was done: it doesn't trigger)
   } },
   proliferate: { plan({ s, db, item, n, times, r, act }) {
     const v = n ?? times; r.n = v; r.label = 'Proliferate';
