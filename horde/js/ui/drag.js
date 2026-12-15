@@ -15,7 +15,7 @@ import { renderAll } from './render.js';
 import { afterResolve, cardMainAction, castIds } from './cards.js';
 import { openCardMenu } from './cardmenu.js';
 import { closeMenu } from './menu.js';
-import { mullBottom } from './mydeck.js';
+import { pickCount } from './mydeck.js';
 import { hideZoom } from './zoom.js';
 import { cardClick } from './showcard.js';
 import { toast } from './fx.js';
@@ -218,8 +218,8 @@ document.addEventListener('pointerup', e => {
     // Shift or Ctrl/⌘ click on a battlefield card: in or out of the box selection (select.js).
     if ((d.shift || d.menu) && toggleCard(card)) return;
     if (d.menu) { openCardMenu(card, e.clientX, e.clientY); return; }      // Ctrl/⌘ click elsewhere: the menu, as right click
-    if (store.mullPick && card.parentElement?.id === 'seat-hand') {          // choosing cards for the bottom
-      const id = card._ids[0], n = mullBottom(store.state.seats[mySeat()]);
+    if (store.mullPick && card.parentElement?.id === 'seat-hand') {          // choosing cards for the bottom, or to discard
+      const id = card._ids[0], n = pickCount(store.state);
       if (store.mullPick.has(id)) store.mullPick.delete(id); else if (store.mullPick.size < n) store.mullPick.add(id);
       renderAll(store.state);
       return;

@@ -1,5 +1,6 @@
 // Your deck: loading and saving decks, choosing commanders, commander deaths and the opening hand.
 import { shuffle } from '../deck.js';
+import { survivorsTurn } from '../game.js';
 import { db, resolveDeck } from '../scryfall.js';
 import { parseDecklist } from '../decklist.js';
 import { esc } from '../view.js';
@@ -9,6 +10,8 @@ import { dispatch } from './dispatch.js';
 import { renderAll } from './render.js';
 import { editNumber } from './numedit.js';
 import { closePanel } from './sidepanel.js';
+import { handsOver, maxHand } from '../rules.js';
+import { endTurn } from './turn.js';
 
 /* ----- your deck: links, pasted lists, saved decks ----- */
 const MYDECKS = 'horde.myDecks';
@@ -153,8 +156,30 @@ $('#cmd-deaths').addEventListener('click', e => {
 
 /* ----- opening hand: keep, or mulligan (London: draw 7, put one on the bottom per mulligan) ----- */
 export function mullBottom(seat) { return Math.min(7, Math.max(0, (seat.mull || 0) - (seat.freeMull ? 1 : 0))); }
+/* The end of the turn: a player with more cards than their hand limit chooses what to discard, in the same bar. */
+/** How many cards this player must discard now (the turn is ending), or 0. */
+export const myDiscard = s => (s.step === 'end' && survivorsTurn(s) && handsOver(s, db).find(x => x.seat === mySeat())?.n) || 0;
+/** How many hand cards are being chosen: for the bottom of the library, or to discard. */
+export const pickCount = s => myDiscard(s) || mullBottom(s.seats[mySeat()]);
+/** The chosen cards are enough: discard them, and end the turn once nobody else has to. */
+export async function discardDown() {
+  const s = store.state, n = myDiscard(s), ids = [...store.mullPick || []];
+  if (!n || ids.length !== n) return;
+  store.mullPick = null;
+  const r = await dispatch({ t: 'MOVE', ids, to: 'graveyard' });
+  if (r.before && store.state.step === 'end' && !handsOver(store.state, db).length) await endTurn();
+}
+function renderDiscard(s, n) {
+  const hand = s.seats[mySeat()].zones.hand, max = maxHand(s, db, mySeat());
+  store.mullPick = new Set([...store.mullPick || []].filter(id => hand.includes(id)).slice(0, n));
+  const html = `<span><b>End of turn.</b> Your hand limit is ${max}: click ${n} card${n > 1 ? 's' : ''} to discard <b>${store.mullPick.size}/${n}</b></span>
+    <button class="chip gold" data-mull="discard" ${store.mullPick.size === n ? '' : 'disabled'}>Discard</button>
+    <button class="chip" data-mull="nolimit" title="An emblem or a spell lets you keep them: no limit for the rest of the game (back on in the Abilities tab)">I have no hand limit</button>`;
+  if ($('#mull-bar').innerHTML !== html) $('#mull-bar').innerHTML = html;
+}
 export function renderMull(s) {
-  const seat = s.seats?.[mySeat()];
+  const seat = s.seats?.[mySeat()], drop = store.viewSeat === mySeat() ? myDiscard(s) : 0;
+  if (drop) { $('#mull-bar').hidden = false; renderDiscard(s, drop); return; }
   const show = store.viewSeat === mySeat() && !!seat?.deckName && seat.kept === false;
   if (!show) store.mullPick = null;
   $('#mull-bar').hidden = !show;
@@ -179,7 +204,9 @@ $('#mull-bar').addEventListener('click', e => {
   const me = mySeat(), seat = store.state.seats?.[me];
   if (!seat) return;
   const a = b.dataset.mull;
-  if (a === 'mull') mulligan();
+  if (a === 'discard') discardDown();
+  else if (a === 'nolimit') dispatch({ t: 'HAND_LIMIT', seat: me, on: true }).then(r => r.before && endTurn());
+  else if (a === 'mull') mulligan();
   else if (a === 'keep') { if (mullBottom(seat)) { store.mullPick = new Set(); renderAll(store.state); } else dispatch({ t: 'SEAT_KEEP', seat: me, ids: [] }); }
   else if (a === 'back') { store.mullPick = null; renderAll(store.state); }
   else if (a === 'confirm' && store.mullPick) { const ids = [...store.mullPick]; store.mullPick = null; dispatch({ t: 'SEAT_KEEP', seat: me, ids }); }

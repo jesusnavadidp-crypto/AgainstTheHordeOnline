@@ -54,6 +54,7 @@ function migrate(s) {
   s.nextArea ||= 1;
   s.todo ||= [];                       // triggered abilities waiting in the To do tab
   s.nextTodo ||= 1;
+  s.overkill ??= null;                 // damage past the Horde's last card (null: it isn't beaten by damage)
   for (const o of [s, ...Object.values(s.seats)]) {
     delete o.autoKw;                   // old "apply abilities from card text" switches: text always counts now
     if (o.allKw) {                     // old "every creature has it" switches: Active now
@@ -102,6 +103,7 @@ export function initState({ deck, entries, opts }) {
     revealSeen: 0,              // how many revealed cards the players have pressed Continue on
     seats: {}, sTurn: 1,        // sTurn counts Survivor turns (setup ones included), for summoning sickness
     areas: {}, nextArea: 1,     // drop areas (see areasOf)
+    overkill: null,             // see hordeHp
     todo: [], nextTodo: 1,      // triggered abilities waiting for the players (docs/ABILITIES.md)
     log: [], nextId: 1, startSize: entries.length,
   };
@@ -138,7 +140,14 @@ function seatDraw(s, seat, n) {
   zs.hand.push(...ids);
   return ids.length;
 }
-export const SURVIVOR_STEPS = ['main1', 'combat', 'main2'];
+// A draw that counts ("whenever you draw your second card each turn"): not an opening hand. `drew` and `gained` (times life
+// was gained) are this turn's, on each seat and on `s` for the Horde; turnOver clears them.
+function turnDraw(s, seat, n) {
+  const k = seatDraw(s, seat, n);
+  if (k) s.seats[seat].drew = (s.seats[seat].drew || 0) + k;
+  return k;
+}
+export const SURVIVOR_STEPS = ['main1', 'combat', 'main2', 'end'];      // 'end': waiting for someone to discard down to their hand limit
 /** Whether it's a Survivors' turn: the three setup turns are full turns too, attacks included. */
 export const survivorsTurn = s => s.phase === 'survivors' || s.phase === 'setup';
 // Leaving combat: Survivor creatures marked to attack are taken back out (a mark doesn't tap; the attack does).
@@ -165,9 +174,13 @@ function dropBlocker(s, aid, bid) {
 // `next`: the Horde's turn follows the Survivors' at once, so what their end step set off stays for it.
 function turnOver(s, next = false) {
   for (const id in s.cards) delete s.cards[id].eot;
+  for (const o of [s, ...Object.values(s.seats || {})]) { delete o.drew; delete o.gained; }
   s.todo = next ? s.todo.filter(x => x.when === 'end') : [];
 }
 export const TODO_MAX = 60;
+// How far a +N/+N set by hand can go (a Survivor's bonus, the Horde's, until end of turn), either way.
+export const MOD_MAX = 9999;
+const addMod = (v, d) => Math.max(-MOD_MAX, Math.min(MOD_MAX, (v || 0) + (Number.isInteger(d) ? d : 0)));
 const sameTodo = (x, y) => ['ref', 'when', 'i', 'owner', 'part'].every(k => x[k] === y[k]) && !x.flipped === !y.flipped;
 // Start of a Survivor turn: everyone untaps and draws a card.
 function survivorsUpkeep(s) {
@@ -175,7 +188,7 @@ function survivorsUpkeep(s) {
   for (const k in s.seats || {}) {
     const zs = s.seats[k].zones;
     for (const id of zs.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocking = null; }
-    seatDraw(s, k, 1);
+    turnDraw(s, k, 1);
   }
   if (Object.keys(s.seats || {}).length) log(s, 'Survivors untap and draw a card.');
 }
@@ -290,8 +303,11 @@ function attackTap(s, ids, tap) {
   }
 }
 
+/** The Horde's life: the cards in its library; below zero by the damage that was left over when the last one went. */
+export const hordeHp = s => s.zones.library.length || -(s.overkill || 0);
 export function status(s) {
   if (s.life <= 0) return 'lose';
+  if (s.overkill != null) return 'win';             // dealt its last damage, whatever is still on its battlefield
   // Normal Magic: 10 poison loses. The Phyrexian Horde replaces that with exiling cards.
   if (!s.deck.poison && s.poison >= 10) return 'lose';
   const z = s.zones;
@@ -318,7 +334,9 @@ export function reduce(s0, a) {
       if (!where) where = a.to;
       if (owner) where = a.to === 'library' ? `the ${a.pos === 'bottom' ? 'bottom' : 'top'} of ${seatName(s, owner)}'s library`
         : a.to === 'battlefield' ? 'the battlefield' : `${seatName(s, owner)}'s ${a.to === 'command' ? 'command zone' : a.to}`;
-      log(s, gone === ids.length && ids.length
+      // `sac`: sacrificed, which other cards may care about (a plain move to the graveyard isn't).
+      if (a.sac && a.to === 'graveyard') log(s, `${label} ${ids.length > 1 ? 'are' : 'is'} sacrificed.`);
+      else log(s, gone === ids.length && ids.length
         ? `${label} left the battlefield (token${gone > 1 ? 's' : ''} cease to exist).`
         : `${label} → ${where}.`);
       break;
@@ -337,6 +355,7 @@ export function reduce(s0, a) {
     case 'DRAW': {
       const ids = z.library.splice(0, a.n || 1);
       z.hand.push(...ids);
+      if (ids.length) s.drew = (s.drew || 0) + ids.length;
       if (ids.length) log(s, `Horde draws ${names(s, ids)}.`);
       break;
     }
@@ -473,12 +492,19 @@ export function reduce(s0, a) {
       s.phase = 'horde-ready'; delete s.step;
       break;
     }
-    case 'LIFE': { const was = s.life; s.life += a.d; logTotal(s, 'life', "Survivors' life", was, s.life); break; }
+    // `seat`: whose effect it is (the life is shared, but "whenever you gain life" isn't). Without it: every Survivor.
+    case 'LIFE': {
+      const was = s.life; s.life += a.d;
+      if (a.d > 0) for (const k in s.seats) if (a.seat === undefined || a.seat === k) s.seats[k].gained = (s.seats[k].gained || 0) + 1;
+      logTotal(s, 'life', "Survivors' life", was, s.life);
+      break;
+    }
     case 'POISON': { const was = s.poison; s.poison = Math.max(0, s.poison + a.d); logTotal(s, 'poison', 'Poison', was, s.poison); break; }
     case 'HORDE_LIFE': {
       if (s.hordeLife === null) break;
       const was = s.hordeLife;
       s.hordeLife = Math.max(0, s.hordeLife + a.d);
+      if (a.d > 0) s.gained = (s.gained || 0) + 1;
       logTotal(s, 'hordeLife', 'Horde life', was, s.hordeLife);
       break;
     }
@@ -531,6 +557,10 @@ export function reduce(s0, a) {
         const label = names(s, ids);
         for (const id of ids) put(s, id, 'graveyard');
         log(s, ids.length ? `Horde takes ${n} damage and mills ${ids.length}: ${label}.` : `Horde takes ${n} damage (library already empty).`);
+        if (!z.library.length) {
+          if (s.overkill == null) log(s, 'The Horde has no life left: the Survivors win.');
+          s.overkill = (s.overkill || 0) + n - ids.length;
+        }
       }
       break;
     }
@@ -640,8 +670,10 @@ export function reduce(s0, a) {
       if (!seat) break;
       const ids = [...new Set(a.ids || [])].filter(id => seat.zones.hand.includes(id));
       for (const id of ids) put(s, id, 'library', 'bottom');
-      seat.kept = true;
       log(s, `${seat.name} keeps ${seat.zones.hand.length}${ids.length ? ` (${ids.length} on the bottom)` : ''}.`);
+      // Their first turn draws a card too, once the opening hand is settled. (Keeping during the Horde's turn: the next one does.)
+      if (!seat.kept && survivorsTurn(s) && turnDraw(s, a.seat, 1)) log(s, `${seat.name} draws a card for the turn.`);
+      seat.kept = true;
       break;
     }
     case 'CREATE': {
@@ -736,7 +768,7 @@ export function reduce(s0, a) {
     }
     case 'SEAT_DRAW': {
       if (!seatOf(s, a.seat)) break;
-      const n = seatDraw(s, a.seat, a.n || 1);
+      const n = turnDraw(s, a.seat, a.n || 1);
       if (n) log(s, `${seatName(s, a.seat)} draws ${n} card${n > 1 ? 's' : ''}.`);
       break;
     }
@@ -840,6 +872,14 @@ export function reduce(s0, a) {
       log(s, `${names(s, ids)}: ${kwName(a.kw)} ${a.on === true ? 'on' : a.on === false ? 'off' : 'back to its side\'s setting'}.`);
       break;
     }
+    case 'HAND_LIMIT': {
+      // A Survivor's own setting: no maximum hand size (an emblem or a resolved spell the table can't see), or back to the cards' text.
+      const seat = seatOf(s, a.seat);
+      if (!seat || !!seat.noHandLimit === a.on) break;
+      if (a.on) seat.noHandLimit = true; else delete seat.noHandLimit;
+      log(s, `${seat.name} ${a.on ? 'has no maximum hand size' : 'has a maximum hand size again'}.`);
+      break;
+    }
     case 'SIDE_KW': {
       // A side's setting for one keyword (a seat, or the Horde without one): true (Active: every creature on
       // that side has it), false (Inactive: none has it) or null (Auto: each card follows its text). Stored as
@@ -863,11 +903,10 @@ export function reduce(s0, a) {
     }
     case 'SEAT_MOD': {
       // A Survivor's standing +N/+N for all their creatures (seat.mod = { p, t }; no entry: +0/+0). Deltas, so
-      // two players' clicks add up; the totals stay within ±99.
+      // two players' clicks add up; the totals stay within ±MOD_MAX.
       const seat = seatOf(s, a.seat);
       if (!seat) break;
-      const add = (v, d) => Math.max(-99, Math.min(99, v + (Number.isInteger(d) ? d : 0)));
-      const was = { p: seat.mod?.p || 0, t: seat.mod?.t || 0 }, now = { p: add(was.p, a.dp), t: add(was.t, a.dt) };
+      const was = { p: seat.mod?.p || 0, t: seat.mod?.t || 0 }, now = { p: addMod(was.p, a.dp), t: addMod(was.t, a.dt) };
       if (now.p || now.t) seat.mod = now; else delete seat.mod;
       logTotal(s, 'mod:' + a.seat, `${seat.name}'s creature bonus`, signedPT(was.p, was.t), signedPT(now.p, now.t));
       break;
@@ -887,10 +926,9 @@ export function reduce(s0, a) {
       const ids = [...new Set(a.ids || [])].filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
       const dp = a.dp || 0, dt = a.dt || 0, kw = a.kw || [];
       if (!ids.length || (!dp && !dt && !kw.length)) break;
-      const add = (v, d) => Math.max(-999, Math.min(999, (v || 0) + d));
       for (const id of ids) {
         const c = s.cards[id], was = c.eot;
-        c.eot = { p: add(was?.p, dp), t: add(was?.t, dt), kw: [...new Set([...was?.kw || [], ...kw])].sort() };
+        c.eot = { p: addMod(was?.p, dp), t: addMod(was?.t, dt), kw: [...new Set([...was?.kw || [], ...kw])].sort() };
         if (!c.eot.p && !c.eot.t && !c.eot.kw.length) delete c.eot;
       }
       log(s, `${names(s, ids)}: ${[(dp || dt) && signedPT(dp, dt), ...kw].filter(Boolean).join(', ')} until end of turn.`);
@@ -903,16 +941,17 @@ export function reduce(s0, a) {
         if (old) {
           old.srcs = [...old.srcs, ...x.srcs].slice(0, 200);
           if (x.amt) old.amt = Math.min(99999, (old.amt || 0) + x.amt);
-          if (x.of || old.of) old.of = [...new Set([...old.of || [], ...x.of || []])].slice(0, 100);
+          if (x.of || old.of) old.of = [...new Set([...old.of || [], ...x.of || []])].slice(0, 500);
         } else s.todo.push({ ...x, id: s.nextTodo++ });
       }
       if (s.todo.length > TODO_MAX) s.todo = s.todo.slice(-TODO_MAX);
       break;
     }
     case 'TRIGGER_DONE': s.todo = s.todo.filter(x => !(a.ids || []).includes(x.id)); break;
-    case 'ANTHEM': s.anthem = a.d !== undefined ? s.anthem + a.d : a.v; break;
+    case 'ANTHEM': s.anthem = addMod(0, a.d !== undefined ? s.anthem + a.d : a.v); break;
     case 'NOTE': log(s, a.msg); break;
   }
+  if (z.library.length && s.overkill != null) s.overkill = null;         // cards put back into its library: it lives on
   // Cards seen on the reveal can't outnumber the cards there (it empties when they're cast).
   if (s.revealSeen > z.reveal.length) s.revealSeen = z.reveal.length;
   // An area that lost its last card is gone.

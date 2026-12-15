@@ -2,7 +2,7 @@
 // and what the text of other cards adds. Pure functions, so the tests in test/ can run them in Node.
 // Reading the text itself: cardtext.js. Combat: combat.js.
 import { homeOf, seatOf, survivorSick, survivorsTurn, zoneOf } from './game.js';
-import { NO_BOOSTS, boosts, hasteGrants } from './cardtext.js';
+import { NO_BOOSTS, boosts, hasteGrants, handLimits } from './cardtext.js';
 
 // The usual Magic card back (the same picture as the Horde's library), shown on a face-down card.
 export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
@@ -256,3 +256,23 @@ export function settleBoard(prev, s, db) {
   }
   return { counters, die, unknown };
 }
+
+/* ---------- the end of the Survivors' turn: hands ---------- */
+export const HAND_MAX = 7;
+/** How many cards Survivor `seatId` may keep at the end of the turn: 7, unless cards on the table (or their own setting) say otherwise. */
+export function maxHand(s, db, seatId) {
+  if (s.seats?.[seatId]?.noHandLimit) return Infinity;
+  let max = HAND_MAX, by = 0;
+  for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
+    const c = s.cards[id];
+    if (!c || !db[c.ref]) continue;
+    for (const l of handLimits(face(db, c).text)) {
+      if (l.who === 'you' ? c.owner !== seatId : l.who === 'opp' && c.owner) continue;         // the Survivors aren't each other's opponents
+      if (l.none) return Infinity;
+      if (l.set !== undefined) max = l.set; else by += l.by;
+    }
+  }
+  return Math.max(0, max + by);
+}
+/** The Survivors who must discard before the turn ends: [{ seat, n }]. */
+export const handsOver = (s, db) => Object.keys(s.seats || {}).map(seat => ({ seat, n: s.seats[seat].zones.hand.length - maxHand(s, db, seat) })).filter(x => x.n > 0);

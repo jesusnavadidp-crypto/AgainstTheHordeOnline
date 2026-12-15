@@ -1,8 +1,9 @@
 // Drawing the table after every change (life totals, phase, the primary button), the result screen and the HUD buttons.
 import { db } from '../scryfall.js';
-import { status, survivorsTurn } from '../game.js';
+import { MOD_MAX, status, survivorsTurn } from '../game.js';
 import { render, stalePlan } from '../view.js';
-import { allAttackers, attackTaps } from '../rules.js';
+import { allAttackers, attackTaps, handsOver } from '../rules.js';
+import { myDiscard } from './mydeck.js';
 import { combatHits as computeCombat } from '../combat.js';
 import { $, $$ } from './dom.js';
 import { mySeat, SAVE, store } from './store.js';
@@ -63,6 +64,7 @@ export function renderAll(prev) {
   refitRaf = setTimeout(() => { if (!settling && stalePlan()) { settling = true; renderAll(store.state); } else { settling = false; fitBoards(); } }, 80);
   for (const el of $$('#seat-hand .card')) el.classList.toggle('picked', !!store.mullPick?.has(el._ids[0]));
   document.body.classList.toggle('mull-picking', !!store.mullPick);
+  document.body.classList.toggle('discarding', myDiscard(s) > 0);
 
   // life. While the Horde's strikes land one by one (fx.js), the counters show the countdown; the
   // state change that ends it (END_COMBAT) was already shown hit by hit, so it gets no extra float.
@@ -104,6 +106,12 @@ export function renderAll(prev) {
     btn.textContent = !atk ? 'No attackers — your turn' : parts ? `Take ${parts}` : 'All blocked — your turn';
     if (parts) btn.classList.add('danger');
   }
+  else if (survivorsTurn(s) && s.step === 'end' && handsOver(s, db).length) {
+    const n = myDiscard(s), who = handsOver(s, db).map(x => s.seats[x.seat].name).join(' and ');
+    btn.textContent = n ? `Discard ${n} card${n > 1 ? 's' : ''}` : `End turn without waiting for ${who}`;
+    btn.disabled = n > 0 && store.mullPick?.size !== n;
+    if (!n) $('#phase').textContent = `Waiting for ${who} to discard`;
+  }
   else if (survivorsTurn(s)) {
     const k = survivorPrimary(s.step, survivorAttackers().length, survivorHasCreature());
     btn.textContent = k === 'attack' ? `Attack the Horde (${survivorAttackDamage()} damage)`
@@ -130,7 +138,7 @@ function showResult(st) {
   $('#result-title').textContent = st === 'win' ? 'The Horde is defeated' : 'The Survivors have fallen';
   $('#result-title').style.color = st === 'win' ? 'var(--gold2)' : 'var(--blood2)';
   $('#result-text').textContent = st === 'win'
-    ? `The library is empty and no attackers remain. You held out for ${store.state.turn} Horde turns.`
+    ? `${store.state.overkill != null ? `It has no life left${store.state.overkill ? `, with ${store.state.overkill} damage to spare` : ''}.` : 'The library is empty and no attackers remain.'} You held out for ${store.state.turn} Horde turn${store.state.turn === 1 ? '' : 's'}.`
     : `The Horde overran you on turn ${store.state.turn}.`;
   $('#result').classList.add('on');
   $('#result').dataset.st = st;
@@ -143,7 +151,7 @@ function hudClick(e) {
   const b = e.target.closest('button');
   if (!b || !store.state) return;
   const mult = e.shiftKey ? 5 : 1;
-  if (b.dataset.life) dispatch({ t: 'LIFE', d: +b.dataset.life * mult });
+  if (b.dataset.life) dispatch({ t: 'LIFE', d: +b.dataset.life * mult, seat: mySeat() || undefined });
   else if (b.dataset.poison) dispatch({ t: 'POISON', d: +b.dataset.poison });
   else if (b.dataset.hlife) dispatch({ t: 'HORDE_LIFE', d: +b.dataset.hlife * mult });
   else if (b.dataset.anthem) dispatch({ t: 'ANTHEM', d: +b.dataset.anthem });
@@ -165,9 +173,9 @@ $('#hlife-box').addEventListener('click', hudClick);
 // Click a number to type it. Changes go out as a difference (like the +/− buttons), so they animate and log the same way.
 const typed = (get, t, min, max) => ({ min, max,
   get: () => store.state ? get(store.state) : null,
-  set: v => { const d = v - get(store.state); if (d) dispatch({ t, d }); } });
+  set: v => { const d = v - get(store.state); if (d) dispatch({ t, d, ...(t === 'LIFE' && mySeat() && { seat: mySeat() }) }); } });
 numberField($('#life-num'), typed(s => s.life, 'LIFE', -999, 9999));
 numberField($('#hlife-num'), typed(s => s.hordeLife, 'HORDE_LIFE', 0, 999));
 numberField($('#poison-num'), typed(s => s.poison, 'POISON', 0, 99));
-numberField($('#anthem-num'), typed(s => s.anthem, 'ANTHEM', -99, 99));
-$('#life-box').addEventListener('wheel', e => { e.preventDefault(); if (store.state) dispatch({ t: 'LIFE', d: e.deltaY < 0 ? 1 : -1 }); }, { passive: false });
+numberField($('#anthem-num'), typed(s => s.anthem, 'ANTHEM', -MOD_MAX, MOD_MAX));
+$('#life-box').addEventListener('wheel', e => { e.preventDefault(); if (store.state) dispatch({ t: 'LIFE', d: e.deltaY < 0 ? 1 : -1, seat: mySeat() || undefined }); }, { passive: false });

@@ -520,7 +520,7 @@ test('sacrifices: annihilator adds up, from all the Survivors\' permanents, and 
   const s = withSeat(board(['host']), ['bear', 3], ['forest']), mine = s.seats.me.zones.battlefield;
   let p = plan(s, item(), 'defending player sacrifices two permanents of their choice', mine.slice(0, 1));
   assert.deepEqual([p.label, p.pick.need, p.actions], ['Survivors sacrifice 2 permanents', 2, []]);
-  assert.deepEqual(plan(s, item(), 'defending player sacrifices two permanents of their choice', mine.slice(1, 3)).actions, [{ t: 'MOVE', ids: mine.slice(1, 3), to: 'graveyard' }]);
+  assert.deepEqual(plan(s, item(), 'defending player sacrifices two permanents of their choice', mine.slice(1, 3)).actions, [{ t: 'MOVE', ids: mine.slice(1, 3), to: 'graveyard', sac: true }]);
   p = plan(s, item({ srcs: [1, 1, 1] }), 'defending player sacrifices two permanents of their choice');
   assert.deepEqual([p.pick.need, p.actions[0].ids.length], [4, 4]);                                  // 6 asked, 4 there: all of them
   const two = run(s, { t: 'SEAT', seat: 'you', name: 'You' }, { t: 'CREATE', ref: 'bear', name: 'Bear', n: 2, creature: true, owner: 'you' });
