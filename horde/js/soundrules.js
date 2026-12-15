@@ -77,7 +77,7 @@ export function soundsFor(prev, next, action, { animated = false } = {}) {
     if (dl > 0) out.add('heal');
     if (prev.hordeLife != null && next.hordeLife != null) { if (dh < 0) out.add(-dh >= big ? 'hitBig' : 'hit'); if (dh > 0) out.add('heal'); }
     if (next.poison > prev.poison) out.add('poison');
-  }
+  } else if (action.gain?.length) out.add('heal');          // lifelink: no hit that landed has sounded it
 
   if (next.turn !== prev.turn || next.sTurn !== prev.sTurn || sideOf(next) !== sideOf(prev)) out.add('turn');
 

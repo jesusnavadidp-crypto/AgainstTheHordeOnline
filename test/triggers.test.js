@@ -238,3 +238,27 @@ test('what an applied line makes sets off the other cards: enters, and the Horde
   assert.deepEqual(newTriggers(s, reduce(s, a), TOK, a), []);
   assert.deepEqual(read('Whenever you create one or more tokens, draw a card.').map(t => [t.when, t.once]), [['tokens', true]]);
 });
+
+test('"a creature you control with haste attacks" (Ognis): its own haste, given or switched on; not the others', () => {
+  const D = {
+    ognis: { name: "Ognis, the Dragon's Lash", type: 'Legendary Creature — Viashino Warrior', power: '3', toughness: '3', parts: ['treasure'],
+      text: 'Haste\nWhenever a creature you control with haste attacks, create a tapped Treasure token.' },
+    bear: { name: 'Bear', type: 'Creature — Bear', power: '2', toughness: '2', text: '' },
+    boots: { name: 'Boots', type: 'Artifact — Equipment', text: 'Equipped creature has haste.' },
+    treasure: { name: 'Treasure', type: 'Token Artifact — Treasure', text: '' },
+  };
+  const make = (ref, creature = true) => ({ t: 'CREATE', owner: 's1', ref, name: D[ref].name, n: 1, creature });
+  const s = run(skipSetup(game([card('X')])), { t: 'SEAT', seat: 's1', name: 'Ann' }, make('ognis'), make('bear'), make('bear'), make('bear'), make('boots', false));
+  const [ognis, b1, b2, b3, boots] = s.seats.s1.zones.battlefield;
+  const u = run(s, { t: 'ATTACH', id: boots, host: b1 }, { t: 'KW', ids: [b2], kw: 'haste', on: true });
+  const att = ids => { const a = { t: 'SURVIVOR_ATTACK', ids, tap: ids, damage: 1 }; return newTriggers(u, reduce(u, a), D, a); };
+  assert.deepEqual(att([ognis]).map(x => [x.name, x.srcs.length]), [["Ognis, the Dragon's Lash", 1]]);
+  assert.deepEqual(att([b3]), [], 'no haste');
+  const [item] = att([ognis, b1, b2, b3]);
+  assert.equal(item.srcs.length, 3);
+  const { steps, check } = readEffects(triggerOf(D, item).effect, item.name), [a] = planStep(u, D, item, steps[0]).actions;
+  assert.equal(check, false);
+  assert.deepEqual([a.t, a.ref, a.n, a.tapped, a.owner], ['CREATE', 'treasure', 3, true, 's1']);
+  for (const kw of ['menace', 'reach', 'lifelink', 'double strike', 'first strike', 'vigilance', 'indestructible'])
+    assert.equal(read(`Whenever a creature you control with ${kw} attacks, draw a card.`)[0]?.subj.kw, kw);
+});

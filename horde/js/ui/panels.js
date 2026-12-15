@@ -94,7 +94,8 @@ export function renderAbilities() {
   if (!store.online && !seats.some(x => x.id === me)) seats.unshift({ id: me, name: myDisplayName() });
   const card = (seat, name, sub) => {
     const mine = !seat || seat.id === me, id = seat ? esc(seat.id) : '';
-    const rows = KW_TOGGLES.filter(kw => kwForSide(kw, seat)).map(kw => {
+    // Another player's side is only to look at: what they changed.
+    const rows = KW_TOGGLES.filter(kw => kwForSide(kw, seat, s) && (mine || sideKw(s, seat.id, kw) !== null)).map(kw => {
       const v = sideKw(s, seat?.id, kw);
       const segs = KW_MODES.map(([m, label]) => `<button type="button" role="radio" aria-checked="${m === v}" class="${m === v ? 'on' : ''}"
         data-kw-seat="${id}" data-kw="${kw}" data-v="${m}"${mine ? '' : ' disabled'}>${label}</button>`).join('');

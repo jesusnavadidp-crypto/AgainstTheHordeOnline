@@ -83,7 +83,7 @@ function buildItems(ids, zone, pile, many) {
     if (c.marks) counters.push(counter('Remove a counter', -1, 'generic'));
     out.push(...group('Counters', 'Counters', counters, { hint: countersHint(c) }));
     const abilities = [];
-    if (c.creature) for (const kw of KW_TOGGLES) if (kwForSide(kw, c.owner)) abilities.push(abilityItem(ids, kw));
+    if (c.creature) for (const kw of KW_TOGGLES) if (kwForSide(kw, c.owner, store.state)) abilities.push(abilityItem(ids, kw));
     if (!many) abilities.push(boostItem(ids));
     out.push(...group('Abilities and bonus', 'Abilities and bonus', abilities));
     out.push('sep');

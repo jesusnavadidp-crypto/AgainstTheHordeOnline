@@ -2,7 +2,7 @@
 import { reduce } from '../game.js';
 import { validAction } from '../actions.js';
 import { db } from '../scryfall.js';
-import { settleBoard } from '../rules.js';
+import { entersTapped, settleBoard } from '../rules.js';
 import { toast } from './fx.js';
 import { SAVE, store } from './store.js';
 import { pending } from './room.js';
@@ -29,7 +29,9 @@ function endRun() {
   if (x && store.state && (store.state.sTurn || 1) >= (x.after.sTurn || 1)) noteTriggers([x]);
 }
 /** Forget it: those clicks were undone, or the game is over. */
-export function dropRun() { clearTimeout(runTimer); run = null; }
+export function dropRun() { clearTimeout(runTimer); run = null; era.n++; }
+/** Goes up at every undo and new game: what was going on before is no longer. */
+export const era = { n: 0 };
 function apply(a, undoable) {
   if (!store.state) return Promise.resolve({ before: null, after: null });
   if (store.online) {
@@ -56,6 +58,12 @@ async function settle(r, a, byHand) {
   if (!r.before || !store.state) return r;
   const steps = [{ before: r.before, after: r.after, a }];
   const send = async x => { const y = await apply(x, false); if (y.before) steps.push({ before: y.before, after: y.after, a: x }); };
+  // "Creatures your opponents control enter tapped." Only for the cards this action brought in.
+  for (const [by, ids] of entersTapped(r.before, r.after, db)) {
+    await send({ t: 'TAP', ids, v: true });
+    const c = r.after.cards[ids[0]];
+    await send({ t: 'NOTE', msg: `${ids.length > 1 ? `${ids.length} cards enter` : `${c?.name || 'A card'} enters`} tapped (${by}).` });
+  }
   let before = r.before;
   for (let round = 0; round < 20 && store.state; round++) {
     const cur = store.state;

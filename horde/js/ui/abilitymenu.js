@@ -51,14 +51,16 @@ export async function findToken(name, p, t) {
   return d || null;
 }
 
-export async function runAbility(key, n, seat) {
+/** Does ability `key`. Resolves when its dialog is closed. `at` of `of`: which one in a row, for its title. */
+export async function runAbility(key, n, seat, at = 1, of = 1) {
   const a = abilityByKey(key);
   if (!a) return;
-  if (a.does === 'dig') { openDig(seat, a.title(n), a.dig(n, !seat)); return; }
+  if (a.does === 'dig') return openDig(seat, a.title(n) + (of > 1 ? ` (${at} of ${of})` : ''), a.dig(n, !seat));
   if (a.does !== 'token') return;
   const name = a.token.name;
   const d = await findToken(name);
   if (!d) { toast(`Couldn't load the ${name} token: check the connection.`); return; }
   const go = () => dispatch({ t: 'CREATE', ref: d.id, name: d.name.replace(/ Token$/, ''), creature: /Creature/.test(d.type), n, owner: seat || undefined });
-  if (seat && !store.state.seats?.[seat]) dispatch({ t: 'SEAT', seat, name: myDisplayName() }, false).then(go); else go();
+  if (seat && !store.state.seats?.[seat]) await dispatch({ t: 'SEAT', seat, name: myDisplayName() }, false);
+  await go();
 }

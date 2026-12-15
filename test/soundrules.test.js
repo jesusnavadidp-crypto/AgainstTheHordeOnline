@@ -84,6 +84,16 @@ test('combat hits already heard are not sounded again, but without animation the
   assert.deepEqual(sounds(s, { t: 'LIFE', d: -2 }, { animated: true }), ['hit']);
 });
 
+test('lifelink in an animated combat is still heard', () => {
+  const s = run(base(), { t: 'SEAT', seat: 'a', name: 'Ann' }, { t: 'CREATE', ref: 'cat', name: 'Cat', n: 1, creature: true, owner: 'a' });
+  const id = Object.keys(s.cards).find(k => s.cards[k].owner === 'a');
+  const c = { ...s, phase: 'combat' };
+  const end = { t: 'END_COMBAT', damage: 4, poison: 0, kill: [], counters: [], gain: [[id, 2]] };
+  assert.equal(reduce(c, end).life, c.life - 2);
+  const heard = sounds(c, end, { animated: true });
+  assert.ok(heard.includes('heal') && !heard.includes('hit'), heard.join());
+});
+
 test('moving cards between hand and library, and creating a seat, stay quiet', () => {
   const s = base();
   assert.deepEqual(sounds(s, { t: 'SEAT', seat: 'a', name: 'Ann' }), []);

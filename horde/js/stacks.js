@@ -46,22 +46,23 @@ export function largest(fits, min, max) {
   return Math.max(min, cw);
 }
 
-// A stack never spreads into more piles than this: up to 5 copies sit side by side, more group into
-// 5 even piles (21 Zombies: 5 piles of 4–5), so a big stack doesn't take over the board.
-export const MAX_PILES = 5;
+// How many piles `n` identical cards may spread into, so they don't take over the board. Tokens: 2 sit side by side, 3 or more
+// are one pile. Lands: up to 3 side by side, more in 3 even piles.
+export const MAX_PILES = 3;
+export const mostPiles = (n, token) => (token ? (n <= 2 ? n : 1) : Math.min(n, MAX_PILES));
 
 // Stacks of identical cards: how many piles each stack becomes. Start with one pile per stack and
 // keep splitting the biggest pile while everything still fits (`fits(counts)`), so cards spread
-// out over free space first and stack only once it runs out; never past `max` piles a stack.
+// out over free space first and stack only once it runs out; never past `max` piles a stack (a number, or one for each stack).
 export function splitStacks(sizes, fits, max = MAX_PILES) {
-  const k = sizes.map(() => 1), done = sizes.map(n => n <= 1 || max <= 1);
+  const most = i => (Array.isArray(max) ? max[i] : max), k = sizes.map(() => 1), done = sizes.map((n, i) => n <= 1 || most(i) <= 1);
   for (;;) {
     let best = -1;
     for (let i = 0; i < sizes.length; i++) if (!done[i] && (best < 0 || sizes[i] / k[i] > sizes[best] / k[best])) best = i;
     if (best < 0) return k;
     k[best]++;
     if (!fits(k)) { k[best]--; done[best] = true; }         // adding piles only takes more room
-    else if (k[best] >= Math.min(sizes[best], max)) done[best] = true;
+    else if (k[best] >= Math.min(sizes[best], most(best))) done[best] = true;
   }
 }
 

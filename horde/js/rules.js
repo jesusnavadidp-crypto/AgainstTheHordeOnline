@@ -2,7 +2,7 @@
 // and what the text of other cards adds. Pure functions, so the tests in test/ can run them in Node.
 // Reading the text itself: cardtext.js. Combat: combat.js.
 import { homeOf, seatOf, survivorSick, survivorsTurn, zoneOf } from './game.js';
-import { NO_BOOSTS, boosts, hasteGrants, handLimits } from './cardtext.js';
+import { NO_BOOSTS, boosts, entersTappedRules, handLimits, kwGrants, ownKeywords } from './cardtext.js';
 
 // The usual Magic card back (the same picture as the Horde's library), shown on a face-down card.
 export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
@@ -23,10 +23,9 @@ export function face(db, c) {
   return c?.flipped ? { ...d, ...d.back } : { ...d, name: d.name.split(' // ')[0] };
 }
 
-// Keyword on the card's own keyword line (e.g. "Flying, haste"), or given until end of turn (PUMP).
-export function hasKw(db, c, kw) {
-  return !!c?.eot?.kw?.includes(kw) || new RegExp(`^(?:[\\w' -]+, )*${kw}\\b`, 'im').test(face(db, c).text || '');
-}
+// Keyword on the card's own keyword lines (e.g. "Flying, haste"), or given until end of turn (PUMP). What other cards give and the
+// players' switches count too in kwOn: use that one for rules.
+export const hasKw = (db, c, kw) => !!c?.eot?.kw?.includes(kw) || ownKeywords(face(db, c).text).has(kw);
 
 // Keyword abilities players can switch (see KW and SIDE_KW in game.js). A side's setting: true (Active,
 // every creature on that side has it), false (Inactive, none has it) or null (Auto, each follows its text).
@@ -37,20 +36,19 @@ export function sideKw(s, owner, kw) {
 }
 /** Whether a card has a switchable ability, and why: 'card' (switched by hand), 'side' (its side's setting) or
  * 'text' (its card text; a face-down card has none). The last change wins: a side change clears card switches.
- * Haste can also come from the Horde deck's rule ('rule') or another card ('other', with its name in `by`). */
-export function kwState(s, db, c, kw) {
+ * It can also come from another card ('other', with its name in `by`), and Haste from the Horde deck's rule ('rule').
+ * `given`: kwsGiven(s, db, c), when several keywords of one card are asked for. */
+export function kwState(s, db, c, kw, given) {
   const f = c?.kw?.[kw];
   if (typeof f === 'boolean') return { on: f, from: 'card' };
   const v = sideKw(s, c?.owner, kw);
   if (v !== null) return { on: v, from: 'side' };
   // A Horde deck's "d" flag (walls, Eldrazi Spawn…) counts as printed Defender, so the switches reach it too.
   if (hasKw(db, c, kw) || (kw === 'defender' && !!c?.cantAttack)) return { on: true, from: 'text' };
-  if (kw === 'haste' && c) {
-    const rule = s.deck?.haste;
-    if (!c.owner && (rule === 'all' || (rule === 'tokens' && c.token))) return { on: true, from: 'rule' };
-    const by = hasteFrom(s, db, c);
-    if (by) return { on: true, from: 'other', by };
-  }
+  const rule = s.deck?.haste;
+  if (kw === 'haste' && c && !c.owner && (rule === 'all' || (rule === 'tokens' && c.token))) return { on: true, from: 'rule' };
+  const by = (given || kwsGiven(s, db, c)).get(kw);
+  if (by !== undefined) return { on: true, from: 'other', by };
   return { on: false, from: 'text' };
 }
 export const kwOn = (s, db, c, kw) => kwState(s, db, c, kw).on;
@@ -102,17 +100,19 @@ function cameAfter(zs, src, c) {
   const i = zs.battlefield.indexOf(c.id);
   return i < 0 || zs.battlefield.indexOf(src.id) < i;
 }
-/** The name of a card in play that gives creature `c` haste, or null. */
-export function hasteFrom(s, db, c) {
-  if (!s.zones || !s.cards || !homeOf(s, c)?.battlefield.includes(c.id) || !isCreatureNow(db, c)) return null;
-  const f = face(db, c);
+const NONE_GIVEN = Object.freeze(new Map());
+/** The keywords other cards in play (or its own conditional text) give creature `c`: keyword → the name of the card. */
+export function kwsGiven(s, db, c) {
+  if (!c || !s.zones || !s.cards || !homeOf(s, c)?.battlefield.includes(c.id) || !isCreatureNow(db, c)) return NONE_GIVEN;
+  const f = face(db, c), out = new Map();
   for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
     const src = s.cards[id];
-    if (src) for (const g of hasteGrants(face(db, src).text)) {
-      if (g.attached ? src.attachedTo === c.id : reaches(db, src, c, f, g) && (!g.entering || cameAfter(zs, src, c))) return src.name;
+    if (src) for (const g of kwGrants(face(db, src).text)) {
+      if (out.has(g.kw) || (g.turn && survivorsTurn(s) !== !!src.owner) || (g.attacking && !c.attacking) || (g.plus && !(c.counters > 0))) continue;
+      if (g.attached ? src.attachedTo === c.id : reaches(db, src, c, f, g) && (!g.entering || cameAfter(zs, src, c))) out.set(g.kw, src.name);
     }
   }
-  return null;
+  return out;
 }
 /** What a battlefield card gives: its text's boosts, unless its own setting (BOOST: c.boost) says otherwise. */
 export function givenBy(db, c) {
@@ -161,7 +161,7 @@ export function textBonus(s, db, c) {
     const src = s.cards[id];
     if (!src) continue;
     for (const b of givenBy(db, src)) {
-      if (!reaches(db, src, c, f, b)) continue;
+      if (b.attached ? src.attachedTo !== c.id : !reaches(db, src, c, f, b)) continue;
       const k = b.per ? countOn(c, b.per) : 1, p = b.p * k, t = b.t * k;
       if (!p && !t) continue;                                // no counters yet
       r.p += p; r.t += t; r.parts.push({ p, t, name: src.name });
@@ -255,6 +255,28 @@ export function settleBoard(prev, s, db) {
     } else if ((was.counters !== c.counters || (was.eot?.t || 0) !== (c.eot?.t || 0) || !!was.flipped !== !!c.flipped || (!c.owner && prev.anthem !== s.anthem) || (shifts && power(prev, db, was).t > 0)) && noToughness(s, db, c)) die.push(id);
   }
   return { counters, die, unknown };
+}
+
+/** The cards that entered a battlefield untapped with this action (`prev` → `s`) and that a card already there makes enter tapped
+ * (Kinjalli's Sunwing), haste or not: a map of that card's name → [ids]. */
+export function entersTapped(prev, s, db) {
+  const out = new Map(), rules = [];
+  for (const zs of sidesOf(prev)) for (const id of zs.battlefield) {
+    const src = prev.cards[id];
+    if (src && db[src.ref]) for (const r of entersTappedRules(face(db, src).text)) rules.push({ ...r, src });
+  }
+  if (!rules.length) return out;
+  const is = (c, type, { type: want, word }) => (want === 'permanent' || (want === 'creature' ? isCreatureNow(db, c) : new RegExp(`\\b${want}\\b`).test(type)))
+    && (!word || (word === 'nonbasic' ? !/\bbasic\b/.test(type) : word.startsWith('non-') ? !type.includes(word.slice(4)) : new RegExp(`\\b${word}\\b`).test(type)));
+  const was = new Set(sidesOf(prev).flatMap(zs => zs.battlefield));
+  for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
+    const c = s.cards[id];
+    if (!c || c.tapped || was.has(id)) continue;
+    const type = (face(db, c).type || '').toLowerCase();
+    const r = rules.find(x => (x.who === 'all' || (x.who === 'you' ? (x.src.owner || '') === (c.owner || '') : !x.src.owner !== !c.owner)) && is(c, type, x));
+    if (r) out.set(r.src.name, [...out.get(r.src.name) || [], id]);
+  }
+  return out;
 }
 
 /* ---------- the end of the Survivors' turn: hands ---------- */

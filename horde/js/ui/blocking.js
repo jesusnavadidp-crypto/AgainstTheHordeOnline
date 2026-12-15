@@ -63,7 +63,8 @@ export function paintPicks() {
   document.body.classList.toggle('choosing-block', !!a);
   $('#block-bar').hidden = !a;
   if (!a) return;
-  $('#bb-text').textContent = blockText(a, kwOn(s, db, a, 'menace'));
+  const low = kwOn(s, db, a, 'flying') ? blockersOf(a).map(i => s.cards[i]).filter(c => c && !kwOn(s, db, c, 'flying') && !kwOn(s, db, c, 'reach')) : [];
+  $('#bb-text').textContent = blockText(a, kwOn(s, db, a, 'menace'), low.map(c => c.name));
   $('#bb-mark').hidden = a.blocked;
 }
 $('#bb-mark').addEventListener('click', () => { const a = attacker(); if (a) dispatch({ t: 'BLOCK', ids: [a.id], v: true }); stopBlocking(); });

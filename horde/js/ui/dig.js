@@ -27,9 +27,12 @@ const els = new Map();        // card id -> its element, kept so a click doesn't
 const dest = to => DESTS[to] || to;
 const count = n => `${n} card${n === 1 ? '' : 's'}`;
 
+let closed = null;            // tells whoever opened it that it's over
+/** Opens the dialog. Resolves when it is closed, and what was chosen (if anything) is done. */
 export function openDig(seat, title, spec) {
   const s = store.state, nd = s && newDig(s, db, seat, title, spec);
-  if (!nd) { toast('The library is empty.'); return; }
+  if (!nd) { toast('The library is empty.'); return Promise.resolve(); }
+  closed?.();
   d = nd; sending = false; els.clear();
   lastMiss = spec.start === 'hit' && spec.stop.by !== 'count' && !nd.found.length;
   everFound = nd.found.length > 0;
@@ -38,13 +41,16 @@ export function openDig(seat, title, spec) {
   box.classList.add('on');
   draw();
   box.querySelector('.dig-body').scrollTop = 0;
+  return new Promise(res => { closed = res; });
 }
 
 // Close with nothing moved.
 function close() {
+  const tell = closed; closed = null;
   d = null; els.clear();
   box.classList.remove('on');
   if (box.contains(document.activeElement)) document.activeElement.blur();
+  tell?.();
 }
 
 // After every state change: the cards seen must still be the library's top cards, or what is chosen no longer fits.
@@ -117,9 +123,10 @@ async function confirm() {
   if (!d || sending) return;
   if (!s || !isFresh(s, d)) { close(); if (s) toast('The library changed: look again.'); return; }
   sending = true;
-  const a = digAction(s, db, d, shuffle);
+  const a = digAction(s, db, d, shuffle), tell = closed;
+  closed = null;                        // only once it has gone through
   close();                              // first, so our own change doesn't count as the library moving on
-  await dispatch(a);
+  try { await dispatch(a); } finally { tell?.(); }
   if (store.state === s) toast('The library changed: nothing was moved.');
 }
 
