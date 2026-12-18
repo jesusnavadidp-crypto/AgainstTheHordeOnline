@@ -3,11 +3,12 @@ import { seatOf } from '../game.js';
 import { started } from '../stack.js';
 import { triggerOf } from '../triggers.js';
 import { condition, holds } from './conditions.js';
+import { aimAt, aimed } from './groups.js';
 import { handSeats, stepsOf } from './hands.js';
 import { readEffects, readModes } from './read.js';
 import { planStep } from './steps.js';
 
-const byHand = (s, item) => (item.owner ? seatOf(s, item.owner)?.triggers : s.opts?.triggers) === false;
+const byHand = (s, item) => item.when !== 'activated' && (item.owner ? seatOf(s, item.owner)?.triggers : s.opts?.triggers) === false;
 /**
  * `choice`: what a player chose on the screen so far: { vals, picks: by step key, modes, refs: token cards found }. What is in the item
  * itself (once it has started) counts first. Returns { trig (null: no card data), steps, plans, keys, choice, check (part of it is up to the
@@ -15,10 +16,18 @@ const byHand = (s, item) => (item.owner ? seatOf(s, item.owner)?.triggers : s.op
  * step is from), short (fewer chosen than needed), unread }. A step's key doesn't change when other options are chosen.
  */
 export function planLine(s, db, item, choice = {}) {
+  if (item.who === undefined && choice.who !== undefined) item = { ...item, who: choice.who };
+  const line = plan(s, db, item, choice), sts = line.steps.filter((st, i) => st.aim && i >= item.at);
+  // "Target player": one for the whole line. `aim`: { options ('' is the Horde), chosen }.
+  const aim = sts.some(st => st.aim === 'any') ? 'any' : sts[0]?.aim;
+  if (aim && item.part === undefined) line.aim = { options: aimAt(s, item, aim), chosen: aimed(s, item, aim) };
+  return line;
+}
+function plan(s, db, item, choice) {
   const trig = triggerOf(db, item), vals = { ...choice.vals, ...item.vals }, picks = { ...choice.picks, ...item.picks };
   const line = { trig, steps: [], plans: [], keys: [], choice: { vals, picks }, check: !trig || byHand(s, item) };
   if (line.check) return line;
-  const plan = (it, st, key) => {
+  const stepPlan = (it, st, key) => {
     const ref = choice.refs?.[key];
     return planStep(s, db, it, !ref ? st : st.then ? { ...st, then: { ...st.then, ref } } : { ...st, ref }, vals[key], picks[key]);
   };
@@ -27,7 +36,7 @@ export function planLine(s, db, item, choice = {}) {
   const modal = readModes(effect, item.name);
   if (!modal) {
     const { steps: all, check } = readEffects(effect, item.name), steps = stepsOf(item, all);
-    return { ...line, steps, keys: steps.map((st, i) => i), check: check && !item.part, plans: steps.map((st, i) => plan(item, st, i)) };
+    return { ...line, steps, keys: steps.map((st, i) => i), check: check && !item.part, plans: steps.map((st, i) => stepPlan(item, st, i)) };
   }
   const on = [...item.modes || choice.modes || []].sort((a, b) => a - b), seats = Object.keys(s.seats || {});
   Object.assign(line, { modal, on, of: [], short: on.length < modal.min, check: modal.check });
@@ -39,12 +48,12 @@ export function planLine(s, db, item, choice = {}) {
     m.steps.forEach((st, i) => {
       if (handSeats(s, it, st).length > 1) { line.check = true; return; }
       const key = 100 * (k + 1) + i;
-      line.steps.push(st); line.keys.push(key); line.of.push(k); line.plans.push(plan(it, st, key));
+      line.steps.push(st); line.keys.push(key); line.of.push(k); line.plans.push(stepPlan(it, st, key));
     });
   }
   return line;
 }
 const forced = p => !p.upTo && p.need === p.pool.length;
 /** Whether there is nothing (more) to choose and nothing the table isn't sure of: it can resolve by itself. */
-export const automatic = (line, item) => !!line.gone || (!!line.trig && (started(item) || (!line.modal && !line.check))
-  && line.plans.slice(item.at).every(p => !p.ask && !p.guess && (!p.pick || forced(p.pick))));
+export const automatic = (line, item) => !!line.gone || (!!line.trig && (started(item) || (!line.modal && !line.check && !(line.aim?.options.length > 1)))
+  && line.plans.slice(item.at).every(p => (!p.ask || p.ask.die) && !p.guess && (!p.pick || forced(p.pick))));

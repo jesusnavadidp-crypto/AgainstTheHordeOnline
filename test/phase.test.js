@@ -81,7 +81,7 @@ test('Horde attackers marked with ATTACK do not touch the step', () => {
 
 test('STEP validation', () => {
   assert.ok(validAction({ t: 'STEP', step: 'combat', from: 'main1' }));
-  for (const bad of [{ t: 'STEP' }, { t: 'STEP', step: 'draw', from: 'main1' }, { t: 'STEP', step: 'combat', from: 'upkeep' },
+  for (const bad of [{ t: 'STEP' }, { t: 'STEP', step: 'draw', from: 'main1' }, { t: 'STEP', step: 'blocks', from: 'combat' }, { t: 'STEP', step: 'main2', from: 'blocks' }, { t: 'STEP', step: 'combat', from: 'upkeep' },
     { t: 'STEP', step: 'combat' }, { t: 'STEP', step: 7, from: 'main1' }, { t: 'STEP', step: '__proto__', from: 'main1' }])
     assert.ok(!validAction(bad), JSON.stringify(bad));
 });
@@ -135,6 +135,7 @@ test('clickable: which steps a player may click', () => {
   assert.deepEqual(can('setup'), ['combat', 'end', 'main2']);
   assert.deepEqual(can('survivors', { step: 'main1' }), ['combat', 'end', 'main2']);
   assert.deepEqual(can('survivors', { step: 'combat' }), ['end', 'main1', 'main2']);
+  assert.deepEqual(can('survivors', { step: 'blocks' }), ['main2'], 'only on to the damage');
   assert.deepEqual(can('survivors', {}), ['combat', 'end', 'main2'], 'old state: main 1');
   assert.deepEqual(can('horde-ready'), ['reveal']);
   assert.deepEqual(can('horde'), []);
@@ -151,6 +152,7 @@ test('survivorPrimary: the main button follows the steps', () => {
   assert.equal(survivorPrimary(undefined, 0, true), 'combat');
   assert.equal(survivorPrimary('combat', 0, true), 'main2');
   assert.equal(survivorPrimary('main2', 0, true), 'end');
+  for (const n of [0, 2]) assert.equal(survivorPrimary('blocks', n, n > 0), 'damage');
   for (const st of ['main1', 'combat', 'main2']) assert.equal(survivorPrimary(st, 2, true), 'attack', 'attackers: attack from any step');
   for (const st of ['main1', 'combat', 'main2']) assert.equal(survivorPrimary(st, 0, false), 'end', 'no creatures: just end');
 });
@@ -188,6 +190,8 @@ test('combat has its own steps: attackers, blockers, damage', () => {
   assert.equal(combatStep({ phase: 'combat' }, true), 'damage');
   assert.equal(combatStep({ phase: 'survivors', step: 'combat' }), 'attackers');
   assert.equal(combatStep({ phase: 'setup', step: 'main1' }, true), 'damage');         // attacking straight from a main phase
+  assert.equal(combatStep({ phase: 'survivors', step: 'blocks' }), 'blockers');
+  assert.equal(combatStep({ phase: 'survivors', step: 'blocks' }, true), 'damage');
   assert.equal(combatStep({ phase: 'survivors', step: 'main1' }), null);
   assert.equal(combatStep({ phase: 'main' }), null);
 });

@@ -2,7 +2,7 @@
 import { db } from '../scryfall.js';
 import { MOD_MAX, status, survivorsTurn } from '../game.js';
 import { render, stalePlan } from '../view.js';
-import { allAttackers, attackTaps, handsOver } from '../rules.js';
+import { allAttackers, attackTaps, handsOver, hordeBlockers } from '../rules.js';
 import { myDiscard } from './mydeck.js';
 import { combatHits as computeCombat } from '../combat.js';
 import { $, $$ } from './dom.js';
@@ -26,6 +26,7 @@ import { lifeStruck, renderHordeLife } from './hordelife.js';
 import { refreshZoom } from './zoom.js';
 import { paintSel } from './select.js';
 import { paintPicks } from './blocking.js';
+import { watchRoll } from './dice.js';
 
 /* =================== rendering =================== */
 // The small hint under the phase bar (the bar itself says whose turn it is and the step).
@@ -87,7 +88,8 @@ export function renderAll(prev) {
   $('#dmg-sub').textContent = s.hordeLife ? `Hits Horde life first (${s.hordeLife})` : `Mills 1 card per damage · ${s.zones.library.length} left`;
 
   // phase + primary button
-  $('#phase').textContent = survivorsTurn(s) && s.step === 'combat' && survivorHasCreature() ? 'Click your creatures to attack' : PHASE_HINT[s.phase] || '';
+  $('#phase').textContent = survivorsTurn(s) && s.step === 'combat' && survivorHasCreature() ? 'Click your creatures to attack'
+    : survivorsTurn(s) && s.step === 'blocks' ? (hordeBlockers(s).length ? 'To block for the Horde: click an attacker, then its blockers' : '') : PHASE_HINT[s.phase] || '';
   const btn = $('#btn-primary');
   btn.classList.remove('danger');
   btn.disabled = false;
@@ -117,6 +119,7 @@ export function renderAll(prev) {
   else if (survivorsTurn(s)) {
     const k = survivorPrimary(s.step, survivorAttackers().length, survivorHasCreature());
     btn.textContent = k === 'attack' ? `Attack the Horde (${survivorAttackDamage()} damage)`
+      : k === 'damage' ? (survivorAttackDamage() ? `Deal ${survivorAttackDamage()} damage` : 'All blocked — go on')
       : k === 'end' && s.phase === 'setup' ? (s.setupLeft > 1 ? `End setup turn ${4 - s.setupLeft}` : 'End setup — the Horde awakens') : SURVIVOR_PRIMARY_TEXT[k];
   }
   else if (s.phase === 'horde-ready') btn.textContent = 'Start Horde turn';
@@ -127,6 +130,7 @@ export function renderAll(prev) {
   renderReveal();
 
   renderPanel();
+  watchRoll(prev);
   watchTodo(prev);
   if ($('#viewer').classList.contains('on')) renderViewer();
   renderDig();

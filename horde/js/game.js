@@ -1,14 +1,15 @@
 // Pure game state + reducer. Every change is a serializable action, so the
 // same reducer can later run on a server and be broadcast to all players.
+import { rollWords, totalOf } from './dice.js';
 import { STACK_MAX, advance, endOfTurn, migrateStack, pass, push, reorder, settle, takes, topOf } from './stack.js';
 
 export const PILES = ['library', 'graveyard', 'exile'];
 // Keyword abilities players can switch per side (SIDE_KW: Auto, Active or Inactive) and per card (KW). The last change wins.
 export const KW_TOGGLES = ['flying', 'reach', 'menace', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'indestructible', 'infect', 'wither',
   'vigilance', 'haste', 'defender'];
-/** Whether a switchable ability means anything for a card of this owner. The Horde never blocks: Menace and Trample only matter
- * on its attackers, and Reach on the Survivors' blockers. Its Lifelink needs a Horde life total (`s`: the game). */
-export const kwForSide = (kw, owner, s) => (owner ? kw !== 'menace' && kw !== 'trample' : kw !== 'reach' && (kw !== 'lifelink' || s?.hordeLife != null));
+/** Whether a switchable ability means anything for a card of this owner. Both sides attack and block, so all do, but the Horde's
+ * Lifelink needs a Horde life total (`s`: the game). */
+export const kwForSide = (kw, owner, s) => !!owner || kw !== 'lifelink' || s?.hordeLife != null;
 /** The creatures blocking attacker `c`, in order: `blockedBy` first, then `blockedAlso` (absent in old states). */
 export const blockersOf = c => [c.blockedBy, ...(c.blockedAlso || [])].filter(x => x != null);
 /** A bonus as written on a card: "+1/+1", "-2/+0". */
@@ -153,16 +154,22 @@ function turnDraw(s, seat, n) {
 export const SURVIVOR_STEPS = ['main1', 'combat', 'main2', 'end'];      // 'end': waiting for someone to discard down to their hand limit
 /** Whether it's a Survivors' turn: the three setup turns are full turns too, attacks included. */
 export const survivorsTurn = s => s.phase === 'survivors' || s.phase === 'setup';
-// Leaving combat: Survivor creatures marked to attack are taken back out (a mark doesn't tap; the attack does).
-function unmarkSurvivorAttackers(s) {
-  for (const k in s.seats || {}) for (const id of s.seats[k].zones.battlefield) {
-    s.cards[id].attacking = false;
+// Combat is over, or left: nothing attacks or blocks any more, on either side. (A mark to attack doesn't tap; the attack does.)
+function clearCombat(s) {
+  for (const zs of allZones(s)) for (const id of zs.battlefield) {
+    const c = s.cards[id];
+    c.attacking = false; c.blocked = false; c.blockedBy = null; c.blocking = null;
+    delete c.blockedAlso; delete c.atkTapped; delete c.blockSet;
   }
 }
+/** Whether someone was put to block since the blocks were last confirmed (BLOCKERS). `blockSet`: confirmed, on a blocker and on an
+ * attacker that is blocked (absent in old states). */
+export const openBlocks = s => allZones(s).some(zs => zs.battlefield.some(id => { const c = s.cards[id]; return isBlock(c) && !c.blockSet; }));
+const isBlock = c => !!c.blocking || !!(c.attacking && c.blocked);
 // Attacker `c` is no longer blocked by anyone in particular: its blockers are free (it stays `blocked` as it was).
 function freeBlockers(s, c) {
-  for (const b of blockersOf(c)) if (s.cards[b] && s.cards[b].blocking === c.id) s.cards[b].blocking = null;
-  c.blockedBy = null; delete c.blockedAlso;
+  for (const b of blockersOf(c)) if (s.cards[b] && s.cards[b].blocking === c.id) { s.cards[b].blocking = null; delete s.cards[b].blockSet; }
+  c.blockedBy = null; delete c.blockedAlso; delete c.blockSet;
 }
 // Blocker `bid` stops blocking attacker `aid`; the others keep blocking (the next becomes `blockedBy`). Returns how many are left.
 function dropBlocker(s, aid, bid) {
@@ -188,6 +195,14 @@ function lifelink(s, gain) {
   }
   for (const [who, n] of by) log(s, `${who} ${who === 'You' ? 'gain' : 'gains'} ${n} life (lifelink).`);
 }
+// What a combat did to the creatures in it (END_COMBAT, SURVIVOR_ATTACK), worked out by the client that knows the cards.
+function combatResults(s, a) {
+  for (const [id, d] of a.counters || []) if (s.cards[id]) s.cards[id].counters += d;
+  lifelink(s, a.gain);                                          // before anything that dies is gone
+  const dead = (a.kill || []).filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
+  if (dead.length) log(s, `Dies in combat: ${names(s, dead)}.`);
+  for (const id of dead) put(s, id, 'graveyard');
+}
 // Card `id` to the side of seat `side` (null: the Horde), keeping whose it is in `orig`.
 function changeSides(s, id, side, to = 'battlefield') {
   const c = s.cards[id], was = zoneOf(s, id);
@@ -198,7 +213,7 @@ function changeSides(s, id, side, to = 'battlefield') {
   detach(s, id);                                                            // a change of control
   if (c.blocking) dropBlocker(s, c.blocking, id);
   freeBlockers(s, c);
-  c.attacking = false; c.blocked = false; c.blocking = null; c.lane = null;
+  c.attacking = false; c.blocked = false; c.blocking = null; c.lane = null; delete c.blockSet;
   homeOf(s, c).battlefield.push(id);
   arrive(s, c);
 }
@@ -269,7 +284,7 @@ function put(s, id, to, pos) {
   if (!c) return 'vanish';                          // an Aura token already gone with the creature it was on
   const from = detach(s, id);
   if (from !== to) {
-    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw; delete c.boost; delete c.eot;
+    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw; delete c.boost; delete c.chosen; delete c.eot;
     // A double-faced card is played or cast on the face its player turned up (a Pathway on its
     // back face is that land); anywhere else it goes back to its front face.
     if (!(playFrom(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
@@ -291,7 +306,7 @@ function put(s, id, to, pos) {
     freeBlockers(s, c);
     if (c.copy) { Object.assign(c, c.copy, { flipped: false }); delete c.copy; }      // a copy is itself again, front side up
     c.tapped = false; c.counters = 0; c.attacking = false; c.blocked = false; c.blocking = null;
-    delete c.atkTapped;
+    delete c.atkTapped; delete c.blockSet;
   }
   if (c.token && !keepsToken(to) && !s.opts.tokensPersist) {
     delete s.cards[id];
@@ -446,16 +461,17 @@ export function reduce(s0, a) {
       if (s.phase !== 'horde-ready') break; // two players pressed it at once
       turnOver(s, true);
       s.turn++; s.phase = 'horde'; s.lastCast = [];
-      for (const id of z.battlefield) { const c = s.cards[id]; c.tapped = false; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.blockedAlso; delete c.atkTapped; }
-      for (const k in s.seats) for (const id of s.seats[k].zones.battlefield) { s.cards[id].attacking = false; s.cards[id].blocking = null; }
+      for (const id of z.battlefield) s.cards[id].tapped = false;
+      clearCombat(s);
       log(s, `— Horde turn ${s.turn} —`);
       break;
     }
     case 'PHASE': if (a.from && s.phase !== a.from) break; s.phase = a.phase; break;
     case 'STEP': {
       // The Survivors' turn: main 1, combat, main 2. `from` stops two players pressing at once from skipping a step.
-      if (!survivorsTurn(s) || !SURVIVOR_STEPS.includes(a.step) || (s.step || 'main1') !== a.from) break;
-      if (a.from === 'combat' && a.step !== 'combat') unmarkSurvivorAttackers(s);
+      // Once they have attacked ('blocks', DECLARE_ATTACK) only the damage goes on.
+      if (!survivorsTurn(s) || s.step === 'blocks' || !SURVIVOR_STEPS.includes(a.step) || (s.step || 'main1') !== a.from) break;
+      if (a.from === 'combat' && a.step !== 'combat') clearCombat(s);
       s.step = a.step;
       break;
     }
@@ -476,7 +492,7 @@ export function reduce(s0, a) {
         if (!a.v && c.atkTapped) { c.tapped = false; delete c.atkTapped; }       // taken back out: it untaps again
       }
       if (a.v) attackTap(s, a.ids || [], a.tap);
-      if (a.v && survivorsTurn(s) && (a.ids || []).some(id => s.cards[id]?.owner)) s.step = 'combat';
+      if (a.v && survivorsTurn(s) && s.step !== 'blocks' && (a.ids || []).some(id => s.cards[id]?.owner)) s.step = 'combat';
       const joined = (a.ids || []).filter(id => s.cards[id] && !s.cards[id].owner);
       if (a.v && s.phase === 'combat' && joined.length) log(s, `${names(s, joined)} join${joined.length > 1 ? '' : 's'} the attack.`);
       break;
@@ -484,7 +500,8 @@ export function reduce(s0, a) {
     case 'BLOCK': {
       for (const id of a.ids) {
         const c = s.cards[id];
-        if (!c) continue;
+        if (!c || (c.owner && !(c.attacking && s.step === 'blocks'))) continue;       // a Survivor's: once they have attacked
+        const set = c.blocked && c.blockSet, kept = blockersOf(c).filter(i => s.cards[i]?.blockSet);
         const was = blockersOf(c), asked = a.v && a.by != null ? [...new Set([a.by, ...(a.also || [])])] : [];
         // A tapped creature can't block (one that already blocks may tap later).
         const able = asked.filter(i => !s.cards[i]?.tapped || was.includes(i));
@@ -492,28 +509,31 @@ export function reduce(s0, a) {
         freeBlockers(s, c);                                                             // free the old blockers
         c.blocked = a.v;
         // `by` blocks, and `also` (more blockers, e.g. against Menace) with it.
-        const bs = able.map(i => s.cards[i]).filter(b => b && b.id !== id && b.owner && zoneOf(s, b.id) === 'battlefield');
+        const bs = able.map(i => s.cards[i]).filter(b => b && b.id !== id && !b.owner !== !c.owner && zoneOf(s, b.id) === 'battlefield');
+        if (set && a.v) c.blockSet = true;                                              // already confirmed: only the new ones are news
         for (const b of bs) {
-          if (b.blocking && b.blocking !== id && s.cards[b.blocking] && !dropBlocker(s, b.blocking, b.id)) s.cards[b.blocking].blocked = false;
+          const old = b.blocking && b.blocking !== id ? s.cards[b.blocking] : null;
+          if (old && !dropBlocker(s, old.id, b.id)) { old.blocked = false; delete old.blockSet; }
           b.blocking = id;
+          if (kept.includes(b.id)) b.blockSet = true; else delete b.blockSet;
         }
         if (bs.length) {
           c.blockedBy = bs[0].id;
           if (bs.length > 1) c.blockedAlso = bs.slice(1).map(b => b.id);
-          log(s, `${bs.map(b => `${b.name} (${seatName(s, b.owner)})`).join(' and ')} block${bs.length > 1 ? '' : 's'} ${c.name}.`);
+          log(s, `${bs.map(b => `${b.name} (${b.owner ? seatName(s, b.owner) : 'Horde'})`).join(' and ')} block${bs.length > 1 ? '' : 's'} ${c.name}.`);
         }
       }
       break;
     }
+    // The blocks are final, on either side's attack: what they set off triggers now. Blocks changed later are confirmed again.
+    case 'BLOCKERS':
+      for (const zs of allZones(s)) for (const id of zs.battlefield) if (isBlock(s.cards[id])) s.cards[id].blockSet = true;
+      break;
     case 'END_COMBAT': {
       if (s.phase !== 'combat') break;
       // Results of blocks, worked out by the client that knows the cards' power and toughness:
       // counters: [[id, delta]] (infect / wither), kill: [ids] that die.
-      for (const [id, d] of a.counters || []) if (s.cards[id]) s.cards[id].counters += d;
-      lifelink(s, a.gain);                                          // before anything that dies is gone
-      const dead = (a.kill || []).filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
-      if (dead.length) log(s, `Dies in combat: ${names(s, dead)}.`);
-      for (const id of dead) put(s, id, 'graveyard');
+      combatResults(s, a);
       s.life -= Math.max(0, a.damage || 0);
       const pz = Math.max(0, a.poison || 0);
       if (pz) {
@@ -521,7 +541,7 @@ export function reduce(s0, a) {
         log(s, `Survivors get ${pz} poison counter${pz > 1 ? 's' : ''} (total ${s.poison}).` +
           (s.deck.poison ? ` Each Survivor exiles the top ${pz} card${pz > 1 ? 's' : ''} of their library face down.` : ''));
       }
-      for (const id of z.battlefield) { const c = s.cards[id]; c.attacking = false; c.blocked = false; c.blockedBy = null; delete c.blockedAlso; delete c.atkTapped; }
+      clearCombat(s);
       turnOver(s);
       s.phase = 'survivors'; s.step = 'main1';
       log(s, `Survivors take ${a.damage} combat damage (life ${s.life}).`);
@@ -531,7 +551,7 @@ export function reduce(s0, a) {
     case 'END_SURVIVOR_TURN': {
       if (!survivorsTurn(s)) break;
       if (a.setupLeft !== undefined && a.setupLeft !== s.setupLeft) break; // a second press of the same button
-      unmarkSurvivorAttackers(s);
+      clearCombat(s);
       turnOver(s);
       if (s.phase === 'setup') {
         s.setupLeft--;
@@ -719,8 +739,8 @@ export function reduce(s0, a) {
     case 'CREATE': {
       const owner = a.owner && seatOf(s, a.owner) ? a.owner : undefined;
       const bf = owner ? s.seats[owner].zones.battlefield : z.battlefield;
-      // "Tapped and attacking": only the Horde's, while it attacks. They never attacked by tapping, so no atkTapped.
-      const attacking = !!a.attacking && !owner && s.phase === 'combat';
+      // "Tapped and attacking": only while that side attacks. They never attacked by tapping, so no atkTapped.
+      const attacking = !!a.attacking && (owner ? survivorsTurn(s) && s.step === 'blocks' : s.phase === 'combat');
       for (let i = 0; i < a.n; i++) {
         const id = s.nextId++;
         const c = s.cards[id] = mkCard(id, { ref: a.ref, name: a.name, type: 'token', creature: a.creature }, owner);
@@ -849,15 +869,27 @@ export function reduce(s0, a) {
       log(s, `${seat.name} untaps everything.`);
       break;
     }
-    case 'SURVIVOR_ATTACK': {
-      // Survivors' creatures attack the Horde: tap them (except vigilance, decided by the client)
-      // and deal their damage, which mills the Horde (or hits Horde life first).
+    case 'DECLARE_ATTACK': {
+      // The Survivors' creatures attack the Horde: they tap (except vigilance, decided by the client), and the Horde may block.
+      // SURVIVOR_ATTACK then deals the damage.
       const ids = (a.ids || []).filter(id => s.cards[id]?.owner && zoneOf(s, id) === 'battlefield');
-      for (const id of ids) s.cards[id].attacking = false;
+      if (!survivorsTurn(s) || s.step === 'blocks' || !ids.length) break;
+      clearCombat(s);
+      for (const id of ids) { s.cards[id].attacking = true; if (a.tap?.includes(id)) s.cards[id].tapped = true; }
+      s.step = 'blocks';
+      log(s, `Survivors attack the Horde with ${names(s, ids)}.`);
+      break;
+    }
+    case 'SURVIVOR_ATTACK': {
+      // The damage of the Survivors' attack, which mills the Horde (or hits Horde life first), and the results of the Horde's
+      // blocks (as in END_COMBAT). Not declared before (DECLARE_ATTACK): it is now, and nothing blocked.
+      const declared = s.step === 'blocks' && survivorsTurn(s);
+      const ids = (a.ids || []).filter(id => s.cards[id]?.owner && zoneOf(s, id) === 'battlefield');
       for (const id of a.tap || []) if (s.cards[id]?.owner) s.cards[id].tapped = true;
-      if (survivorsTurn(s)) s.step = 'main2';
-      if (ids.length) log(s, `Survivors attack the Horde with ${names(s, ids)} for ${a.damage}.`);
-      lifelink(s, a.gain);
+      if (ids.length && !declared) log(s, `Survivors attack the Horde with ${names(s, ids)} for ${a.damage}.`);
+      else if (declared && !(a.damage > 0)) log(s, 'The attack deals no damage to the Horde.');
+      combatResults(s, a);
+      if (survivorsTurn(s)) { clearCombat(s); s.step = 'main2'; } else for (const id of ids) if (s.cards[id]) s.cards[id].attacking = false;
       return reduce(s, { t: 'DAMAGE_HORDE', n: Math.max(0, a.damage | 0) });
     }
     case 'GY_TO_LIBRARY': {
@@ -981,6 +1013,14 @@ export function reduce(s0, a) {
       log(s, `${names(s, ids)}: ${a.mode === 'all' ? 'gives its bonus to all its side\'s creatures' : a.mode === 'other' ? 'gives its bonus to the other creatures on its side' : a.mode === 'none' ? 'gives no bonus' : 'gives the bonus its text says'}.`);
       break;
     }
+    case 'CHOOSE': {
+      // The creature type or color chosen for a card ("as this enters, choose a creature type"); null: none. Cleared when it changes zone.
+      const ids = [...new Set(a.ids || [])].filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield' && (s.cards[id].chosen || null) !== a.word);
+      if (!ids.length) break;
+      for (const id of ids) { if (a.word) s.cards[id].chosen = a.word; else delete s.cards[id].chosen; }
+      log(s, `${names(s, ids)}: ${a.word ? `${a.word[0].toUpperCase()}${a.word.slice(1)} is chosen` : 'nothing is chosen'}.`);
+      break;
+    }
     case 'PUMP': {
       // +N/+N and keywords until end of turn (c.eot), on top of what the card has had this turn.
       const ids = [...new Set(a.ids || [])].filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
@@ -1006,6 +1046,8 @@ export function reduce(s0, a) {
       const made = Object.keys(s.cards).map(Number).filter(id => id >= from), top = topOf(s);
       if (made.length && top?.id === a.id) top.made = [...top.made || [], ...made];
       // For a trigger its next steps make: whether this one did something, and to which cards.
+      const roll = (a.acts || []).findLast(x => x.t === 'ROLL');
+      if (roll && top?.id === a.id) top.roll = totalOf(roll);                 // "equal to the result"
       if (top?.id === a.id) { top.did = !!a.acts?.length; if (on.length) top.on = [...new Set(on)]; }
       return s;
     }
@@ -1017,6 +1059,13 @@ export function reduce(s0, a) {
       for (const x of items) if (x.kind === 'spell') spellDone(s, x, a.how);
       const skipped = items.filter(x => x.kind !== 'spell');
       if (a.how && skipped.length) log(s, `${a.how === 'countered' ? 'Countered' : 'Skipped'}: ${[...new Set(skipped.map(x => x.name))].join(', ')}.`);
+      break;
+    }
+    // Dice: the client rolled them. The last roll stays in the state, numbered, so every table shows it once (ui/dice.js).
+    case 'ROLL': {
+      s.roll = { n: (s.roll?.n || 0) + 1, die: a.die, rolls: [...a.rolls], ...(a.coin && { coin: true }), ...(a.seat && { seat: a.seat }) };
+      const who = a.seat ? seatName(s, a.seat) : 'The Horde';
+      log(s, `${who} ${rollWords(s.roll, who === 'You')}.`);
       break;
     }
     case 'STACK_PASS': pass(s, a); break;

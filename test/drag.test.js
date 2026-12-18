@@ -220,3 +220,11 @@ test('dropping on your own board before you have a seat sits you down first', ()
   const t = apply(run(s, { t: 'SEAT', seat: 'local', name: 'You' }), plan);
   assert.equal(where(t, s.zones.library[0]), 'local:battlefield');
 });
+
+test('a card dropped on another in your hand goes next to it', () => {
+  const s = table(), hand = s.seats.s1.zones.hand, [a, b] = hand;
+  assert.deepEqual(apply(s, dropPlan(s, db, [a], S('hand', ME, { card: b, after: true }), ME)).seats.s1.zones.hand, [b, a]);
+  assert.deepEqual(apply(s, dropPlan(s, db, [b], S('hand', ME, { card: a, after: false }), ME)).seats.s1.zones.hand, [b, a]);
+  assert.equal(dropPlan(s, db, [a], S('hand', ME, { card: a }), ME), null, 'on itself: nothing');
+  assert.equal(dropPlan(s, db, [a], S('hand'), ME), null);
+});

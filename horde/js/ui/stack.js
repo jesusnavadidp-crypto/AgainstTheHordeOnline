@@ -9,6 +9,7 @@ import { dispatch, era } from './dispatch.js';
 import { toast } from './fx.js';
 import { runAbility, tokenRef } from './abilitymenu.js';
 import { afterResolve } from './cards.js';
+import { rollAction, rollShown } from './dice.js';
 import { renderAll } from './render.js';
 import { $ } from './dom.js';
 import { mayAct, pruneChoices, resolvable, seatFor } from './todorules.js';
@@ -46,7 +47,10 @@ export async function resolve(id, byHand = true) {
         choiceOf(id).refs[next.key] = ref;
         continue;
       }
-      if (next.ask) {
+      if (next.ask?.die) {
+        if (!(await dispatch(next.done([rollAction(next.ask.die, next.ask.n, item.owner, next.ask.coin)]), undoable)).before) return false;
+        await rollShown();
+      } else if (next.ask) {
         const lib = item.owner ? s.seats[item.owner]?.zones.library : s.zones.library;
         // Cancelled: it stays where it is, to resolve or to skip.
         if (lib?.length) { if (!await runAbility(next.ask.key, next.ask.n, item.owner, next.ask.at, next.ask.of, a => next.done([a]))) return false; }

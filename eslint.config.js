@@ -3,7 +3,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 // Code that runs both in the browser and on the room server (or that the tests run in Node): no DOM, no Node APIs.
-const SHARED = ['game', 'stack', 'rules', 'cardtext', 'combat', 'actions', 'stamp', 'decklist', 'strikes', 'copies', 'stacks', 'counts', 'cardrefs', 'library', 'abilities', 'triggers', 'replace', 'respond', 'effects', 'effects/*'].map(f => `horde/js/${f}.js`);
+const SHARED = ['game', 'stack', 'rules', 'cardtext', 'combat', 'actions', 'stamp', 'decklist', 'strikes', 'copies', 'stacks', 'counts', 'cardrefs', 'library', 'abilities', 'triggers', 'activated', 'dice', 'replace', 'respond', 'effects', 'effects/*'].map(f => `horde/js/${f}.js`);
 
 export default [
   { ignores: ['**/node_modules/', '.claude/'] },              // .claude/ holds local worktrees
@@ -18,5 +18,5 @@ export default [
   { files: ['horde/js/**/*.js'], ignores: SHARED, languageOptions: { globals: globals.browser } },
   { files: ['horde/sw.js'], languageOptions: { sourceType: 'script', globals: globals.serviceworker } },
   { files: SHARED, languageOptions: { globals: { structuredClone: 'readonly', console: 'readonly' } } },
-  { files: ['server/**/*.js', 'test/**/*.js', 'eslint.config.js'], languageOptions: { globals: globals.node } },
+  { files: ['server/**/*.js', 'test/**/*.js', 'scripts/**/*.js', 'eslint.config.js'], languageOptions: { globals: globals.node } },
 ];

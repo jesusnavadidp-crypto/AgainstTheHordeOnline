@@ -1,6 +1,7 @@
 // Library and card menu items for abilities (scry, cascade, "reveal until…"), built from ABILITIES (abilities.js).
 import { db, ensure, searchTokens } from '../scryfall.js';
 import { pickToken } from '../effects.js';
+import { ownKeywords } from '../cardtext.js';
 import { face } from '../rules.js';
 import { STOPS, libraryOf } from '../library.js';
 import { ABILITIES, abilityByKey, readAbilities, topDig, untilDig } from '../abilities.js';
@@ -44,18 +45,20 @@ export function cardAbilityItems(c, zone) {
   return group('Use its ability', 'Use its ability', items);
 }
 
-/** The token card named `name` (and, when given, with power p and toughness t): from the loaded cards, else a Scryfall search; null if none. */
-export async function findToken(name, p, t) {
+/** The token card named `name` (and, when given, with power p, toughness t and, if there is one, keywords `kw`): from the loaded cards, else a Scryfall search; null if none. */
+export async function findToken(name, p, t, kw = []) {
   const pt = x => (p == null || String(x.power) === String(p)) && (t == null || String(x.toughness) === String(t));
-  let d = Object.values(db).find(x => (x.name === name && /Token/.test(x.type || '') || x.name === name + ' Token') && pt(x));
-  if (!d) d = (await searchTokens(`!"${name}"`).catch(() => [])).find(x => x.name === name && pt(x));
-  return d || null;
+  const has = x => kw.every(k => ownKeywords(x.text).has(k)), is = x => (x.name === name && /Token/.test(x.type || '') || x.name === name + ' Token') && pt(x);
+  const here = Object.values(db).filter(is), d = here.find(has);
+  if (d) return d;
+  const found = (await searchTokens(`!"${name}"`).catch(() => [])).filter(x => x.name === name && pt(x));
+  return found.find(has) || here[0] || found[0] || null;
 }
 
 /** The token card step `st` of card `ref` makes, its data loaded: from the card's related tokens, else a search. null: not found. */
 export async function tokenRef(ref, item, st) {
   await ensure(db[ref]?.parts || []).catch(() => {});
-  return pickToken(store.state, db, item, st) || (await findToken(st.name, st.p, st.t).catch(() => null))?.id || null;
+  return pickToken(store.state, db, item, st) || (await findToken(st.name, st.p, st.t, st.kw).catch(() => null))?.id || null;
 }
 
 /** Does ability `key`. Resolves when its dialog is closed, to whether it was done. `at` of `of`: which one in a row, for its title. `wrap`: see openDig. */

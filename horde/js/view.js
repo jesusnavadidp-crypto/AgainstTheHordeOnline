@@ -177,18 +177,18 @@ function update(el, e, s, db) {
   // contextual action buttons on the card
   let acts = '';
   if (e.attached) acts = '';
-  else if (e.cont === 'attack-lane') {
+  else if (e.cont === 'attack-lane' || (seatBoard && c.attacking && survivorsTurn(s) && s.step === 'blocks')) {       // attackers the other side may block
     acts = c.blocked
       ? `<button class="act" data-act="unblock">Unblock</button>`
       : `<button class="act" data-act="block">${n > 1 ? 'Block 1' : 'Block'}${kwOn(s, db, c, 'menace') ? ' with 2' : ''}</button>`;
-    acts += `<button class="act danger" data-act="kill">${n > 1 ? 'Kill 1' : 'Kill'}</button>`;
+    if (!c.owner) acts += `<button class="act danger" data-act="kill">${n > 1 ? 'Kill 1' : 'Kill'}</button>`;
   } else if (e.cont === 'stack-lane') {
     acts = `${topOf(s)?.card === c.id ? '<button class="act primary" data-act="resolve">Resolve</button>' : ''}<button class="act" data-act="counter">Countered</button>`;
-  } else if (seatBoard && c.creature && c.owner === view.me && survivorsTurn(s)) {
+  } else if (seatBoard && c.creature && c.owner === view.me && survivorsTurn(s) && s.step === 'combat') {
     const ready = survivorCanAttack(s, db, c);
     if (c.attacking) acts = `<button class="act danger" data-act="s-attack">Attacking ✕</button>`;
     else if (ready) acts = `<button class="act" data-act="s-attack">${n > 1 ? 'Attack 1' : 'Attack'}</button>`;
-  } else if (c.blocking && seatBoard) {
+  } else if (c.blocking && (seatBoard || e.cont === 'bf-creatures')) {
     acts = `<span class="act tag">Blocking ${esc(s.cards[c.blocking]?.name || '')}</span>`;
   }
   const box = el.querySelector('.acts');

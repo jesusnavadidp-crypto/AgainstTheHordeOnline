@@ -119,6 +119,27 @@ export function cardAbilityItems(c, zone) → [menu items];  // what c's text of
 export function runAbility(key, n, seat);
 ```
 
+## Static abilities
+
+Read from a card's text by `cardtext.js` and worked out on the table by `rules.js`, each time they're asked for. Nothing is stored.
+
+| Text | Read by | On the table |
+| --- | --- | --- |
+| "Other Zombies you control get +1/+1 and have menace" | `boosts`, `kwGrants` | `textBonus`, `kwsGiven` |
+| "… for each other Squirrel on the battlefield", "+X/+X, where X is …" | `boosts`: `count`, the words | `count()` (`effects/amounts.js`), from the card that says it |
+| "As long as you control your commander, …", "… as long as it's attacking" | both: `cond`, the words | `holds()` (`effects/conditions.js`): only when it is true |
+| "Its power and toughness are each equal to …" (`*`) | `starValues` | `power` |
+| "This land enters tapped unless you control a Forest", "If …, this land enters tapped" | `entersTappedIf` | `entersTappedWhen`: looked at without the cards that are entering. If it can't tell, the card stays untapped and the log says to check it |
+
+- Who gets it: `parseWho` (`cardtext.js`) reads the group and its limits ("attacking", "with infect", "with power 4 or greater", "with no abilities", "of the chosen type", `any`: not only creatures); `limits` (`rules.js`) checks them, for bonuses, keywords and triggers alike. `turn`: "during your turn". `mates`: "for each other creature with the same name / that shares a type".
+- "Choose a creature type" or a color: `c.chosen`, set by `CHOOSE`. The table picks the most common one on that side as the card enters (`choices`); the card's menu changes it.
+- Sagas: `lore` says which get a lore counter (a generic counter) as they enter and each turn; that sets off their chapters.
+- Only what can be counted (`countable`) or judged (`readable`) is read. A new wording goes in `COUNTS` or `CONDITIONS` and works for triggers too.
+- "~ gets +2/+2 and other creatures you control get +2/+2 and have trample" is split into a statement for each subject.
+- An ability that looks at power or keywords asks for itself again. While one is being worked out it adds nothing, so it always ends.
+- Not read: "pay 2 life or it enters tapped", "reveal a card or it enters tapped".
+- `parseGroup`: "Treasures", "a Mountain or a Forest", "Auras" and "tokens you control" are any permanents, not only creatures.
+
 ## Triggered abilities and spells
 
 When something happens that a card reacts to ("When this creature enters…", "Whenever this attacks…", a spell resolving), the table puts it on the stack, shown in the side panel's **Stack** tab: the card, its text, and **Resolve** for the part it understands. The top one resolves first, by itself if there is nothing to choose. The player can change the numbers, or skip it. What it can't read for sure it only shows, as a reminder. How the stack works: `STACK.md`.
@@ -137,15 +158,16 @@ The player whose action caused it (the one client that settles it, see `settle` 
 ### `triggers.js`
 
 ```js
-export const WHENS = { spell: 'Resolves', cast: 'Cast', enters: 'Enters', attacks: 'Attacks', dies: 'Dies', damaged: 'Damaged',
+export const WHENS = { spell: 'Resolves', cast: 'Cast', enters: 'Enters', attacks: 'Attacks', blocks: 'Blocks', blocked: 'Becomes blocked', dies: 'Dies', damaged: 'Damaged',
   hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step', tokens: 'Tokens',
-  gain: 'Life gained', draw: 'Card drawn', sacrifice: 'Sacrificed', counter: 'Counters' };
+  wounds: 'Deals damage', lose: 'Life lost', discard: 'Discarded', taps: 'Becomes tapped', untaps: 'Becomes untapped', main: 'Main phase', chapter: 'Chapter',
+  gain: 'Life gained', draw: 'Card drawn', sacrifice: 'Sacrificed', counter: 'Counters', activated: 'Activated' };
 export function readTriggers(text, type = '', name = '') → [{ when, subj, turn, once, effect, line }];
 export function triggerOf(db, item) → that entry for something on the stack, or null;
 export function newTriggers(prev, s, db, a) → [item];
 ```
 
-- An entry: `when` (a `WHENS` key). `subj`: whose event: null for the card itself, else `{ self, other, who, filter }`, a `parseSubject` result (`cardtext.js`) plus `self: true` when the card itself counts too ("this creature or another Zombie"). `turn`: for upkeep, combat and end: `'you'` or `'each'`. `once`: one event however many cards did it ("Whenever you attack", "Whenever one or more…"). `effect`: the text after the comma. `line`: the sentence or sentences as printed, without reminder text, for display.
+- An entry: `when` (a `WHENS` key). `subj`: whose event: null for the card itself, else `{ self, other, who, filter }`, a `parseSubject` result (`cardtext.js`) plus `self: true` when the card itself counts too ("this creature or another Zombie"). `turn`: for the steps of a turn: `'you'`, `'opp'` ("each opponent's upkeep") or `'each'`. `once`: one event however many cards did it ("Whenever you attack", "Whenever one or more…"). `effect`: the text after the comma. `line`: the sentence or sentences as printed, without reminder text, for display.
 - "Enters or attacks" is two entries. An instant or sorcery is one entry, `when: 'spell'`, its effect the whole text without its keyword lines (flashback, convoke, devoid, buyback, cycling, storm…).
 - Keyword abilities that are triggers become entries with the text they stand for (annihilator, ingest, battle cry, melee, afterlife, persist, undying, cumulative upkeep…), from one table, easy to extend.
 - `tokens`: an effect made tokens (`CREATE`, `CLONE`): "whenever you create…". Cards that change how many ("those tokens plus…", "twice that many") are replacement effects: `replaceTokens` in `replace.js` applies them to the action before it is sent (each doubler counts for the ones after it, the "plus" ones for all of them), so all the tokens enter together and set things off once. `why` in the action says which cards did it, for the log, and that it has been done.
@@ -162,17 +184,35 @@ What counts as each event (a seat's cards: the Survivors; the others: the Horde)
 | `when` | Happened when |
 | --- | --- |
 | `enters` | On a battlefield now, not before (tokens too). Watchers: the cards on a battlefield now. Not a change of control |
-| `dies` | A creature on a battlefield before, now in a graveyard, or a token gone by `SBA`, `END_COMBAT`, `MILL`-like moves or a `MOVE`/`DIG` to the graveyard. Watchers: the cards on a battlefield before |
-| `attacks` | Horde: attacking now, not before, by `BEGIN_COMBAT` or `ATTACK` in the combat phase (not tokens created attacking). Survivors: the `ids` of `SURVIVOR_ATTACK` |
-| `hits` | Combat damage to a player: `combatStrikes(prev)` on `END_COMBAT`; the attackers with power of `SURVIVOR_ATTACK` |
-| `damaged` | `END_COMBAT`, before: attackers blocked by creatures with power, and blockers of attackers with power |
+| `dies` | A creature on a battlefield before, now in a graveyard, or a token gone by `SBA`, `END_COMBAT`, `SURVIVOR_ATTACK`, `MILL`-like moves or a `MOVE`/`DIG` to the graveyard. Watchers: the cards on a battlefield before |
+| `attacks` | Horde: attacking now, not before, by `BEGIN_COMBAT` or `ATTACK` in the combat phase (not tokens created attacking). Survivors: the `ids` of `DECLARE_ATTACK` (or of a `SURVIVOR_ATTACK` that wasn't declared) |
+| `blocks`, `blocked` | `BLOCKERS`, on either side's attack: the creatures that block, or are blocked, and weren't confirmed before (`blockSet`). "Blocks a creature", "becomes blocked by a creature" (`foe` in the entry): once for each, with that creature in `of` |
+| `hits` | Combat damage to a player: `combatStrikes(prev)` on `END_COMBAT`, `survivorStrikes(prev)` on `SURVIVOR_ATTACK` |
+| `damaged` | `END_COMBAT` or `SURVIVOR_ATTACK`, before: attackers blocked by creatures with power, and blockers of attackers with power |
 | `cast` | Horde: the ids of `CAST_REVEALED`, or a card moved to the stack. Survivors: a nonland card from a hand, command zone or area to the battlefield |
 | `spell` | Not an event: a spell is on the stack itself, while its card is in a `zones.stack` |
 | `upkeep` | Horde: `turn` went up. Survivors: `sTurn` went up |
+| `main` | The first main phase. Horde: the phase became main. Survivors: with their turn, after the upkeep |
+| `wounds` | Combat damage to a creature, once for each, with that creature in `of` |
+| `lose` | A side's life went down (a Horde without a life total: damage to it). "You're dealt damage": combat only |
+| `discard` | A `MOVE` from a hand to the graveyard |
+| `taps`, `untaps` | Tapped or untapped by anything but entering tapped |
+| `chapter` | A Saga's counters reached that chapter. The last one also sacrifices it, unless its text says what becomes of it |
 | `combat` | Horde: the phase became combat. Survivors: the step became combat |
 | `end` | Horde: `END_COMBAT`. Survivors: `END_SURVIVOR_TURN` |
 
 `turn: 'you'` needs the card's own side's turn. A face-down card has no triggers.
+
+### `activated.js`
+
+```js
+export function readActivated(text, type, name) → [{ cost, effect, line, mana, sorcery, pay, resolves }];
+export function cantPay(c, pay, loyalty) → why | null;
+export function payment(c, pay) → [actions];
+export function joinLines(lines) → lines;     // with their "•" options and die table rows; triggers.js uses it too
+```
+
+`pay` (from `readCost`): `{ mana, tap, untap, life, self, counters: { n, kind }, choose, other }`. `resolves`: the text that goes through `readEffects`: the costs a player chooses for, then the effect. Abilities used from a hand or graveyard, and Equip, are left out.
 
 ### `effects.js` and `effects/`
 
@@ -204,7 +244,8 @@ export function pickToken(s, db, item, step) → ref | null;
 
 - `check`: true when part of the text isn't covered by the steps, or depends on something the table doesn't judge (a condition, a choice, a target, "may", "instead"). The panel then says "Check the card".
 - Steps: `{ do, … }`, with `n` a number, `{ x: 'words' }` for a count ("the number of Zombies you control"), or null when unknown:
-  - `token` `{ n, name, p, t, tapped, attacking }`, `copy` `{ n }` (copies of the card itself)
+  - `token` `{ n, name, p, t, tapped, attacking }`, `copy` `{ n, on }` (copies of the card itself, or of each card `on` names: "for each token you control, create a token that's a copy of it")
+  - `double` `{ on, what, by }`: power (`'p'`), toughness (`'t'`), both (`'pt'`) until end of turn, or +1/+1 counters (`'c'`), `by` 2 or 3
   - `life` `{ who, n }` (negative: loses; damage to a player counts as losing life), `poison` `{ who, n }`, `draw` `{ who, n }`, `mill` `{ who, n }`
   - `counters` `{ on, n, kind }` (kind `''` for +1/+1 and, negative, −1/−1; `'generic'` for any other)
   - `pump` `{ on, p, t, kw: [] }` until end of turn
@@ -214,8 +255,10 @@ export function pickToken(s, db, item, step) → ref | null;
   - `pick` `{ on | hand, who, n, upTo, each, then }`: a player chooses `n` cards, and `then` (any step above, or `sacrifice`, `discard`, `fight`) is done to them. Targets have `on` (which cards qualify); sacrifices, discards and "exiles two permanents they control" have `who` (whose cards) too. `each`: every Survivor, not one of them
   - `exiletop` `{ who, n }`: the top of a library
   - `delay` `{ when, turn, text, them }`, `when` `{ text, them }`: a trigger of its own, later or right after (`STACK.md`); `return` `{ on, tapped }`: back to the battlefield
+  - `roll` `{ die, dice, coin }`, `table` `{ rows: [{ lo, hi, text }] }`: dice and what their result does (`STACK.md`). A number that is "the result" makes its step's plan `waits` until the roll
   - `proliferate` `{}`, `ability` `{ key, n, repeat }` (an `abilities.js` key: scry, cascade, reveal the top 4…)
 - `who`: `'you'`, `'opp'`, `'each'` or `'that'` ("that player": on an upkeep, combat or end step the one whose turn it is, else the opponent). `on`: `'self'`, `'of'` (the card that caused it), or a group: `{ other, who, filter, not, types }`: a `parseSubject` result; `not`: subtypes left out ("non-Dinosaur", "except for Krakens"); `types`: `'creature'` (default), `'permanent'`, `'nonland'`, `'artifact'`, `'enchantment'`.
+- `aim` on a step: "target player" (`'any'`: the Horde and every Survivor) or "target opponent" (`'opp'`). Its `who` stays `'opp'` until a player is chosen; the choice, one for the whole line, is the item's `who` (`''` is the Horde, else a seat). `planLine` gives `aim: { options, chosen }`: the only opponent is chosen to start with. A player who must discard then gets a line of their own, since hands are private.
 - Life is shared: what makes the Survivors lose life is `LIFE`; what makes the Horde lose life is `DAMAGE_HORDE`. "Each" is both sides. The Horde gains life only if it has a life total.
 - A `pick` step's plan has `pick: { pool, need, upTo, chosen }`: the cards that qualify, how many are needed (never more than there are), and the valid ones of `picked`. No `actions` until enough are chosen; when every card has to go, all are chosen already. The table doesn't judge hexproof, ward or who may choose.
 - Hands are private, so `splitHands` gives each Survivor with cards in hand their own line (`part`: their seat) and leaves the rest of the effect on a line with `part: ''`.
@@ -227,7 +270,7 @@ export function pickToken(s, db, item, step) → ref | null;
 The stack's own (`STACK_PUSH`, `STACK_STEP`, `STACK_POP`, `STACK_PASS`, `STACK_ORDER`, `DELAY`) are in `STACK.md`.
 
 - `{ t: 'PUMP', ids, dp, dt, kw }`: +N/+N and keywords until end of turn (`c.eot = { p, t, kw }`), adding up. It ends with the turn (`END_COMBAT`, `END_SURVIVOR_TURN`, `START_HORDE_TURN`) and when the card leaves the battlefield. It counts in power, toughness, combat and the hover preview.
-- `CREATE` takes `tapped` and `attacking` (the Horde's tokens, in its combat).
+- `CREATE` takes `tapped` and `attacking` (the Horde's tokens in its combat, a Survivor's once the Survivors have attacked).
 - What still waits is dropped when a turn ends, before that moment's own triggers are added. (The Survivors' end step ones stay: the Horde's turn waits for them.)
 
 ### `ui/stack.js` and `ui/todo.js`
@@ -257,6 +300,7 @@ Read now: triggers for enter, attack, die, damage, cast, upkeep, combat and end 
 | "At the beginning of the next end step", "when you do" | A trigger of its own, later |
 | "Choose a creature type", copies of other cards, returning cards from a graveyard | Reminder |
 | "Any target", "divided as you choose" | Damage to a player only, or a reminder |
-| Activated abilities ("{2}, {T}: …") | By hand |
+| Activated abilities ("{2}, {T}: …", loyalty) | From the card's menu, on the stack; you pay the mana |
+| Dice, coins and result tables | Rolls and resolves by itself |
 
-Suggested order: "choose a creature type" (a choice on the line), then returning cards from a graveyard, then activated abilities in the card's menu.
+Suggested order: "choose a creature type" (a choice on the line), then returning cards from a graveyard.

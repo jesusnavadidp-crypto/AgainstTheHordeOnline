@@ -2,7 +2,9 @@
 // and what the text of other cards adds. Pure functions, so the tests in test/ can run them in Node.
 // Reading the text itself: cardtext.js. Combat: combat.js.
 import { homeOf, seatOf, survivorSick, survivorsTurn, zoneOf } from './game.js';
-import { NO_BOOSTS, boosts, entersTappedRules, selfEntersTapped, handLimits, kwGrants, ownKeywords } from './cardtext.js';
+import { COLOR_LETTER, NO_BOOSTS, boosts, entersTappedIf, entersTappedRules, starValues, selfEntersTapped, handLimits, kwGrants, ownKeywords } from './cardtext.js';
+import { count } from './effects/amounts.js';
+import { holds } from './effects/conditions.js';
 
 // The usual Magic card back (the same picture as the Horde's library), shown on a face-down card.
 export const CARD_BACK = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg';
@@ -65,13 +67,15 @@ export const showsSick = (s, db, c) => (c.owner ? survivorsTurn(s) : !survivorsT
   && summoningSick(s, db, c) && !defender(s, db, c);
 /** The Horde creatures that attack on their own when combat begins. */
 export const hordeAttackers = (s, db) => s.zones.battlefield.filter(id => s.cards[id].creature && !s.cards[id].tapped && !summoningSick(s, db, s.cards[id]) && !defender(s, db, s.cards[id]) && !noToughness(s, db, s.cards[id]));
-/** Of these attackers, the ones that tap (all but vigilance): the `tap` list of BEGIN_COMBAT, ATTACK and SURVIVOR_ATTACK. */
+/** Of these attackers, the ones that tap (all but vigilance): the `tap` list of BEGIN_COMBAT, ATTACK and DECLARE_ATTACK. */
 export const attackTaps = (s, db, ids) => ids.filter(id => s.cards[id] && !vigilant(s, db, s.cards[id]));
 /** "All attack": every untapped Horde creature not attacking yet, sick or not (a card let them), but no defenders. */
 export const allAttackers = (s, db) => s.zones.battlefield.filter(id => {
   const c = s.cards[id];
   return c.creature && !c.tapped && !c.attacking && !defender(s, db, c);
 });
+/** The Horde creatures that could block the Survivors' attack. */
+export const hordeBlockers = s => s.zones.battlefield.filter(id => s.cards[id].creature && !s.cards[id].tapped);
 /** A Survivor creature that may be marked to attack the Horde. */
 export function survivorCanAttack(s, db, c) {
   return !!c.creature && !c.tapped && !summoningSick(s, db, c) && !defender(s, db, c);
@@ -100,16 +104,37 @@ function cameAfter(zs, src, c) {
   const i = zs.battlefield.indexOf(c.id);
   return i < 0 || zs.battlefield.indexOf(src.id) < i;
 }
+// What a static ability of `src` counts, or whether it applies now. Counting can look at power and keywords ("as long as you control a
+// creature with power 4 or greater"), which ask for these abilities again: one being worked out adds nothing to itself, and after a few
+// steps down they all stop.
+const asking = new Set();
+function ask(src, words, f, otherwise) {
+  const key = src.id + '|' + words;
+  if (asking.has(key) || asking.size > 3) return otherwise;
+  asking.add(key);
+  try { return f({ ref: src.ref, owner: src.owner, srcs: [src.id] }) ?? otherwise; } finally { asking.delete(key); }
+}
+const counted = (s, db, src, words) => ask(src, words, item => count(s, db, item, words), 0);
+const applies = (s, db, src, b) => !b.cond || ask(src, b.cond, item => holds(s, db, item, b.cond), false) === true;
 const NONE_GIVEN = Object.freeze(new Map());
+// Whether a creature is of the type or color chosen for `src` (CHOOSE: src.chosen).
+const isChosen = (db, src, c, f) => !!src.chosen && fits(db, c, f, [[COLOR_LETTER[src.chosen] ? ['color', COLOR_LETTER[src.chosen]] : ['sub', src.chosen, src.chosen]]]);
+const vanilla = (s, db, c, f) => !(f.text || '').replace(/\([^)]*\)/g, '').trim() && !c.eot?.kw?.length && !kwsGiven(s, db, c).size;
+/** Whether creature `c` is within the limits of group `b` of card `src` (cardtext.js parseWho; `reaches` checks the rest). `own`: a keyword counts only if
+ *  no other card gives it, as the keywords cards give are being worked out. */
+export const limits = (s, db, src, c, f, b, own = false) => (!b.turn || survivorsTurn(s) === !!src.owner) && (!b.attacking || !!c.attacking) && (!b.plus || c.counters > 0)
+  && (!b.chosen || isChosen(db, src, c, f)) && (!b.has || kwState(s, db, c, b.has, own ? NONE_GIVEN : undefined).on) && (!b.plain || vanilla(s, db, c, f))
+  && (!b.pt || ask(src, `${c.id} ${b.pt.what}`, () => { const v = b.pt.what === 'm' ? db[c.ref]?.cmc || 0 : power(s, db, c)[b.pt.what]; return b.pt.op === 'less' ? v <= b.pt.n : v >= b.pt.n; }, false));
 /** The keywords other cards in play (or its own conditional text) give creature `c`: keyword → the name of the card. */
 export function kwsGiven(s, db, c) {
-  if (!c || !s.zones || !s.cards || !homeOf(s, c)?.battlefield.includes(c.id) || !isCreatureNow(db, c)) return NONE_GIVEN;
-  const f = face(db, c), out = new Map();
+  if (!c || !s.zones || !s.cards || !homeOf(s, c)?.battlefield.includes(c.id)) return NONE_GIVEN;
+  const cre = isCreatureNow(db, c), f = face(db, c), out = new Map();
   for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
     const src = s.cards[id];
-    if (src) for (const g of kwGrants(face(db, src).text)) {
-      if (out.has(g.kw) || (g.turn && survivorsTurn(s) !== !!src.owner) || (g.attacking && !c.attacking) || (g.plus && !(c.counters > 0))) continue;
-      if (g.attached ? src.attachedTo === c.id : reaches(db, src, c, f, g) && (!g.entering || cameAfter(zs, src, c))) out.set(g.kw, src.name);
+    const sf = src && face(db, src);
+    if (src) for (const g of kwGrants(sf.text, sf.name)) {
+      if (out.has(g.kw) || (!cre && !g.any)) continue;
+      if ((g.attached ? src.attachedTo === c.id : reaches(db, src, c, f, g) && (!g.entering || cameAfter(zs, src, c))) && limits(s, db, src, c, f, g, true) && applies(s, db, src, g)) out.set(g.kw, src.name);
     }
   }
   return out;
@@ -126,7 +151,7 @@ export function givenBy(db, c) {
   return own.map(now);
 }
 // The numbers a card's own setting gives: its text's (per counter too), else +1/+1.
-const setBy = own => { const b = own.find(x => !x.self) || own.nums; return b ? { p: b.p, t: b.t, ...(b.per && { per: b.per, on: b.on }) } : { p: 1, t: 1 }; };
+const setBy = own => { const b = own.find(x => !x.self) || own.nums; return b ? { p: b.p, t: b.t, ...(b.per && { per: b.per, on: b.on }), ...(b.count && { count: b.count }), ...(b.mates && { mates: b.mates }) } : { p: 1, t: 1 }; };
 /** The +N/+N a card's own setting would give ("all"/"other"): its text's numbers if any, else +1/+1. */
 export const boostValues = (db, c) => setBy(readBoosts(db, c));
 export const sidesOf = s => [s.zones, ...Object.values(s.seats || {}).map(x => x.zones)];
@@ -140,6 +165,8 @@ function fits(db, c, f, filter) {
       case 'sub': return changeling || subs.includes(a[1]) || subs.includes(a[2]);
       case 'token': return !!c.token;
       case 'nontoken': return !c.token;
+      case 'commander': return !!c.commander;
+      case 'not': return !fits(db, c, f, [[a[1]]]);
       case 'color': return a[1] ? !!f.colors?.includes(a[1]) : f.colors?.length === 0;
       default: return new RegExp(`\\b${a[1]}\\b`).test(type.split('—')[0]);
     }
@@ -149,6 +176,13 @@ function fits(db, c, f, filter) {
 export const reaches = (db, src, c, f, b) => !(b.self && src.id !== c.id) && !(b.other && src.id === c.id)
   && !(b.who === 'you' ? (src.owner || '') !== (c.owner || '') : b.who === 'opp' && !src.owner === !c.owner)
   && fits(db, c, f, b.filter);
+const kindsOf = f => ((f.type || '').toLowerCase().split('—')[1] || '').trim().split(/\s+/).filter(Boolean);
+// How many other creatures have its name, or share a creature type with it: on the side of `src` ('you') or everywhere.
+function mates(s, db, src, c, { by, who }) {
+  const f = face(db, c), mine = kindsOf(f).map(w => ['sub', w, w]), all = hasKw(db, c, 'changeling');
+  const alike = (o, g) => (by === 'name' ? !!f.name && g.name === f.name : all ? kindsOf(g).length > 0 || hasKw(db, o, 'changeling') : mine.length > 0 && fits(db, o, g, mine.map(a => [a])));
+  return sidesOf(s).flatMap(zs => zs.battlefield).filter(id => { const o = s.cards[id]; return o && id !== c.id && isCreatureNow(db, o) && (who === 'all' || (o.owner || '') === (src.owner || '')) && alike(o, face(db, o)); }).length;
+}
 /** What the battlefield's permanents give creature `c` by their text (or their BOOST setting):
  * { p, t, from: [names], parts: [{ p, t, name }] }. Side: 'you' is the same controller (the Horde has none),
  * 'opp' the other side (the Horde's opponents are the Survivors and the other way round), 'all' everyone.
@@ -161,8 +195,9 @@ export function textBonus(s, db, c) {
     const src = s.cards[id];
     if (!src) continue;
     for (const b of givenBy(db, src)) {
-      if (b.attached ? src.attachedTo !== c.id : !reaches(db, src, c, f, b)) continue;
-      const k = b.per ? countOn(c, b.per) : 1, p = b.p * k, t = b.t * k;
+      if ((b.attached ? src.attachedTo !== c.id : !reaches(db, src, c, f, b)) || !limits(s, db, src, c, f, b)) continue;
+      if (!applies(s, db, src, b)) continue;
+      const k = b.per ? countOn(c, b.per) : b.count ? counted(s, db, src, b.count) : b.mates ? mates(s, db, src, c, b.mates) : 1, p = b.p * k, t = b.t * k;
       if (!p && !t) continue;                                // no counters yet
       r.p += p; r.t += t; r.parts.push({ p, t, name: src.name });
       if (!r.from.includes(src.name)) r.from.push(src.name);
@@ -190,7 +225,13 @@ export function bonusParts(s, db, c) {
 // Power and toughness with +1/+1 counters, the Horde bonus or the Survivor's modifier, and other cards' text.
 export function power(s, db, c) {
   const d = face(db, c);
-  const p = parseInt(d.power), t = parseInt(d.toughness), b = ptBonus(s, db, c);
+  let p = parseInt(d.power), t = parseInt(d.toughness);
+  const b = ptBonus(s, db, c);
+  if (/\*/.test(`${d.power}${d.toughness}`)) {             // "its power is equal to the number of…"
+    const star = starValues(d.text, d.name), n = w => counted(s, db, c, w);
+    if (star.p && /\*/.test(d.power)) p = n(star.p);
+    if (star.t && /\*/.test(d.toughness)) t = n(star.t) + (star.plus || 0);
+  }
   return { p: (isNaN(p) ? 0 : p) + b.p, t: (isNaN(t) ? 0 : t) + b.t, raw: d.power != null };
 }
 
@@ -257,8 +298,21 @@ export function settleBoard(prev, s, db) {
   return { counters, die, unknown };
 }
 
+/** Cards that entered with this action and say they enter tapped "unless…" or "if…": [{ id, tapped }], `tapped` null when the table can't tell.
+ * Looked at without the cards that came in: a Forest isn't there yet as it enters. */
+export function entersTappedWhen(prev, s, db) {
+  const was = new Set(sidesOf(prev).flatMap(zs => zs.battlefield)), came = [];
+  for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
+    const c = s.cards[id], f = c && !was.has(id) && !c.tapped && face(db, c), r = f && entersTappedIf(f.text, f.name);
+    if (r) came.push({ c, r });
+  }
+  if (!came.length) return [];
+  const there = zs => ({ ...zs, battlefield: zs.battlefield.filter(id => was.has(id)) });
+  const st = { ...s, zones: there(s.zones), seats: Object.fromEntries(Object.entries(s.seats || {}).map(([k, x]) => [k, { ...x, zones: there(x.zones) }])) };
+  return came.map(({ c, r }) => { const so = holds(st, db, { ref: c.ref, owner: c.owner, srcs: [c.id] }, r.words); return { id: c.id, tapped: so === null ? null : so !== r.unless }; });
+}
 /** The cards that entered a battlefield untapped with this action (`prev` → `s`) and that a card already there makes enter tapped
- * (Kinjalli's Sunwing), haste or not, or that say so themselves (a Guildgate): a map of that card's name → [ids]. */
+ * (Kinjalli's Sunwing), haste or not, or that say so themselves (a Guildgate, a Castle without its Forest): a map of that card's name → [ids]. */
 export function entersTapped(prev, s, db) {
   const out = new Map(), rules = [];
   for (const zs of sidesOf(prev)) for (const id of zs.battlefield) {
@@ -267,14 +321,52 @@ export function entersTapped(prev, s, db) {
   }
   const is = (c, type, { type: want, word }) => (want === 'permanent' || (want === 'creature' ? isCreatureNow(db, c) : new RegExp(`\\b${want}\\b`).test(type)))
     && (!word || (word === 'nonbasic' ? !/\bbasic\b/.test(type) : word.startsWith('non-') ? !type.includes(word.slice(4)) : new RegExp(`\\b${word}\\b`).test(type)));
-  const was = new Set(sidesOf(prev).flatMap(zs => zs.battlefield));
+  const was = new Set(sidesOf(prev).flatMap(zs => zs.battlefield)), own = new Set(entersTappedWhen(prev, s, db).filter(x => x.tapped).map(x => x.id));
   for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
     const c = s.cards[id];
     if (!c || c.tapped || was.has(id)) continue;
     const type = (face(db, c).type || '').toLowerCase();
     const r = rules.find(x => (x.who === 'all' || (x.who === 'you' ? (x.src.owner || '') === (c.owner || '') : !x.src.owner !== !c.owner)) && is(c, type, x));
-    const f = face(db, c), by = r ? r.src.name : selfEntersTapped(f.text, f.name) ? c.name : null;
+    const f = face(db, c), by = r ? r.src.name : own.has(id) || selfEntersTapped(f.text, f.name) ? c.name : null;
     if (by !== null) out.set(by, [...out.get(by) || [], id]);
+  }
+  return out;
+}
+
+/* ---------- Sagas ---------- */
+/** The Sagas that get a lore counter with this action (`prev` → `s`): as they enter, and as their side's first main phase begins
+ * (the Survivors' starts with their turn, the Horde's once it has cast its cards: not for a Saga among them). */
+export function lore(prev, s, db) {
+  const was = new Set(sidesOf(prev).flatMap(zs => zs.battlefield)), mine = (s.sTurn || 1) > (prev.sTurn || 1), theirs = s.phase === 'main' && prev.phase !== 'main';
+  return sidesOf(s).flatMap(zs => zs.battlefield).filter(id => {
+    const c = s.cards[id];
+    if (!c || isFaceDown(db, c) || !/\bSaga\b/.test(face(db, c).type || '')) return false;
+    return !was.has(id) || (c.owner ? mine : theirs && (c.enteredTurn ?? 0) < s.turn);
+  });
+}
+
+/* ---------- "as this enters, choose a creature type" (CHOOSE) ---------- */
+/** What a card asks to choose as it enters: 'type', 'color' or null. Only when its text then uses it. */
+export function asksFor(db, c) {
+  const t = isFaceDown(db, c) ? '' : face(db, c).text || '', m = t.match(/\benters(?: the battlefield)?,[^.]*\bchoose an? (creature type|color)\b/i);
+  return m && /\bchosen\b/i.test(t) ? m[1].toLowerCase() === 'color' ? 'color' : 'type' : null;
+}
+/** The creature types, or colors, among a side's cards wherever they are, the most common first. */
+export function kindsIn(s, db, owner, what) {
+  const n = new Map(), add = w => n.set(w, (n.get(w) || 0) + 1);
+  for (const c of Object.values(s.cards)) {
+    const f = db[c.ref];
+    if ((c.owner || '') !== (owner || '') || !f || !/\bCreature\b/.test(f.type || '')) continue;
+    if (what === 'type') kindsOf({ type: f.type.split(' // ')[0] }).forEach(add); else for (const w in COLOR_LETTER) if (f.colors?.includes(COLOR_LETTER[w])) add(w);
+  }
+  return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(x => x[0]);
+}
+/** What to choose for the cards that just entered (`prev` → `s`): the most common among their side's cards. Their players can change it. */
+export function choices(prev, s, db) {
+  const was = new Set(sidesOf(prev).flatMap(zs => zs.battlefield)), out = [];
+  for (const id of sidesOf(s).flatMap(zs => zs.battlefield)) {
+    const c = s.cards[id], what = c && !was.has(id) && !c.chosen && asksFor(db, c), word = what && kindsIn(s, db, c.owner, what)[0];
+    if (word) out.push({ id, word });
   }
   return out;
 }

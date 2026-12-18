@@ -2,6 +2,7 @@
 // it reaches the reducer (a malformed action could corrupt or hang a room).
 // Adding an action: handle it in game.js `reduce`, add a line to RULES below (and to FIELDS for a field no other
 // action has), and test it. test/actions.test.js fails if this list and the reducer disagree.
+import { DICE, DICE_MAX } from './dice.js';
 import { KW_TOGGLES, MOD_MAX, SURVIVOR_STEPS, areaOf, areaKey } from './game.js';
 
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -13,22 +14,24 @@ const idOrNull = v => v === null || cardId(v);
 const idList = v => Array.isArray(v) && v.length <= 5000 && v.every(cardId);
 // Seat ids are client ids (UUIDs, or 'local'): never anything like __proto__.
 const seatId = v => v === undefined || (typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(v));
+// The player something on the stack is aimed at: a seat, or '' for the Horde.
+const aimId = v => v === '' || (typeof v === 'string' && seatId(v));
 const DIG_TO = ['library', 'hand', 'battlefield', 'stack', 'graveyard', 'exile'];
 const plain = o => o && typeof o === 'object' && (Object.getPrototypeOf(o) === Object.prototype || Object.getPrototypeOf(o) === null);
 // One pile of a DIG: only these keys, and a `pos` exactly when it goes to the library.
 const pile = p => plain(p) && Object.keys(p).every(k => ['ids', 'to', 'pos'].includes(k)) && idList(p.ids) && p.ids.length >= 1
   && DIG_TO.includes(p.to) && (p.to === 'library' ? p.pos === 'top' || p.pos === 'bottom' : p.pos === undefined);
 const piles = v => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(pile) && v.reduce((n, p) => n + p.ids.length, 0) <= 5000;
-const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end', 'tokens', 'gain', 'draw', 'sacrifice', 'counter'];
+const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end', 'tokens', 'gain', 'draw', 'sacrifice', 'counter', 'blocks', 'blocked', 'activated', 'wounds', 'lose', 'discard', 'taps', 'untaps', 'main', 'chapter'];
 // Something for the stack (stack.js, triggers.js): a trigger and what set it off. `text`: one that another made, as its effect is in no card.
 // `from`: the delayed one it was; `turn`: whose step a delayed one waits for (DELAY).
-const ITEM_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part', 'cap', 'next', 'text', 'from', 'turn'];
+const ITEM_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part', 'cap', 'next', 'text', 'from', 'turn', 'who', 'roll'];
 const waiting = x => plain(x) && Object.keys(x).every(k => ITEM_KEYS.includes(k)) && str(x.ref, 64) && str(x.name, 200) && CAUSES.includes(x.when)
-  && int(x.i, 0, 50) && seatId(x.owner) && ['flipped', 'next'].every(k => x[k] === undefined || bool(x[k])) && (x.cap === undefined || str(x.cap, 60)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
+  && int(x.i, 0, 50) && seatId(x.owner) && ['flipped', 'next'].every(k => x[k] === undefined || bool(x[k])) && (x.cap === undefined || str(x.cap, 60)) && (x.who === undefined || aimId(x.who)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
   && (x.of === undefined || (idList(x.of) && x.of.length <= 500)) && (x.text === undefined || str(x.text, 2000)) && (x.from === undefined || cardId(x.from)) && (x.turn === undefined || ['you', 'each'].includes(x.turn))
-  && (x.amt === undefined || int(x.amt, 1, 99999)) && (x.part === undefined || x.part === '' || seatId(x.part));
+  && (x.amt === undefined || int(x.amt, 1, 99999)) && (x.roll === undefined || int(x.roll, 1, 20 * DICE_MAX)) && (x.part === undefined || x.part === '' || seatId(x.part));
 // What a step of it may do, besides what any player may: a spell that says so makes every Survivor draw.
-export const STEP_ACTIONS = new Set(['MOVE', 'TAP', 'COUNTER', 'TAKE', 'PUMP', 'CREATE', 'CLONE', 'MILL', 'DIG', 'DRAW', 'SEAT_DRAW', 'LIFE', 'POISON', 'HORDE_LIFE', 'DAMAGE_HORDE', 'NOTE', 'STACK_PUSH', 'DELAY']);
+export const STEP_ACTIONS = new Set(['MOVE', 'TAP', 'COUNTER', 'TAKE', 'PUMP', 'CREATE', 'CLONE', 'MILL', 'DIG', 'DRAW', 'SEAT_DRAW', 'LIFE', 'POISON', 'HORDE_LIFE', 'DAMAGE_HORDE', 'NOTE', 'STACK_PUSH', 'DELAY', 'ROLL']);
 const byStep = f => v => plain(v) && Object.keys(v).length <= 60 && Object.entries(v).every(([k, x]) => /^\d{1,4}$/.test(k) && f(x));
 // Keywords a PUMP may give until end of turn.
 export const PUMP_KW = ['trample', 'flying', 'haste', 'vigilance', 'menace', 'reach', 'lifelink', 'deathtouch', 'first strike', 'double strike',
@@ -51,6 +54,7 @@ const FIELDS = {
   d: num, damage: num, poison: num,
   eot: (v, a) => bool(v) && a.t === 'TAKE',                                   // until end of turn
   flipped: bool,
+  word: v => v === null || (typeof v === 'string' && /^[a-z'-]{1,30}$/.test(v)),        // a creature type or a color
   sac: (v, a) => bool(v) && a.t === 'MOVE' && a.to === 'graveyard',
   dp: modBy, dt: modBy,
   v: (v, a) => num(v) || bool(v) || (a.t === 'SIDE_KW' && v === null),          // null: Auto
@@ -66,8 +70,10 @@ const FIELDS = {
   items: v => Array.isArray(v) && v.length >= 1 && v.length <= 500 && v.every(waiting),
   acts: (v, a) => a.t === 'STACK_STEP' && Array.isArray(v) && v.length <= 200 && v.every(x => STEP_ACTIONS.has(x?.t) && validAction(x)),
   at: v => int(v, 0, 200), run: v => int(v, 0, 200), more: bool, all: bool, side: v => ['horde', 'survivors'].includes(v), how: v => ['countered', 'skipped'].includes(v),
+  who: (v, a) => a.t === 'STACK_STEP' && aimId(v),
   vals: byStep(num), picks: byStep(v => idList(v) && v.length <= 500), modes: v => Array.isArray(v) && v.length <= 20 && v.every(k => int(k, 0, 20)),
   plus: (v, a) => ['CREATE', 'CLONE'].includes(a.t) && plus(v), why: v => str(v, 300),
+  die: v => DICE.includes(v), rolls: (v, a) => Array.isArray(v) && v.length >= 1 && v.length <= DICE_MAX && v.every(x => int(x, 1, a.die)), coin: (v, a) => bool(v) && a.t === 'ROLL' && a.die === 2,
   piles, title: v => str(v, 60), open: bool,
   entries: v => Array.isArray(v) && v.length <= 400 && v.every(entry),
   counters: pairs, gain: (v, a) => ['END_COMBAT', 'SURVIVOR_ATTACK'].includes(a.t) && pairs(v),
@@ -86,16 +92,18 @@ const RULES = {
   CREATE: any, CLONE: a => cardId(a.id) && int(a.n, 1, 100), COPY: a => cardId(a.id) && 'of' in a,
   KW: a => cards(a) && KW_TOGGLES.includes(a.kw) && (a.on === null || bool(a.on)),
   BOOST: a => cards(a) && [null, 'all', 'other', 'none'].includes(a.mode),
+  CHOOSE: a => cards(a) && 'word' in a,
   PUMP: a => cards(a) && (a.kw === undefined || (Array.isArray(a.kw) && a.kw.length <= 10 && a.kw.every(k => PUMP_KW.includes(k)))),
   GY_TO_LIBRARY: any,
   // The stack: triggered abilities and spells waiting to resolve
   STACK_PUSH: a => Array.isArray(a.items), STACK_STEP: a => cardId(a.id) && int(a.at, 0, 200) && Array.isArray(a.acts), STACK_POP: cards, STACK_PASS: a => cardId(a.id) && typeof a.seat === 'string', STACK_ORDER: cards, DELAY: a => Array.isArray(a.items),
+  ROLL: a => 'die' in a && 'rolls' in a,
   // The Horde's turn and combat
   REVEAL: any, REVEAL_OK: a => int(a.n, 1, 500), DRAW: any, GATHER_CASTS: any, CAST_REVEALED: any,
-  START_HORDE_TURN: any, PHASE: any, BEGIN_COMBAT: cards, ATTACK: cards, BLOCK: cards, END_COMBAT: hits,
+  START_HORDE_TURN: any, PHASE: any, BEGIN_COMBAT: cards, ATTACK: cards, BLOCK: cards, BLOCKERS: any, END_COMBAT: hits,
   MILL: any, DIG: a => Array.isArray(a.piles), DAMAGE_HORDE: any, SHUFFLE: any,
   // The Survivors' turn
-  STEP: a => SURVIVOR_STEPS.includes(a.step) && SURVIVOR_STEPS.includes(a.from), SURVIVOR_ATTACK: hits, END_SURVIVOR_TURN: any,
+  STEP: a => SURVIVOR_STEPS.includes(a.step) && SURVIVOR_STEPS.includes(a.from), DECLARE_ATTACK: cards, SURVIVOR_ATTACK: hits, END_SURVIVOR_TURN: any,
   // Totals and settings
   LIFE: any, POISON: any, HORDE_LIFE: any, ANTHEM: any, NOTE: any,
   SIDE_KW: a => KW_TOGGLES.includes(a.kw) && (a.v === null || bool(a.v)),

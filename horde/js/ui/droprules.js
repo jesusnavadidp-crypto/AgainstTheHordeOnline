@@ -75,6 +75,10 @@ export function dropPlan(s, db, ids, t, me) {
         ...(host.owner ? laneTo(host.lane || autoLane(db, host), c0.lane || auto) : [])]);
   }
 
+  // Within your own hand: next to the card it's dropped on.
+  if (zone === 'hand' && from === 'hand' && side === tSeat)
+    return t.card == null || ids.includes(t.card) ? null : ok('Move here', [{ a: { t: 'ORDER', ids, target: t.card, after: !!t.after } }]);
+
   if (zone === 'battlefield') {
     const lane = tSeat ? t.lane || null : null;
     const fresh = from !== 'battlefield' && tSeat ? { lane: auto } : {};

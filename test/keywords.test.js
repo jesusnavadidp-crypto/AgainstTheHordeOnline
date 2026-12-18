@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { kwGrants, ownKeywords } from '../horde/js/cardtext.js';
 import { kwOn, kwState } from '../horde/js/rules.js';
-import { combatHits, combatStrikes, survivorLifelink } from '../horde/js/combat.js';
+import { combatHits, combatStrikes, survivorHits } from '../horde/js/combat.js';
 import { validAction } from '../horde/js/actions.js';
 import { newTriggers } from '../horde/js/triggers.js';
 import { KW_TOGGLES, kwForSide } from '../horde/js/game.js';
@@ -50,7 +50,7 @@ test('keywords other cards give', () => {
   assert.deepEqual(g('Sliver creatures you control have double strike.'), ['double strike you']);
   assert.deepEqual(g('Attacking creatures you control have deathtouch.'), ['deathtouch attacking you']);
   for (const no of ['As long as enchanted creature is white, it gets +1/+1 and has lifelink.', 'Creatures your opponents control lose flying and can\'t have or gain flying.',
-    'This creature has trample as long as it\'s attacking.', '{1}: Creatures you control have flying.', 'Creatures you control gain trample until end of turn.'])
+    '{1}: Creatures you control have flying.', 'Creatures you control gain trample until end of turn.'])
     assert.deepEqual(g(no), [], no);
 });
 
@@ -109,7 +109,7 @@ test('lifelink sets off "whenever you gain life", and attacks on the Horde give 
   const { s, b } = fight(['giant'], ['link', 'vito'], { 0: [0] }), a = end(s);
   assert.deepEqual(newTriggers(s, run(s, a), db, a).map(x => [x.name, x.amt]), [['vito', 3]]);
   const t = run(s, { t: 'END_COMBAT', damage: 0 });
-  assert.deepEqual(survivorLifelink(t, db, b), [[b[0], 3]]);
+  assert.deepEqual(survivorHits(t, db, b).gain, [[b[0], 3]]);
   const hit = { t: 'SURVIVOR_ATTACK', ids: b, tap: b, damage: 4, gain: [[b[0], 3]] };
   assert.ok(validAction(hit) && !validAction({ t: 'LIFE', d: 1, gain: [[1, 1]] }));
   assert.equal(run(t, hit).life, 23);
@@ -118,8 +118,9 @@ test('lifelink sets off "whenever you gain life", and attacks on the Horde give 
 
 test('each side shows the abilities that do something for it', () => {
   const on = (owner, s) => KW_TOGGLES.filter(k => kwForSide(k, owner, s));
-  assert.ok(!on('s1').includes('trample') && on('s1').includes('reach') && on('s1').includes('lifelink'));
-  assert.ok(on(null, { hordeLife: 10 }).includes('lifelink') && !on(null, { hordeLife: null }).includes('lifelink') && !on(null).includes('reach'));
+  assert.deepEqual(on('s1'), KW_TOGGLES);
+  assert.deepEqual(on(null, { hordeLife: 10 }), KW_TOGGLES, 'the Horde attacks and blocks too');
+  assert.deepEqual(on(null, { hordeLife: null }), KW_TOGGLES.filter(k => k !== 'lifelink'));
 });
 
 test('blocking a flier says who can\'t', () => {

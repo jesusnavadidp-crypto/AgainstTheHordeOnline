@@ -46,19 +46,16 @@ test('conditional, timed, counted, triggered and unclear text is left alone', ()
   for (const text of [
     'Creatures you control get +1/+1 until end of turn.',
     'Other creatures you control get +1/+0 for each opponent you attacked this combat.',   // Adriana
-    'All Sliver creatures get +1/+1 for each other Sliver on the battlefield.',            // Sliver Legion
-    'As long as you control a Zombie, creatures you control get +1/+1.',
+    'As long as the moon is full, creatures you control get +1/+1.',
+    'This creature gets +1/+1 for each color among permanents you control.',
     'Creatures you control get +X/+X.',
     'Whenever Hamlet Captain attacks or blocks, other Humans you control get +1/+1 until end of turn.',
     'At the beginning of combat on your turn, creatures you control get +1/+1.',
     '{T}: Creatures you control get +1/+1.',
     'This creature gets +1/+1.',
-    'Attacking creatures you control get +1/+0.',
-    'Creatures you control with flying get +1/+1.',
-    'Creatures you control of the chosen type get +1/+1.',
+    'Creatures you control that attacked this turn get +1/+0.',
     'Other Zombies you control have "Zombies you control get +1/+1."',
     'Creatures you control have flying.',
-    'Lands you control get +1/+1.',
     'Target creature gets +2/+2.',
     '', 'Flying, haste',
   ]) assert.deepEqual(boosts(text), [], text);
@@ -350,7 +347,7 @@ test('counters on each creature, and on the card itself', () => {
   assert.equal(pt(s, a[3]), '2/3');
 });
 
-test('"of the chosen type" isn\'t read, but its own setting keeps the numbers per counter', () => {
+test('"of the chosen type" gives nothing until it is chosen, but its own setting keeps the numbers per counter', () => {
   let { s, a } = table({ s1: ['door', 'elf'] });
   s = count(s, a[0], 2, 'generic');
   assert.equal(pt(s, a[1]), '1/1');
@@ -365,10 +362,10 @@ test('per-counter wordings: the card by name, any counter, X; and what stays unr
   assert.deepEqual(one('Other Humans you control get +1/+1 for each counter on Kyler.', 'Kyler, Sigardian Emissary'), [1, 1, 'any', 'src', true]);
   assert.deepEqual(one('All creatures get +1/+0 for each time counter on this artifact.'), [1, 0, 'mark', 'src', false]);
   assert.deepEqual(one('Other creatures you control get +X/+X, where X is the number of +1/+1 counters on this creature.'), [1, 1, 'plus', 'src', true]);
-  for (const t of ['This creature gets +1/+1 for each other creature you control with a +1/+1 counter on it.',
-    'Other Elves you control get +1/+1 for each +1/+1 counter on target creature.',
+  assert.equal(boosts('This creature gets +1/+1 for each other creature you control with a +1/+1 counter on it.')[0].count, 'the number of other creature you control with a +1/+1 counter on it');
+  for (const t of ['Other Elves you control get +1/+1 for each +1/+1 counter on target creature.',
     '{5}{G}: Until end of turn, other Elves you control gain vigilance and get +1/+1 for each +1/+1 counter on this creature.',
-    'Enchanted creature gets +1/+1 for each +1/+1 counter on this Aura.', 'Other creatures you control get +X/+X, where X is the number of Elves you control.'])
+    ])
     assert.equal(boosts(t).length, 0, t);
 });
 
@@ -378,8 +375,8 @@ test('Auras and Equipment: their bonus goes to the creature they are on, and com
   assert.deepEqual(b('Equipped creature gets +1/+1 and has vigilance, trample, and lifelink.'), [[1, 1, true]]);
   assert.deepEqual(b('Equipped creature has first strike and gets +2/+2.'), [[2, 2, true]]);
   assert.deepEqual(b('Enchanted creature gets -2/-2.'), [[-2, -2, true]]);
-  for (const no of ['As long as equipped creature is a Human, it gets +1/+1.', 'Equipped creature gets +1/+0 for each artifact you control.', 'During your turn, equipped creature gets +2/+0.'])
-    assert.deepEqual(b(no), [], no);
+  assert.deepEqual(b('As long as equipped creature is a Human, it gets +1/+1.'), []);
+  assert.deepEqual(boosts('During your turn, equipped creature gets +2/+0.').map(x => [x.p, x.attached, x.turn]), [[2, true, true]]);
   assert.equal(describeBoost(boosts('Equipped creature gets +1/+1.')[0]), "+1/+1 to the creature it's attached to");
   const cre = (p, t) => ({ type: 'Creature — Elf', power: String(p), toughness: String(t), text: '' });
   const d = { elf: cre(2, 2), germ: cre(0, 0), rancor: { type: 'Enchantment — Aura', text: 'Enchanted creature gets +2/+0 and has trample.' },

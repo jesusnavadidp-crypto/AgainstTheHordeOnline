@@ -15,7 +15,7 @@ export const started = x => !!x && (x.at > 0 || x.run > 0);
 /* ---------- putting things on ---------- */
 // One action here can be several moments of the rules: a card is cast before it enters, attackers are declared before they deal
 // damage, a turn ends before the next one begins. What triggered in the earlier ones has resolved by then, so it goes on last.
-const STAGE = { cast: 0, combat: 1, attacks: 2, end: 4, upkeep: 5 }, OTHER = 3, NEXT_TURN = 5;
+const STAGE = { cast: 0, combat: 1, attacks: 2, blocks: 2, blocked: 2, end: 4, upkeep: 5, main: 7 }, OTHER = 3, NEXT_TURN = 5;
 const stage = x => (x.next ? 6 : STAGE[x.when] ?? OTHER);
 // Triggers in the order they go on: the side whose turn it is first, then the other; a player's own so that what happened first
 // resolves first (the player can change that: reorder). `side`: whose turn it was before the turn passed.
@@ -35,7 +35,7 @@ export function push(s, items, side) {
   const list = [];
   for (let { from, ...x } of items) {
     if (from !== undefined) s.delayed = s.delayed.filter(d => d.id !== from);         // a delayed one, now happening
-    if ((x.owner ? seatOf(s, x.owner)?.triggers : s.opts?.triggers) === false) continue;       // that side does its own by hand
+    if (x.when !== 'activated' && (x.owner ? seatOf(s, x.owner)?.triggers : s.opts?.triggers) === false) continue;       // that side does its own by hand (one a player activated was asked for)
     if (x.cap) {                                        // "only once each turn": not if that card already did, this turn
       if (s.fired?.turn !== x.cap) s.fired = { turn: x.cap, keys: [] };
       const key = [x.srcs[0], x.when, x.i, x.part ?? '-'].join('|');
@@ -75,6 +75,7 @@ export function advance(s, a) {
   const x = topOf(s);
   for (const k of ['vals', 'picks']) if (a[k]) x[k] = { ...x[k], ...a[k] };
   if (a.modes) x.modes = [...a.modes];
+  if (a.who !== undefined) x.who = a.who;
   delete x.passed;
   if (a.more) x.run = (x.run || 0) + 1; else { x.at++; delete x.run; }
 }

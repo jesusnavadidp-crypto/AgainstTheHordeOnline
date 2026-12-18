@@ -1,11 +1,14 @@
 // Choosing blockers by clicking creatures, as small pure helpers so tests can import them (see blocking.js).
-import { blockersOf } from '../game.js';
+import { blockersOf, survivorsTurn } from '../game.js';
 
-/** Whether player `me`'s creature `c` (on their battlefield) can be put on attacker `id`, or taken off it. */
-export const canPick = (c, id, me) => !!c?.creature && c.owner === me && (c.blocking === id || (!c.tapped && !c.blocking));
+/** Whether blockers can be chosen for `c` now: the Horde's attacker in its combat, a Survivor's once they have attacked. */
+export const canBlock = (s, c) => !!c?.attacking && (c.owner ? survivorsTurn(s) && s.step === 'blocks' : s.phase === 'combat');
+
+/** Whether creature `c` of `side` (a seat, or null: the Horde) can be put on attacker `id`, or taken off it. */
+export const canPick = (c, id, side) => !!c?.creature && (c.owner || null) === side && (c.blocking === id || (!c.tapped && !c.blocking));
 
 /** Of a clicked pile's cards, the one the click puts on attacker `id` or takes off it; undefined when none can. */
-export const pickFrom = (cards, id, me) => (cards.find(c => c?.blocking === id && c.owner === me) || cards.find(c => canPick(c, id, me)))?.id;
+export const pickFrom = (cards, id, side) => (cards.find(c => c?.blocking === id && (c.owner || null) === side) || cards.find(c => canPick(c, id, side)))?.id;
 
 /** The BLOCK action that adds creature `b` to attacker `a`'s blockers, or takes it away. Anyone else's blockers stay. */
 export function toggleBlock(a, b) {

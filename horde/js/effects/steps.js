@@ -3,8 +3,8 @@ import { MOD_MAX, seatOf, signedPT } from '../game.js';
 import { abilityByKey } from '../abilities.js';
 import { kwOn, power } from '../rules.js';
 import { plural, says } from './words.js';
-import { count, isAmount } from './amounts.js';
-import { describe, isCreature, kindWord, onBoard, select, sideName, targets, thatPlayer } from './groups.js';
+import { ROLLED, count, isAmount } from './amounts.js';
+import { describe, isCreature, kindWord, onBoard, select, sideName, targets, whoIs } from './groups.js';
 import { splitHands } from './hands.js';
 import { pickToken, roleToken } from './tokens.js';
 
@@ -27,7 +27,7 @@ export function planStep(s, db, item, step, n, picked = []) {
 }
 function plan1(s, db, item, step, n, picked) {
   if (step.do === 'pick') return planPick(s, db, item, step, n, picked);
-  if (step.who === 'that') step = { ...step, who: thatPlayer(s, item) };
+  if (step.who) step = { ...step, who: whoIs(s, item, step) };
   const times = item.srcs?.length || 1, owner = item.owner, seat = owner ? seatOf(s, owner) : null;
   const r = { label: '', n: 0, edit: false, guess: false, actions: [], missing: false };
   if (owner && !seat) { r.label = 'Skipped: the player left'; return r; }
@@ -35,30 +35,34 @@ function plan1(s, db, item, step, n, picked) {
   const value = spec => {
     if (typeof spec === 'number') return spec;
     const v = spec?.x ? count(s, db, item, spec.x) : null;
+    if (v === null && ROLLED.test(spec?.x?.replace(/^-1 times /, ''))) { r.waits = true; return 1; }
     if (v === null || v === undefined) { r.guess = true; return spec?.x?.startsWith('-1 times ') ? -1 : 1; }        // ("loses life equal to…" stays a loss)
     return v;
   };
   const total = (spec, mult = times) => (n ?? value(spec) * (isAmount(spec) ? 1 : mult));
-  const sides = who => who === 'you' ? [owner] : who === 'opp' ? (owner ? [undefined] : Object.keys(s.seats || {})) : [undefined, ...Object.keys(s.seats || {})];
-  const survivorsHit = who => (who === 'you' ? !!owner : who === 'opp' ? !owner : true);
-  const hordeHit = who => (who === 'you' ? !owner : who === 'opp' ? !!owner : true);
-  const names = who => who === 'each' ? 'Both sides' : who === 'you' ? sideName(s, owner) : owner ? 'Horde' : 'Survivors';
+  const sides = who => who.seat ? [who.seat] : who === 'you' ? [owner] : who === 'opp' ? (owner ? [undefined] : Object.keys(s.seats || {})) : [undefined, ...Object.keys(s.seats || {})];
+  const survivorsHit = who => (who.seat ? true : who === 'you' ? !!owner : who === 'opp' ? !owner : true);
+  const hordeHit = who => (who.seat ? false : who === 'you' ? !owner : who === 'opp' ? !!owner : true);
+  const names = who => who.seat ? sideName(s, who.seat) : who === 'each' ? 'Both sides' : who === 'you' ? sideName(s, owner) : owner ? 'Horde' : 'Survivors';
   const pl = (who, one, many) => (who === 'opp' && !owner) || who === 'each' ? many : one;     // "Survivors lose", "Horde loses"
   const act = r.actions;
   const known = STEPS[step.do];
   if (!known) { r.label = 'Check the card'; return r; }
   known.plan({ s, db, item, step, n, times, owner, seat, r, act, value, total, sides, survivorsHit, hordeHit, names, pl });
+  if (r.waits) { r.edit = false; r.label = r.label.replace(/\b1\b/, 'X'); }          // as many as a die not rolled yet will show
   return r;
 }
 
 // A step whose cards a player chooses: `picked` so far. Adds r.pick = { pool: the cards that qualify, need, upTo, chosen }.
 function planPick(s, db, item, step, n, picked) {
   const chosenWord = STEPS[step.then.do]?.chosen;
-  const then = step.then, own = !!step.who, who = step.who === 'that' ? thatPlayer(s, item) : step.who, owner = item.owner;
+  const then = step.then, own = !!step.who, who = own && whoIs(s, item, step), owner = item.owner;
   const times = item.srcs?.length || 1, seats = Object.keys(s.seats || {});
-  const side = who === 'you' ? [owner] : owner ? [undefined] : item.part ? [item.part] : seats;
+  const side = who?.seat ? [who.seat] : who === 'you' ? [owner] : owner ? [undefined] : item.part ? [item.part] : seats;
   const zones = side.map(k => (k ? seatOf(s, k)?.zones : s.zones)).filter(Boolean);
   let pool;
+  // Another player's hand is private: they choose, on a line of their own.
+  if (step.hand && who?.seat && item.part !== who.seat) return theirHand(s, item, step, who.seat, n);
   if (step.hand) pool = who === 'opp' && !owner && !item.part ? [] : zones.flatMap(z => z.hand);
   else if (own) { const all = new Set(select(s, db, item, { ...step.on, who: 'all' }, true)); pool = zones.flatMap(z => z.battlefield).filter(id => all.has(id)); }
   else pool = select(s, db, item, step.on);
@@ -75,13 +79,20 @@ function planPick(s, db, item, step, n, picked) {
   const ready = step.upTo || chosen.length >= need;
   if (!ready || !chosen.length) r.actions = [];
   const kind = step.hand ? 'card' : kindWord(step.on), verb = { sacrifice: 'sacrifice', discard: 'discard', exile: 'exile' }[then.do];
-  const subject = who === 'you' ? sideName(s, owner) : owner ? 'Horde' : item.part ? sideName(s, item.part) : 'Survivors';
-  if (own) r.label = `${subject} ${verb}${subject === 'Survivors' ? '' : 's'} ${plural(want, kind)}${step.hand ? ' from their hand' : ''}`;
+  const subject = who?.seat ? sideName(s, who.seat) : who === 'you' ? sideName(s, owner) : owner ? 'Horde' : item.part ? sideName(s, item.part) : 'Survivors';
+  if (own) r.label = `${subject} ${verb}${['Survivors', 'You'].includes(subject) ? '' : 's'} ${plural(want, kind)}${step.hand ? ' from their hand' : ''}`;
   else if (!much && chosenWord) r.label = `${chosenWord} ${step.upTo ? 'up to ' : ''}${plural(want, kind)}`;
   if (step.hand && then.do === 'discard') r.label = r.label.replace(' from their hand', '');
   if (!much) { r.n = want; r.edit = !!chosenWord; r.guess = printed === null; }
   // Sacrificed by choice of one of several Survivors, or a Survivor without cards here: they know who.
   return { ...r, pick: { pool, need, upTo: !!step.upTo, chosen } };
+}
+
+function theirHand(s, item, step, seat, n) {
+  const printed = typeof step.n === 'number' ? step.n : null, v = n ?? printed ?? 1, act = step.then.do;
+  const text = `target player ${act}s ${v} card${v === 1 ? '' : 's'}${act === 'exile' ? ' from their hand' : ''}`;
+  return { label: `${sideName(s, seat)} ${act}${sideName(s, seat) === 'You' ? '' : 's'} ${plural(v, 'card')}${act === 'exile' ? ' from their hand' : ''}`, n: v, edit: true, guess: printed === null && n === undefined, missing: false,
+    actions: v && s.seats[seat].zones.hand.length ? [{ t: 'STACK_PUSH', items: [{ ...child(item, { text }), who: seat, part: seat }] }] : [] };
 }
 
 /* ---------- the steps ---------- */
@@ -113,6 +124,16 @@ function planCards({ s, step, times, r, act, total, sides, names, pl }) {
 }
 function planToken({ s, db, item, step, times, owner, r, act, total }) {
   const v = clamp(total(step.n, times), 0, step.do === 'copy' ? 100 : 500); r.n = v; r.edit = true;
+  if (step.do === 'copy' && step.on) {
+    // The same card several times (tokens) is one action: how many of each.
+    const ids = targets(s, db, item, step.on), by = new Map();
+    for (const id of ids) { const c = s.cards[id], k = `${c.ref}|${+!!c.flipped}`; by.set(k, [...by.get(k) || [], id]); }
+    r.label = `Create ${v === 1 ? 'a copy' : `${v} copies`} of ${ids.length > 1 ? 'each of ' : ''}${describe(s, item, step.on, ids)}`;
+    // (A CLONE makes at most 100.)
+    if (v) for (const [id, ...more] of by.values()) for (let left = v * (more.length + 1); left > 0 && act.length < 150; left -= 100)
+      act.push({ t: 'CLONE', id, n: Math.min(100, left), ...(db[s.cards[id].ref]?.back && { dfc: true }), ...(owner && { owner }) });
+    return;
+  }
   if (step.do === 'copy') {
     r.label = `Create ${v} ${v === 1 ? 'copy' : 'copies'} of ${item.name}`;
     const src = item.srcs.find(id => s.cards[id]);
@@ -143,7 +164,7 @@ function planMove({ s, db, item, step, r, act }) {
 }
 const child = (item, step) => {
   const of = step.them === 'made' ? item.made || [] : step.them === 'on' ? item.on || [] : item.of;
-  return { ref: item.ref, name: item.name, ...(item.flipped && { flipped: true }), ...(item.owner && { owner: item.owner }), when: item.when, i: item.i, srcs: item.srcs, ...(of && { of: of.slice(0, 500) }), ...(item.amt && { amt: item.amt }), text: step.text };
+  return { ref: item.ref, name: item.name, ...(item.flipped && { flipped: true }), ...(item.owner && { owner: item.owner }), when: item.when, i: item.i, srcs: item.srcs, ...(of && { of: of.slice(0, 500) }), ...(item.amt && { amt: item.amt }), ...(item.who !== undefined && { who: item.who }), ...(item.roll && { roll: item.roll }), text: step.text };
 };
 /** Every kind of step: `plan(k)` says what it does now: it sets k.r (label, n, edit, guess, missing) and adds ordinary actions to
  * k.act. `k`: { s, db, item, step, n, times, owner, seat, r, act } and the helpers of plan1. `chosen`: its verb when a player picks
@@ -155,7 +176,7 @@ export const STEPS = {
     const d = v, subject = names(step.who);
     r.label = `${subject} ${d < 0 ? pl(step.who, 'loses', 'lose') : pl(step.who, 'gains', 'gain')} ${Math.abs(d)} life`;
     if (!d) return;
-    if (survivorsHit(step.who)) act.push({ t: 'LIFE', d, ...(step.who === 'you' && owner && { seat: owner }) });
+    if (survivorsHit(step.who)) act.push({ t: 'LIFE', d, ...(step.who.seat ? { seat: step.who.seat } : step.who === 'you' && owner && { seat: owner }) });
     if (hordeHit(step.who)) {
       if (d < 0) act.push({ t: 'DAMAGE_HORDE', n: clamp(-d, 0, 1e6) });
       else if (s.hordeLife !== null && s.hordeLife !== undefined) act.push({ t: 'HORDE_LIFE', d });
@@ -212,6 +233,20 @@ export const STEPS = {
     if (self && (dp || dt) && ids.length > 1) for (const [d, list] of spread(dp, ids)) one(list, d, dt ? Math.round(dt * d / dp) : 0);
     else one(self ? [...new Set(ids)] : ids, dp, dt);
   } },
+  double: { plan({ s, db, item, step, r, act }) {
+    // Each by its own power and toughness as they are now; those alike go together.
+    const ids = targets(s, db, item, step.on), by = new Map(), k = step.by - 1, cnt = step.what === 'c';
+    for (const id of ids) {
+      const v = power(s, db, s.cards[id]), key = cnt ? `${Math.max(0, s.cards[id].counters || 0) * k}` : `${step.what === 't' ? 0 : v.p * k}/${step.what === 'p' ? 0 : v.t * k}`;
+      by.set(key, [...by.get(key) || [], id]);
+    }
+    r.n = ids.length;
+    r.label = `${k > 1 ? 'Triple' : 'Double'} the ${{ p: 'power', t: 'toughness', pt: 'power and toughness', c: '+1/+1 counters' }[step.what]} of ${describe(s, item, step.on, ids)}${cnt ? '' : ' until end of turn'}`;
+    for (const [key, list] of by) {
+      const [a, b = 0] = key.split('/').map(x => clamp(+x, -MOD_MAX, MOD_MAX));
+      if (a || b) act.push(cnt ? { t: 'COUNTER', ids: list, d: a } : { t: 'PUMP', ids: list, dp: a, dt: b });
+    }
+  } },
   destroy: { chosen: 'Destroy', plan: planMove },
   sacrifice: { chosen: 'Sacrifice', plan: planMove },
   discard: { chosen: 'Discard', plan: planMove },
@@ -257,6 +292,19 @@ export const STEPS = {
   when: { plan({ s, db, item, step, r, act }) {
     r.label = `When you do, ${says(step.text, item.name)}`;
     if (item.did !== false) act.push({ t: 'STACK_PUSH', items: splitHands(s, db, [child(item, step)]) });         // (nothing was done: it doesn't trigger)
+  } },
+  // Dice: `ask` has the die, and the page rolls it (ui/stack.js). What it showed is kept on the item (`roll`).
+  roll: { plan({ step, r }) {
+    r.n = step.dice;
+    r.label = step.coin ? (step.dice > 1 ? `Flip ${step.dice} coins` : 'Flip a coin') : `Roll ${step.dice > 1 ? step.dice : 'a '}d${step.die}`;
+    r.ask = { key: 'roll', die: step.die, n: step.dice, runs: 1, ...(step.coin && { coin: true }) };
+  } },
+  // What that roll does: the row it falls in goes on the stack after this.
+  table: { plan({ s, db, item, step, r, act }) {
+    if (!item.roll) { r.waits = true; r.label = 'Then what the result says'; return; }
+    const row = step.rows.find(x => item.roll >= x.lo && item.roll <= x.hi);
+    r.label = row ? `${item.roll}: ${says(row.text, item.name)}` : `${item.roll}: nothing more happens`;
+    if (row) act.push({ t: 'STACK_PUSH', items: splitHands(s, db, [child(item, row)]) });
   } },
   proliferate: { plan({ s, db, item, n, times, r, act }) {
     const v = n ?? times; r.n = v; r.label = 'Proliferate';

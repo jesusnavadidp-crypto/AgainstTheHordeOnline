@@ -1,9 +1,8 @@
 // Survivor boards (the dock): tabs, piles, blocking, and the Survivors attacking the Horde.
-import { shuffle } from '../deck.js';
 import { db } from '../scryfall.js';
 import { esc } from '../view.js';
-import { attackTaps } from '../rules.js';
-import { survivorLifelink, survivorStrikes } from '../combat.js';
+import { attackTaps, hordeBlockers } from '../rules.js';
+import { survivorHits } from '../combat.js';
 import { MOD_MAX, areasOf } from '../game.js';
 import { $ } from './dom.js';
 import { mySeat, store } from './store.js';
@@ -15,8 +14,9 @@ import { graveyardMenu, seatLibraryMenu } from './pilemenus.js';
 import { openMenu } from './menu.js';
 import { openViewer } from './panels.js';
 import { cardClick } from './showcard.js';
-import { mulligan, openDeckDrawer, renderCmdDeaths, renderMull } from './mydeck.js';
+import { mulligan, openDeckDrawer, renderCmdDeaths, renderMull, shuffleMine } from './mydeck.js';
 import { editNumber } from './numedit.js';
+import { confirmBlocks } from './blocking.js';
 
 /* =================== Survivor boards =================== */
 const SEAT_LABEL = { library: 'Library', graveyard: 'Graveyard', exile: 'Exile', command: 'Command', hand: 'Hand' };
@@ -138,15 +138,25 @@ export function survivorAttackers() {
 }
 export const survivorHasCreature = () => Object.values(store.state?.seats || {}).some(sd => sd.zones.battlefield.some(id => store.state.cards[id].creature));
 export function survivorAttackDamage() {
-  return survivorStrikes(store.state, db, survivorAttackers()).reduce((n, x) => n + x.damage, 0);
+  return survivorHits(store.state, db, survivorAttackers()).damage;
 }
+/** The marked creatures attack: they tap, what that sets off triggers, and the Horde may block. With nothing to wait for, the damage follows at once. */
 export async function survivorAttack() {
-  const ids = survivorAttackers();
-  const damage = survivorAttackDamage();
-  const tap = attackTaps(store.state, db, ids), gain = survivorLifelink(store.state, db, ids);
+  const ids = survivorAttackers(), tap = attackTaps(store.state, db, ids);
   banner('THE SURVIVORS STRIKE');
   store.busy = true;
-  try { await survivorStrike(ids); await dispatch({ t: 'SURVIVOR_ATTACK', ids, tap, damage, ...(gain.length && { gain }) }); }
+  let r;
+  try { r = await dispatch({ t: 'DECLARE_ATTACK', ids, tap }); } finally { store.busy = false; renderAll(store.state); }
+  if (!r.before || r.before.step === 'blocks' || store.state.step !== 'blocks') return;                 // lost, or someone else did it first
+  if (!store.state.stack.length && !hordeBlockers(store.state).length) await survivorDamage(false);
+}
+/** The damage of that attack, once the Horde's blocks are final and what they set off has resolved. `undoable` false: part of the step before. */
+export async function survivorDamage(undoable = true) {
+  const blocks = await confirmBlocks(undoable);
+  if (blocks === 'wait' || store.state.step !== 'blocks') return;
+  const ids = survivorAttackers(), hits = survivorHits(store.state, db, ids);
+  store.busy = true;
+  try { await survivorStrike(ids); await dispatch({ t: 'SURVIVOR_ATTACK', ids, ...hits }, undoable && blocks !== 'done'); }
   finally { store.busy = false; renderAll(store.state); }
 }
 
@@ -160,6 +170,6 @@ document.addEventListener('click', e => {
   if (!seat?.deckName) return openDeckDrawer();
   if (act === 'draw') dispatch({ t: 'SEAT_DRAW', seat: me, n: 1 });
   else if (act === 'untap') dispatch({ t: 'UNTAP_ALL', seat: me });
-  else if (act === 'shuffle') dispatch({ t: 'SEAT_SHUFFLE', seat: me, order: shuffle(seat.zones.library) });
+  else if (act === 'shuffle') shuffleMine();
   else if (act === 'mulligan') { $('#drawer-deck').classList.remove('on'); mulligan(); }
 });

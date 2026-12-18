@@ -12,7 +12,9 @@ import { closePanel, togglePanel } from './sidepanel.js';
 import { choosingBlock, chooseBlocker, stopBlocking } from './blocking.js';
 import { hideZoom } from './zoom.js';
 import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnControl, menuItemFor, panelKeyTab, pileKeyAction, shortcutKey, worksWhileHordePlays } from './keyrules.js';
+import { shuffleMine } from './mydeck.js';
 import { hideCard, showingCard } from './showcard.js';
+import { canBlock } from './blockrules.js';
 import { clearSel, selIds } from './select.js';
 import { clickAction } from './clickrules.js';
 import { handCardFor } from './handhover.js';
@@ -93,11 +95,11 @@ function letterKey(k) {
         if (clickAction(zone, c, store.state.phase) === 'choose') { const r = el.getBoundingClientRect(); playChooser(id, r.left + r.width / 2, r.top + r.height / 2); }
         else castIds([id]);
         return true;
-      case 'a': if (c.owner && c.creature && zone === 'battlefield' && survivorsTurn(store.state) && (c.attacking || survivorCanAttack(store.state, db, c))) {
+      case 'a': if (c.owner && c.creature && zone === 'battlefield' && survivorsTurn(store.state) && store.state.step !== 'blocks' && (c.attacking || survivorCanAttack(store.state, db, c))) {
         // The selected creatures that can join (or leave) the attack as this one does.
         dispatch({ t: 'ATTACK', ids: attackWith(ids, c), v: !c.attacking }, false); return true;
       } break;
-      case 'b': if (!c.owner && c.attacking && store.state.phase === 'combat') { chooseBlocker(id); return true; } break;
+      case 'b': if (zone === 'battlefield' && canBlock(store.state, c)) { chooseBlocker(id); return true; } break;
       case '+': case '=': case '-': {
         if (!ok) break;
         const d = k === '-' ? -1 : 1;
@@ -115,6 +117,7 @@ function letterKey(k) {
   if (store.busy && !worksWhileHordePlays(k)) return false;
   switch (k) {
     case 'n': if (store.state.seats?.[me]?.deckName) { dispatch({ t: 'SEAT_DRAW', seat: me, n: 1 }); return true; } break;
+    case 's': return zoneOf(store.state, hoveredCard()?._ids[0]) !== 'battlefield' && shuffleMine();        // (there S is Sacrifice)
     case 'u': if (store.state.seats?.[me]?.deckName) { dispatch({ t: 'UNTAP_ALL', seat: me }); return true; } break;
   }
   return false;

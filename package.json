@@ -8,6 +8,7 @@
     "start": "node server/server.js",
     "test": "node --test test/*.test.js && node server/test.js && OFFLINE=1 node server/test-import.js",
     "test:live": "node server/test-import.js",
+    "cards": "node scripts/check-cards.js",
     "lint": "eslint .",
     "check": "npm run lint && npm test"
   },

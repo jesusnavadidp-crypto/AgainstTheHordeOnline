@@ -77,7 +77,7 @@ test('life, damage to players, poison, draw, mill', () => {
   assert.deepEqual(only('each player loses 1 life.').who, 'each');
   assert.deepEqual(only('~ deals 2 damage to each opponent.'), { do: 'life', who: 'opp', n: -2 });
   assert.deepEqual(only('it deals 3 damage to target opponent.').who, 'opp');
-  assert.deepEqual(read('this creature deals 3 damage to target player.', 'Foo'), { steps: [{ do: 'life', who: 'opp', n: -3 }], check: true });
+  assert.deepEqual(read('this creature deals 3 damage to target player.', 'Foo'), { steps: [{ do: 'life', who: 'opp', n: -3, aim: 'any' }], check: false });
   assert.deepEqual(only('Host deals damage equal to its power to each opponent.', 'Host').n, { x: '-1 times its power' });
   assert.deepEqual(only('each opponent gets two poison counters.'), { do: 'poison', who: 'opp', n: 2 });
   assert.deepEqual(only('you draw two cards.'), { do: 'draw', who: 'you', n: 2 });

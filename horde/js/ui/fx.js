@@ -2,7 +2,7 @@
 import { $, wait } from './dom.js';
 import { store } from './store.js';
 import { db } from '../scryfall.js';
-import { combatClashes, combatStrikes, survivorStrikes } from '../combat.js';
+import { combatClashes, combatStrikes, survivorClashes, survivorStrikes } from '../combat.js';
 import { floatTone } from '../counts.js';
 import { fitStrikes, groupStrikes, HIT_AT, splitHit, strikePlan, volleyOrder } from '../strikes.js';
 import { renderPhaseBar } from './phasebar.js';
@@ -65,7 +65,7 @@ async function volley(run, hits, els) {
 }
 // One blow of a block: the attacker lunges at that blocker (or at the tab of the board it is on, when another is shown).
 function blow(h, el, at, dur, live) {
-  const s = store.state, on = [...document.querySelectorAll('.dock-board .card')].find(e => e._ids?.includes(h.on))
+  const s = store.state, on = [...document.querySelectorAll('.dock-board .card, #bf-creatures .card')].find(e => e._ids?.includes(h.on))
     || [...document.querySelectorAll('#seat-tabs [data-seat]')].find(e => e.dataset.seat === s.cards[h.on]?.owner);
   if (!el || !on) return;
   setTimeout(() => { if (live()) lunge(el, on, 0, dur, true); }, at);
@@ -121,12 +121,13 @@ function tick(numEl, to, gap, live) {
 }
 function shake(box) { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); }
 // The Survivors' attackers strike the Horde one after another, like the Horde's do (`ids`): each lunges at its life and
-// springs back, and the number drops by that hit: the Horde life first (when that option is on), then its library.
+// springs back, and the number drops by that hit: the Horde life first (when that option is on), then its library. A blocked one
+// lunges at each of its blockers.
 // Attackers on a board not shown just land. Display only: the caller then applies SURVIVOR_ATTACK.
 export function survivorStrike(ids) {
   const s = store.state, lib = $('#pile-library .pile-top'), lifeBox = $('#hlife-box');
   const els = [...document.querySelectorAll('.dock-board .card.attacking')];
-  const hits = groupStrikes(survivorStrikes(s, db, ids), els.map(el => el._ids || []));
+  const groups = els.map(el => el._ids || []), hits = volleyOrder(groupStrikes(survivorStrikes(s, db, ids), groups), survivorClashes(s, db, ids), groups);
   if (!hits.length || still()) return Promise.resolve();
   const plan = strikePlan(hits.length);
   let hl = s.hordeLife || 0;
@@ -135,6 +136,7 @@ export function survivorStrike(ids) {
     const live = () => store.striking;
     hits.forEach((h, i) => {
       const { at, dur } = plan[i], gap = (plan[i + 1]?.at ?? at + 400) - at;
+      if (h.on != null) { blow(h, els.find(e => e._ids?.includes(h.ids[0])), at, dur, live); return; }
       const part = splitHit(h.damage, hl), target = part.life ? lifeBox : lib;
       hl -= part.life;
       const left = hl, el = els.find(e => e._ids?.includes(h.ids[0]));

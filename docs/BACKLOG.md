@@ -21,7 +21,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - **Show a card to the table.** Double click a card to show it full screen with everything else blurred. Any click or Esc closes it. Single-click actions wait for the double-click window (about 250 ms) before acting, so a double click never mills or taps twice. (Playtest 2026-11-28: F goes back to Transform, since double click is enough for full screen.)
 - **Stacking.** Identical cards sit side by side up to 5 copies; beyond that they group into even stacks (21 Zombies → 5 stacks of 4–5), still shrinking to fit the screen. Changing a card's counters never moves it: copies that differ only in counters keep their battlefield order (`inPlace` in `copies.js`, tested); tapped ones still group apart.
 - **Side panel.** A "<" tab in the middle of the right edge opens a panel on hover (and stays open while used) with tabs: Tokens, Abilities (per side, one Auto / Active / Inactive control per ability), Game log, Shortcuts. It's the place for on-demand tools, and new ones go there.
-- **Keyword abilities.** Flying, Reach, Menace, Trample, First strike, Double strike, Deathtouch, Lifelink, Indestructible, Infect, Wither, Vigilance, Haste, Defender (`KW_TOGGLES`). Each side shows the ones that do something for it: the Horde never blocks, so no Menace or Trample for the Survivors and no Reach for the Horde; the Horde's Lifelink only with a Horde life total. A card has or lacks an ability by its text (the face that's up; a face-down card has none). Two levels of settings on top, and the last change wins:
+- **Keyword abilities.** Flying, Reach, Menace, Trample, First strike, Double strike, Deathtouch, Lifelink, Indestructible, Infect, Wither, Vigilance, Haste, Defender (`KW_TOGGLES`). Each side shows the ones that do something for it: all of them (the Horde can block too, since 2026-12-18), but the Horde's Lifelink only with a Horde life total. A card has or lacks an ability by its text (the face that's up; a face-down card has none). Two levels of settings on top, and the last change wins:
   - Per side: side panel → Abilities has, for the Horde (anyone can change it) and for each Survivor (only that player), one Auto / Active / Inactive control per ability. Auto (the default): each card follows its text. Active: every creature on that side has it. Inactive: none has it. It's a standing rule, so creatures entering later are covered. Changing it (back to Auto too) clears the card switches for that ability on that side's battlefield. A rematch starts every side on Auto.
   - Per card: the right-click menu shows each ability as an On/Off switch with where it comes from ("card text", "the Horde's setting" / "<name>'s setting", "set by hand"); a click flips it for that card only, overriding its side. Landing back on what the side and text give unsets it. A card switch lasts while the card stays on the battlefield. The hover preview lists the abilities on with the same notes; no badges on the card.
   - On Auto a card has what its own keyword lines say (`ownKeywords`) and what other cards in play give it (`kwGrants`, `kwsGiven`): lords, Auras and Equipment, "attacking creatures", "with a +1/+1 counter on it", "during your turn". Other conditions ("as long as…"), activated and one-shot text aren't read: use the switches.
@@ -30,8 +30,9 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - **Haste and summoning sickness.** Haste is an ability like Vigilance (per side Auto / Active / Inactive, per card On / Off). On Auto it comes from the card's text, the Horde deck's rule (all creatures, or tokens) or another card in play: "Creatures you control have haste", by type, color or token, Equipment and Auras, and "whenever a creature enters, it gains haste" for the ones that enter after it (`kwGrants` in `cardtext.js`, `kwsGiven` in `rules.js`). Conditional, activated and one-shot text isn't read: use the switches.
   - A creature that came in this turn without haste is greyed out under a mist with a slow spiral, and its colour comes back when it can attack. It shows only on its own side's turn (a sick creature can still block), and not on defenders. Sick and ready tokens stack apart (`showsSick`).
 - **Turn phases.** A phase bar in the footer shows the turn step by step (red for the Horde: Untap, Reveal, Spells, Main, Combat, End; gold for the Survivors: Untap, Draw, Main 1, Combat, Main 2, End; the three setup turns have the same steps: they're full turns, and Survivors may attack in them, owner's decision). A marker slides through every step it passes, so an automatic stretch is still seen; big jumps (undo, rejoin) go straight there. It's only a view: it never holds up play. Click a step to go to it: on the Survivors' turn any of theirs (End ends the turn), on the Horde's only the next one.
-  - The Survivors' step is `s.step` (`main1` | `combat` | `main2`, action `STEP { step, from }`; not an undo step, like attack marks). Untap and draw stay automatic. Marking an attacker moves to Combat, attacking moves to Main 2, and going back to Combat (extra combats) is allowed. Leaving Combat unmarks attackers. The main button walks the steps; with no Survivor creature on the table (paper cards) it ends the turn at once. `ui/phaserules.js` (pure, tested), `ui/phasebar.js`.
-- **Several blockers, Menace.** An attacker can have several blockers (`blockedBy`, then `blockedAlso`; `BLOCK { by, also }`). One with Menace asks for two; "Just mark it blocked" stays for creatures off the table. Any blocked attacker's menu has "Add a blocker…". The attacker deals lethal damage to its blockers in order. Menace is an ability switch like Vigilance, shown only for the Horde (the Horde never blocks).
+  - The Survivors' step is `s.step` (`main1` | `combat` | `main2`, action `STEP { step, from }`; not an undo step, like attack marks). Untap and draw stay automatic. Marking an attacker moves to Combat, attacking to the Horde's blocks (`blocks`, below) and the damage to Main 2, and going back to Combat (extra combats) is allowed. Leaving Combat unmarks attackers. The main button walks the steps; with no Survivor creature on the table (paper cards) it ends the turn at once. `ui/phaserules.js` (pure, tested), `ui/phasebar.js`.
+- **Several blockers, Menace.** An attacker can have several blockers (`blockedBy`, then `blockedAlso`; `BLOCK { by, also }`). One with Menace asks for two; "Just mark it blocked" stays for creatures off the table. Any blocked attacker's menu has "Add a blocker…". The attacker deals lethal damage to its blockers in order. Menace is an ability switch like Vigilance.
+- **The Horde blocks.** The Survivors' attack has two moments: the attack (`DECLARE_ATTACK`: they tap, "whenever this attacks" triggers, step `blocks`), then the damage (`SURVIVOR_ATTACK`). In between the players choose blockers for the Horde, as they do their own: click an attacker, then the Horde's creatures. Nobody blocks unless chosen. With no untapped Horde creature and nothing on the stack the damage follows at once. On either side's attack the main button first makes the blocks final (`BLOCKERS`): "blocks" and "becomes blocked" trigger, and the damage waits for them to resolve.
 - **Clone.** A battlefield card's menu has "Clone ›": token copies on your board or the Horde's (N of them), or "Become a copy of…" (Clone, Vesuva): the card shows and plays as the other one, keeps its counters, and is itself again when it leaves the battlefield or by "Stop being a copy". Actions `CLONE`, `COPY` (`c.copy` holds what it really is).
 - **Power and toughness bonuses.** Added to counters, in `power()` (`rules.js`):
   - Yours: "My creatures ⚔ ± 🛡 ±" in the footer, power and toughness apart, for every creature you control until you change it (`SEAT_MOD`, `seat.mod`). Other players see it when it isn't +0/+0. The Horde keeps its single Horde bonus.
@@ -179,7 +180,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Triggered abilities and spells: the To do tab reminds of them and applies what it understands (tokens, life, counters, bonuses, mass removal…).
 - [x] Bonuses "until end of turn" end by themselves.
 - [x] Sacrifice and discard (annihilator), targets, fights, ingest and "that many": the To do line shows the cards that qualify and a player clicks them. Each Survivor chooses a discard on their own screen.
-- [ ] Next abilities: "choose one", creature types, returning cards from a graveyard, activated abilities (order in `docs/ABILITIES.md`).
+- [ ] Next abilities: "choose one", creature types, returning cards from a graveyard (order in `docs/ABILITIES.md`).
 
 ## Wave 7: combat playtest (2026-12-14)
 
@@ -225,6 +226,11 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Xorn, Academy Manufactor, Peregrin Took… ("instead create those tokens plus…", for one kind of token), and "three times that many".
 - [x] Bug: "whenever a creature you control with haste attacks" (Ognis) wasn't read. "With" now takes every switchable ability, and counts given and switched-on ones.
 
+## Wave 10: activated abilities and dice (2026-12-18)
+
+- [x] Activated abilities, planeswalkers' included: in the card's menu, on the stack, the table pays what it can (`docs/STACK.md`).
+- [x] Dice: a button for d2 to d20 and coins, shown to everyone; cards that roll, with "the result" and result tables.
+
 ## Noticed, not yet planned
 
 - Nothing right now.
@@ -232,3 +238,14 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 ## Anytime (separate code)
 
 - [x] Start page: "Download all card images" for every Horde (and saved decks), with progress, for game-night prep.
+
+## Playtest feedback, 2026-12-17
+
+- [x] The Horde can block, in a blockers step of its own; "attacks", "blocks" and "becomes blocked" abilities trigger before damage (Elder Gargaroth).
+- [x] Dice (d2 to d20, coins), also for cards that roll them; activated abilities in the card menu.
+- [x] Counted and "as long as" bonuses (Squirrel Mob, Thunderfoot Baloth; with those counted, Bugenhagen sees the 7 power), "double the power and toughness" (Zopandrel), copies of each token (Second Harvest).
+- [x] "Enters tapped unless…" is checked. "Target player" offers every player.
+- [x] The deck import closes once the deck is loaded; S shuffles your library (over a battlefield card it still sacrifices); drag to reorder your hand; "Attack" only shows in your combat step.
+- [x] Card check (`npm run cards`): every Horde card's text against what the engine reads. Fixed: "nonblue", "then discard…", "those creatures", tokens with keywords, commanders as targets, bonuses for attackers / with a keyword / of the chosen type / during your turn, and about 20 more kinds of trigger, Sagas included.
+- [ ] Still not noticed: "becomes the target", "becomes monstrous", "their second spell each turn", "tapped for mana".
+- [ ] "You may pay 2 life. If you don't, it enters tapped" and "you may reveal a card": ask the player as the land enters.

@@ -9,25 +9,27 @@ export const stepsOf = mk;
 export const titleOf = (kind, turn) => kind === 'setup' ? `Setup turn ${turn} of 3` : kind === 'horde' ? `Horde turn ${turn}` : `Survivors turn ${turn}`;
 const HORDE_AT = { 'horde-ready': 'untap', horde: 'reveal', resolve: 'spells', main: 'main', combat: 'combat' };
 
+// Once the Survivors have attacked ('blocks') they are still in combat.
+const stepAt = s => (s.step === 'blocks' ? 'combat' : s.step || 'main1');
 /** The bar for a state: { kind: 'horde'|'survivors'|'setup', side: 'horde'|'survivors', turn, title, steps, at }. */
 export function track(s) {
   if (s.phase === 'setup') {
     const n = 4 - s.setupLeft;
-    return { kind: 'setup', side: 'survivors', turn: n, title: titleOf('setup', n), steps: mk('setup'), at: s.step || 'main1' };
+    return { kind: 'setup', side: 'survivors', turn: n, title: titleOf('setup', n), steps: mk('setup'), at: stepAt(s) };
   }
   if (s.phase === 'survivors') {
-    return { kind: 'survivors', side: 'survivors', turn: s.turn, title: titleOf('survivors', s.turn), steps: mk('survivors'), at: s.step || 'main1' };
+    return { kind: 'survivors', side: 'survivors', turn: s.turn, title: titleOf('survivors', s.turn), steps: mk('survivors'), at: stepAt(s) };
   }
   const turn = s.phase === 'horde-ready' ? s.turn + 1 : s.turn;
   return { kind: 'horde', side: 'horde', turn, title: titleOf('horde', turn), steps: mk('horde'), at: HORDE_AT[s.phase] || 'untap' };
 }
 
 /** Combat's own steps, shown under Combat while it lasts; null outside it. `striking`: the damage is being dealt (the
- * animation). The Horde's attackers are declared at once, so its combat waits on blockers; the Horde never blocks. */
+ * animation). The Horde's attackers are declared at once, so its combat waits on blockers; the Survivors' waits on the Horde's once they have attacked. */
 export const COMBAT_STEPS = [['attackers', 'Attackers'], ['blockers', 'Blockers'], ['damage', 'Damage']];
 export function combatStep(s, striking = false) {
   if (s.phase === 'combat') return striking ? 'damage' : 'blockers';
-  return survivorsTurn(s) && (striking || s.step === 'combat') ? (striking ? 'damage' : 'attackers') : null;
+  return survivorsTurn(s) && (striking || s.step === 'combat') ? (striking ? 'damage' : 'attackers') : survivorsTurn(s) && s.step === 'blocks' ? 'blockers' : null;
 }
 
 // One straight line through the whole game: setup turns, then Horde turn 1, Survivors turn 1, Horde turn 2…
@@ -59,7 +61,8 @@ export function path(prev, next) {
 export function clickable(s, busy = false, reveal = false) {
   const out = new Set();
   if (busy || reveal || !s) return out;
-  if (survivorsTurn(s)) for (const id of ['main1', 'combat', 'main2', 'end']) { if (id !== (s.step || 'main1')) out.add(id); }
+  if (survivorsTurn(s) && s.step === 'blocks') out.add('main2');                   // deals the damage
+  else if (survivorsTurn(s)) for (const id of ['main1', 'combat', 'main2', 'end']) { if (id !== (s.step || 'main1')) out.add(id); }
   else if (s.phase === 'horde-ready') out.add('reveal');
   else if (s.phase === 'resolve') { if (!s.stack.length) out.add('main'); }
   else if (s.phase === 'main') out.add('combat');
@@ -67,10 +70,12 @@ export function clickable(s, busy = false, reveal = false) {
   return out;
 }
 
-/** What the primary button does on the Survivors' turn: 'attack' (attackers are marked: from any step), 'end',
+/** What the primary button does on the Survivors' turn: 'attack' (attackers are marked: from any step), 'damage' (they
+ * have attacked, the Horde may block), 'end',
  * 'combat', 'main2'. `creatures`: any Survivor has a creature on the battlefield; with none (paper cards
  * and no deck here) the steps are pointless, so it just ends the turn. */
 export function survivorPrimary(step, attackers, creatures) {
+  if (step === 'blocks') return 'damage';
   if (attackers > 0) return 'attack';
   if (!creatures) return 'end';
   return { main1: 'combat', combat: 'main2', main2: 'end' }[step || 'main1'] || 'end';

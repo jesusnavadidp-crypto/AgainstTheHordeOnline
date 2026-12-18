@@ -63,7 +63,7 @@ export const todoCount = () => store.state?.stack.length || 0;
 
 let lastHtml = '', dragging = false;
 const seen = new Set();   // already shown once: only new ones slide in
-const actionable = (st, p) => !!p.ask || p.missing || p.actions?.length > 0 || p.pick?.pool.length > 0;
+const actionable = (st, p) => !!p.ask || p.waits || p.missing || p.actions?.length > 0 || p.pick?.pool.length > 0;
 // A choice still to make: Resolve waits for it.
 const undecided = p => !!p.pick && !p.pick.upTo && p.pick.chosen.length < p.pick.need;
 const safeLine = item => { try { return lineOf(item); } catch (err) { console.error(err); return { trig: null, steps: [], plans: [], keys: [], choice: { vals: {} }, check: true }; } };
@@ -113,6 +113,10 @@ function topHtml(g, off, grip) {
     const on = pl.on.includes(k), own = rowsOf.filter((_, i) => pl.of[i] === k).join('');
     return `<button type="button" class="td-mode${on ? ' on' : ''}" data-mode="${k}" role="${many ? 'checkbox' : 'radio'}" aria-checked="${on}"${fixed ? ' disabled' : ''}>${esc(m.text)}</button>${on ? own ? `<div class="td-steps">${own}</div>` : '<p class="td-check">This one is up to you.</p>' : ''}`;
   }).join('')}</div>`;
+  // "Target player": whom it is aimed at, when there is more than one to choose from.
+  const aim = !gone && pl.aim?.options.length > 1 ? pl.aim : null;
+  const players = !aim ? '' : `<div class="td-aim" role="radiogroup" aria-label="Choose a player"><small class="td-hint">Choose a player</small>${aim.options.map(k =>
+    `<button type="button" class="chip${aim.chosen === k ? ' gold' : ''}" data-who="${esc(k)}" role="radio" aria-checked="${aim.chosen === k}"${fixed ? ' disabled' : ''}>${esc(k ? store.state.seats[k]?.name || 'Survivor' : 'Horde')}</button>`).join('')}</div>`;
   const does = plans.some((p, i) => i >= from && actionable(steps[i], p)), dis = off ? ' disabled' : '';
   const all = g.length > 1 && !modal && plans.every(p => !p.ask && !undecided(p)) ? `<button class="ghost-btn" data-act="all"${dis}>All ${g.length}</button>` : '';
   // The Horde's, and someone could respond: each of them passes first. The others can go on without them.
@@ -120,12 +124,12 @@ function topHtml(g, off, grip) {
   const could = me.length ? [...new Set(me.flatMap(x => responses(store.state, db, x)))].join(', ') : '';
   const btns = me.length ? `<button class="primary td-apply" data-act="pass"${dis}>Pass</button><button class="ghost-btn" data-act="pass-all" title="Until the turn ends"${dis}>Pass this turn</button>`
     : wait.length ? `<button class="ghost-btn" data-act="resolve"${dis}>Don't wait</button>`
-    : mine(item) ? `<button class="primary td-apply" data-act="resolve"${off || short || plans.some((p, i) => i >= from && undecided(p)) ? ' disabled' : ''}>${does || short || gone || item.kind === 'spell' ? 'Resolve' : 'Done'}</button>${all}<button class="ghost-btn td-skip" data-act="${item.kind === 'spell' ? 'counter' : 'skip'}"${dis}>${item.kind === 'spell' ? 'Countered' : 'Skip'}</button>`
+    : mine(item) ? `<button class="primary td-apply" data-act="resolve"${off || short || unaimed(pl) || plans.some((p, i) => i >= from && undecided(p)) ? ' disabled' : ''}>${does || short || gone || item.kind === 'spell' ? 'Resolve' : 'Done'}</button>${all}<button class="ghost-btn td-skip" data-act="${item.kind === 'spell' ? 'counter' : 'skip'}"${dis}>${item.kind === 'spell' ? 'Countered' : 'Skip'}</button>`
     : `<p class="td-check">${esc(whoOf(item))} resolves this one.</p>`;
   const says = me.length ? `You could respond: ${could}.` : wait.length ? `Waiting for ${names} to pass.` : gone ? 'Its condition isn\'t met any more: it does nothing.' : !steps.length && !modal && check ? 'This one is up to you.' : check ? 'Check the card: the table can\'t tell if this applies, or part of it is up to you.' : '';
   return `<article class="td-line td-topmost${seen.has(item.id) ? '' : ' new'}" data-id="${item.id}" data-o="${esc(orderKey(item))}">${headHtml(item, g.length, grip)}
     ${trig?.line ? `<p class="td-text">${esc(modal ? trig.line.split('•')[0].trim() : trig.line)}</p>` : ''}
-    ${modes}
+    ${players}${modes}
     ${rows ? `<div class="td-steps">${rows}</div>` : ''}
     ${says ? `<p class="td-check">${esc(says)}</p>` : ''}
     <div class="td-btns">${btns}</div></article>`;
@@ -161,7 +165,8 @@ export function stackPrimary(btn) {
   btn.disabled = resolving();
   return true;
 }
-const choosing = item => { const pl = safeLine(item); return !!pl.short || pl.plans.some((p, i) => i >= item.at && undecided(p)); };
+const unaimed = pl => pl.aim?.options.length > 1 && pl.aim.chosen === undefined;
+const choosing = item => { const pl = safeLine(item); return !!pl.short || unaimed(pl) || pl.plans.some((p, i) => i >= item.at && undecided(p)); };
 /** What the primary button does then: pass, show what it waits for, or resolve it. */
 export function stackGo() {
   const item = store.state.stack.at(-1);
@@ -192,7 +197,7 @@ export function watchTodo(prev) {
 /* =================== the buttons =================== */
 $('#td-skipall').addEventListener('click', () => skip(store.state.stack.filter(mine).map(x => x.id)));
 $('#td-list').addEventListener('click', e => {
-  const el = e.target.closest('[data-act], [data-mode], .step, .td-n, .td-c'), box = el?.closest('.td-line');
+  const el = e.target.closest('[data-act], [data-mode], [data-who], .step, .td-n, .td-c'), box = el?.closest('.td-line');
   if (!box || el.disabled) return;
   el.blur?.();                                        // or it would take the next Space for itself
   const id = +box.dataset.id, item = store.state?.stack.find(x => x.id === id);
@@ -210,6 +215,7 @@ $('#td-list').addEventListener('click', e => {
     if (line.modal) { chosen.modes = toggleMode(line.on, +el.dataset.mode, line.modal.max); renderTodo(); }
     return;
   }
+  if (el.dataset.who !== undefined) { if (!started(item)) { chosen.who = el.dataset.who; chosen.picks = {}; renderTodo(); } return; }
   const i = +el.closest('.td-step')?.dataset.i;
   if (Number.isNaN(i)) return;
   const p = line.plans[i], at = line.keys[i];
