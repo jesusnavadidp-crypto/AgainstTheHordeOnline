@@ -58,7 +58,7 @@ test('keyword abilities stand for their text; spells are one entry without their
 });
 
 test('left out: what isn\'t understood or tracked, quoted abilities, mana and haste', () => {
-  for (const t of ['Whenever this creature becomes the target of a spell, sacrifice it.', 'Whenever a creature of the chosen type dies, draw a card.',
+  for (const t of ['Whenever this creature becomes the target of a spell, sacrifice it.',
     'Creatures you control have "Whenever this creature attacks, draw a card."', 'Whenever this creature attacks, add {R}.', 'Whenever another creature you control enters, it gains haste until end of turn.',
     'Firebending 2', 'Creatures you control have annihilator 1.', 'Draw a card.', '']) assert.deepEqual(read(t), [], t);
 });

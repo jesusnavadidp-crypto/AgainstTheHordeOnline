@@ -21,6 +21,7 @@
   <div class="top-actions">
     <button class="tb" id="btn-deck">Your deck</button>
     <button class="tb" id="btn-log">Log</button>
+    <button class="tb tb-dice" id="btn-dice" title="Roll dice: everyone sees the result"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8.7 5v10L12 22l-8.7-5V7zM12 7l5 8.5H7z"/></svg>Dice</button>
     <button class="tb" id="btn-view" title="Card and zoom size">View</button>
     <button class="tb" id="btn-undo" title="Undo (Ctrl+Z)">Undo</button>
     <button class="tb" id="btn-rematch-top" title="Same Horde and options, everything reshuffled">Rematch</button>
@@ -183,6 +184,7 @@
       <p><kbd>Esc</kbd><span>Close menus and panels, or clear the selection</span></p>
       <p><kbd>N</kbd><span>Draw a card (your deck)</span></p>
       <p><kbd>U</kbd><span>Untap all your permanents</span></p>
+      <p><kbd>S</kbd><span>Shuffle your library (over a battlefield card: sacrifice it)</span></p>
       <p><kbd>J</kbd><span>The stack: abilities and spells waiting to resolve</span></p>
       <p><kbd>K</kbd><span>Tokens panel</span> </p>
       <p><kbd>L</kbd><span>Game log</span></p>
@@ -194,13 +196,15 @@
       <p><kbd>E</kbd><span>Exile</span></p>
       <p><kbd>H</kbd><span>Return to hand</span></p>
       <p><kbd>P</kbd><span>Play it (from a hand or your command zone); from an area, choose how: face up, transformed or face down (P again plays it face up)</span></p>
-      <p><kbd>A</kbd><span>Attack the Horde with it (your turn)</span></p>
-      <p><kbd>B</kbd><span>Choose its blockers (a Horde attacker)</span></p>
+      <p><kbd>A</kbd><span>Attack the Horde with it (your turn, before the attack is declared)</span></p>
+      <p><kbd>B</kbd><span>Choose its blockers (a Horde attacker, or yours once you have attacked)</span></p>
       <p><kbd>+</kbd> / <kbd>−</kbd><span>Counters: +1/+1 on creatures, loyalty on planeswalkers, any counter on other cards</span></p>
       <p><kbd>F</kbd> / <kbd>R</kbd><span>Turn it over: a double-faced card transforms (in your hand too: it's played on that face), any other card turns face down or up</span></p>
       <h4>Mouse and touch</h4>
-      <p><kbd>Click</kbd><span>Main action: tap / untap on the battlefield, play from a hand, choose how to play a card in an area, choose blockers for a Horde attacker (then click each of your creatures that blocks it), attack with your creature in your combat step; other cards open their menu</span></p>
+      <p><kbd>Click</kbd><span>Main action: tap / untap on the battlefield, play from a hand, choose how to play a card in an area, choose blockers for a Horde attacker (then click each of your creatures that blocks it), attack with your creature in your combat step, then choose the Horde's blockers the same way; other cards open their menu</span></p>
       <p><kbd>Right click</kbd><span>Its full menu (also a long press on touch; Ctrl/⌘ click off the battlefield)</span></p>
+      <p><kbd>Right click › Activate</kbd><span>Use an ability with a cost ("2, tap: …", a planeswalker's +1). It goes on the stack and the card pays what it can; pay the mana yourself</span></p>
+      <p><kbd>Dice</kbd><span>In the top bar: d2 to d20 or a coin, one or several. Everyone sees the result</span></p>
       <p><kbd>Double click</kbd><span>Show it full screen; any click or Esc closes it</span></p>
       <p><kbd>Undo</kbd><span>Took the wrong action? Ctrl/⌘ Z</span></p>
       <h4>Dragging</h4>
@@ -227,6 +231,7 @@
       <p><kbd>Click</kbd><span>Library menu: draw, play the top card (no shuffle), look at the top cards (only you see them), keep the top card revealed to everyone, reveal until a land, a creature…, abilities (scry, surveil, cascade, discover, investigate), search, shuffle</span></p>
       <h4>Your hand</h4>
       <p><kbd>Mouse over</kbd><span>The card under the pointer grows; move one slot over to reach its neighbour</span></p>
+      <p><kbd>Drag</kbd><span>Onto another card of your hand: puts it there, in the order you like</span></p>
       <h4>In a menu</h4>
       <p><kbd>letter</kbd><span>The item showing that letter</span></p>
     </div>
@@ -242,6 +247,7 @@
 <div id="fx"></div>
 <div id="vignette"></div>
 <div id="banner"><span></span></div>
+<div id="dice" role="status" aria-live="polite"></div>
 <div id="zoom"><img alt=""><div class="zoom-info"></div></div>
 <!-- The big reveal: one card at a time, until a player presses Continue (reveal.js) -->
 <div id="reveal-show" aria-live="polite">
@@ -269,7 +275,7 @@ or
   <div class="deck-tools" id="deck-tools">
     <button class="chip" data-seat-act="draw">Draw 1</button>
     <button class="chip" data-seat-act="mulligan">Mulligan</button>
-    <button class="chip" data-seat-act="shuffle">Shuffle library</button>
+    <button class="chip" data-seat-act="shuffle" title="S">Shuffle library</button>
     <button class="chip" data-seat-act="untap">Untap all</button>
   </div>
 </aside>

@@ -22,6 +22,9 @@ test('a Horde attacker during combat: left click chooses its blockers; just mark
   // not combat (a leftover flag), or not the Horde's: an ordinary tap
   assert.equal(clickAction('battlefield', horde({ attacking: true }), 'main'), 'tap');
   assert.equal(clickAction('battlefield', mine({ attacking: true }), 'combat'), 'tap');
+  // once the Survivors have attacked, theirs: the Horde's blockers
+  assert.equal(clickAction('battlefield', mine({ attacking: true }), 'survivors', { blocks: true }), 'block');
+  assert.equal(clickAction('battlefield', mine(), 'survivors', { blocks: true }), 'tap');
 });
 
 test('in the combat step a click on your creature sends it to attack, or brings it back', () => {

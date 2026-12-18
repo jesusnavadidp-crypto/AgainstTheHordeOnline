@@ -1,7 +1,7 @@
 // Choosing blockers by clicking creatures (horde/js/ui/blockrules.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockText, canPick, pickFrom, toggleBlock } from '../horde/js/ui/blockrules.js';
+import { blockText, canBlock, canPick, pickFrom, toggleBlock } from '../horde/js/ui/blockrules.js';
 
 const bear = (id, extra = {}) => ({ id, name: 'Bear', owner: 'me', creature: true, ...extra });
 
@@ -12,6 +12,18 @@ test('who can be picked: your untapped free creatures, and the ones already on t
   assert.equal(canPick(bear(1, { blocking: 8 }), 9, 'me'), false);
   assert.equal(canPick(bear(1, { owner: 'you' }), 9, 'me'), false);
   assert.equal(canPick(bear(1, { creature: false }), 9, 'me'), false);
+});
+
+test('for the Horde (no seat): its own untapped creatures', () => {
+  assert.equal(canPick(bear(1, { owner: undefined }), 9, null), true);
+  assert.equal(canPick(bear(1), 9, null), false);
+  assert.equal(pickFrom([bear(1, { owner: undefined, tapped: true }), bear(2, { owner: undefined })], 9, null), 2);
+});
+
+test('when blockers can be chosen: the Horde\'s attack in its combat, the Survivors\' once they have attacked', () => {
+  const mine = bear(1, { attacking: true }), horde = bear(2, { owner: undefined, attacking: true });
+  assert.ok(canBlock({ phase: 'combat' }, horde) && canBlock({ phase: 'survivors', step: 'blocks' }, mine));
+  assert.ok(!canBlock({ phase: 'survivors', step: 'combat' }, mine) && !canBlock({ phase: 'main' }, horde) && !canBlock({ phase: 'combat' }, bear(3)));
 });
 
 test('a click on a pile takes back its blocker, else adds the first free card', () => {

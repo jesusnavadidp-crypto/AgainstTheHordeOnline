@@ -95,7 +95,7 @@ export function cardMainAction(card, x, y) {
   const sel = selIds(card._ids), id = sel[0], c = store.state.cards[id];
   if (!c) return;
   if (blockClick(card._ids)) return;
-  switch (clickAction(zoneOf(store.state, id), c, store.state.phase, { attack: attackClicks(c) })) {
+  switch (clickAction(zoneOf(store.state, id), c, store.state.phase, { attack: attackClicks(c), blocks: store.state.step === 'blocks' })) {
     case 'tap': dispatch({ t: 'TAP', ids: sel === card._ids ? [id] : sel, v: !c.tapped }); break;
     case 'play': castIds([id]); break;
     case 'choose': playChooser(id, x, y); break;

@@ -1,25 +1,31 @@
 // What a card's rules text says, read from the text alone: the bonuses it gives ("Other Zombies you control get
 // +1/+1") and who it gives haste. No game state here: rules.js works out which creatures on the table they reach.
 import { signedPT } from './game.js';
+import { countable } from './effects/amounts.js';
+import { readable } from './effects/conditions.js';
 
 /* ---------- static +N/+N from card text ("Other Zombies you control get +1/+1") ---------- */
 // boosts(text) lists the bonuses a card's text gives while it's on the battlefield:
 // [{ p, t, other, who: 'you'|'all'|'opp', filter }], or { p, t, attached: true } for an Aura's or Equipment's. `other`: not itself. `filter`: null (any creature) or a list
 // of alternatives, each a list of atoms that must all hold: ['sub', typed, singular], ['token'], ['nontoken'],
-// ['color', 'W'] ('': colorless), ['type', 'artifact'], ['super', 'legendary']. Only plain, permanent statements count: anything
-// conditional, timed, triggered or activated, or about a qualifier it doesn't understand is skipped, and so is
-// anything counted, except counters on the card or the creature ("for each +1/+1 counter on it": see splitPer).
+// ['color', 'W'] ('': colorless), ['type', 'artifact'], ['super', 'legendary'], ['commander'], ['not', atom]. parseWho adds limits. Only plain, permanent statements count: anything
+// timed, triggered or activated, or about a qualifier it doesn't understand is skipped.
+// `count`: words to count, and p/t are for each ("for each other Squirrel on the battlefield", "where X is…"); counters on the card
+// or the creature have their own form (splitPer). `cond`: only while it is so ("As long as you control your commander, …"). rules.js
+// works both out on the table; what effects/amounts.js and conditions.js can't read is skipped here.
 export const NO_BOOSTS = Object.freeze([]);
 const boostCache = new Map();
-const COLOR_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+export const COLOR_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 const IRREGULAR = { wolves: 'wolf', elves: 'elf', dwarves: 'dwarf', werewolves: 'werewolf', allies: 'ally', mice: 'mouse', halflings: 'halfling' };
 const KEEP_IE = new Set(['zombies', 'faeries', 'pixies']);
 // Words that qualify a group in ways the table can't judge (or that aren't creature types).
 const NOT_TYPE = new Set(('attacking blocking tapped untapped enchanted equipped fortified chosen target another this that it its each with without who which having has have ' +
-  'of the a an and or your their you opponent opponents other basic face-down land lands permanent permanents planeswalker planeswalkers spell spells card cards player players').split(' '));
+  'of the a an and or your their you opponent opponents other basic face-down historic modified monstrous suspected goaded outlaw outlaws land lands permanent permanents planeswalker planeswalkers spell spells card cards player players').split(' '));
 export const singular = w => IRREGULAR[w] || (/ies$/.test(w) ? (KEEP_IE.has(w) ? w.slice(0, -1) : w.slice(0, -3) + 'y')
   : /(?:x|ch|sh|ss)es$/.test(w) ? w.slice(0, -2) : /s$/.test(w) && !/(?:ss|us)$/.test(w) ? w.slice(0, -1) : w);
 // "zombie creatures", "creature tokens", "humans and zombies", "white creatures" → alternatives (see above), or null if not understood.
+const CARD_TYPES = new Set(['creature', 'artifact', 'enchantment', 'land', 'planeswalker']);
+const atomOf = w => (w === 'legendary' || w === 'basic' ? ['super', w] : CARD_TYPES.has(w) ? ['type', w] : COLOR_LETTER[w] ? ['color', COLOR_LETTER[w]] : w === 'colorless' ? ['color', ''] : ['sub', w, singular(w)]);
 function parseFilter(np) {
   const alts = [];
   for (const part of np.split(/,? and |,? or |, /)) {
@@ -28,12 +34,10 @@ function parseFilter(np) {
       if (/^creatures?$/.test(w)) continue;
       if (/^tokens?$/.test(w)) atoms.push(['token']);
       else if (w === 'nontoken') atoms.push(['nontoken']);
-      else if (w === 'legendary') atoms.push(['super', 'legendary']);
-      else if (w === 'artifact' || w === 'enchantment') atoms.push(['type', w]);
-      else if (w === 'colorless') atoms.push(['color', '']);
-      else if (COLOR_LETTER[w]) atoms.push(['color', COLOR_LETTER[w]]);
-      else if (!/^[a-z]+$/.test(w) || NOT_TYPE.has(w) || w.startsWith('non')) return null;
-      else atoms.push(['sub', w, singular(w)]);
+      else if (/^commanders?$/.test(w)) atoms.push(['commander']);
+      else if (/^non-?[a-z]+$/.test(w) && !/^non-?tokens$/.test(w)) atoms.push(['not', atomOf(w.replace(/^non-?/, ''))]);
+      else if (!/^[a-z]+$/.test(w) || (NOT_TYPE.has(w) && w !== 'basic') || w === 'planeswalker') return null;
+      else atoms.push(atomOf(w));
     }
     if (!atoms.length && !/creature/.test(part)) return null;
     alts.push(atoms);
@@ -57,39 +61,95 @@ export function parseSubject(h) {
   const f = parseFilter(h);
   return f === null ? null : { other, who: who || 'all', filter: f || null };
 }
+const HAS = 'flying|reach|menace|trample|first strike|double strike|deathtouch|lifelink|indestructible|infect|wither|vigilance|haste|defender';
+/** parseSubject, with what else limits the group: `attacking`, `plus` (has a +1/+1 counter), `has` (a keyword), `pt` ({ what: 'p' | 't' | 'm' (mana
+ *  value), op: 'less' | 'greater', n }), `plain` (no abilities), `chosen` (of the type or color chosen for the card: '@chosen', see
+ *  selfless), `any` (permanents, not only creatures). rules.js `limits` checks them. */
+export function parseWho(h) {
+  const q = {};
+  h = h.replace(/^((?:(?:each|all) )?(?:other )?)attacking (?!or\b)/, (m, a) => { q.attacking = true; return a; })
+    .replace(/ with a \+1\/\+1 counter on (?:it|them)(?= |$)/, () => { q.plus = true; return ''; })
+    .replace(new RegExp(` with (${HAS})(?= |$)`), (m, k) => { q.has = k; return ''; })
+    .replace(/ with (power|toughness|mana value) (\d+) or (less|greater)(?= |$)/, (m, what, n, op) => { q.pt = { what: what[0], op, n: +n }; return ''; })
+    .replace(/ with no abilities(?= |$)/, () => { q.plain = true; return ''; })
+    .replace(/ @chosen(?= |$)/, () => { q.chosen = true; return ''; });
+  let type = null;
+  h = h.replace(/^((?:(?:each|all) )?(?:other )?)(permanent|artifact|enchantment|land)(s?)(?= (?:you|your|an?|opponents)\b|$)/, (m, a, w, many) => { q.any = true; if (w !== 'permanent') type = w; return `${a}creature${many}`; });
+  const s = parseSubject(h);
+  return s && { ...s, ...(type && { filter: [[['type', type]]] }), ...q };
+}
 // "… for each +1/+1 counter on this creature" (Joraga Warcaller): `per` is what is counted ('plus', 'minus', 'mark' for any
 // named counter, 'any') and `on` where: 'src' (the card giving it) or 'each' (each creature that gets it: "on it").
 // `self`: the card itself ("This creature gets…"). Returns the line without that part, or null if there is none.
 const PER = /(?:,? where x is (?:equal to )?the number of| for each) (?:([+-]1\/[+-]1|[a-z]+) )?counters? on (~|it|them)(?= and\b|$)/;
-function splitPer(l, names) {
-  for (const n of names) l = l.split(n).join('~');
-  l = l.replace(/^[^—:]{1,40} — /, '').replace(/\bthis (?:creature|permanent|artifact|enchantment|land|token|vehicle)\b/g, '~');
+// A line in lower case without its ability word ("Lieutenant — "), and with the card itself as '~'.
+const namesOf = name => (name ? [...new Set([name, name.split(',')[0]])].map(x => x.toLowerCase().replace(/[’]/g, "'")) : []);
+function selfless(l, names) {
+  for (const n of names) l = l.replace(new RegExp(`(?<![\\w'])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`, 'g'), '~');
+  return l.replace(/^[^—:•]{1,40} — /, '').replace(/\bthis (?:creature|permanent|artifact|enchantment|land|token|vehicle|aura|equipment)\b/g, '~').replace(/ of the chosen (?:creature )?(?:type|color)\b/g, ' @chosen');
+}
+// "As long as you control your commander, …" / "… as long as it's attacking" → { l: the statement, cond: the words }, with no `cond` when it
+// has none, or null when the table can't tell whether it is so.
+function splitCond(l) {
+  const a = l.match(/^as long as ([^,]+), (.+)$/), z = !a && l.match(/^(.+?),? as long as (.+)$/);
+  if (!a && !z) return /\bas long as\b/.test(l) ? null : { l };
+  let cond = a ? a[1] : z[2], st = a ? a[2] : z[1];
+  if (/^~ /.test(st)) cond = cond.replace(/^it(?:'s| is) (?=attacking|blocking|tapped|untapped)/, '~ is ').replace(/^it has /, '~ has ');
+  if (/^~ /.test(cond)) st = st.replace(/^it /, '~ ');
+  return readable(cond) ? { l: st, cond } : null;
+}
+// "~ gets +2/+2 and other creatures you control get +2/+2 and have trample": a statement for each subject. Not "Skeletons you
+// control and other Zombies you control get…", which share one.
+function statements(l) {
+  for (let at = l.indexOf(' and '); at >= 0; at = l.indexOf(' and ', at + 1)) {
+    const left = l.slice(0, at), right = l.slice(at + 5);
+    if (/ (?:gets?|has|have) /.test(left) && /^(?!(?:gets?|has|have|gains?|is|are|can't|loses?)\b)(?:(?!\band\b)[a-z~' -])+? (?:gets?|has|have) /.test(right)) return [left, ...statements(right)];
+  }
+  return [l];
+}
+// "~ gets +1/+1 for each other Squirrel on the battlefield", "… +X/+X, where X is the number of…" → { l: without it, count: the words }.
+const COUNTED = /(?:,? where x is (?:equal to )?(.+?)| for each (.+?))(?= and (?:has|have|can't)\b|$)/;
+// "… for each other creature you control with the same name as that creature" (Mirror Box), "… on the battlefield that shares at least one
+// creature type with it" (Coat of Arms): counted for each creature that gets it.
+const MATES = / for each other creature (you control|on the battlefield) (?:(with the same name as (?:that creature|it))|that shares (?:at least one|a) creature type with it)$/;
+const DURING = /^during your turn, | during your turn$/;
+function splitCount(l) {
+  const x = l.match(MATES);
+  if (x) return { l: l.replace(MATES, ''), mates: { by: x[2] ? 'name' : 'type', who: x[1] === 'you control' ? 'you' : 'all' } };
+  const m = l.match(COUNTED), words = m && (m[1] || 'the number of ' + m[2]);
+  return words && countable(words) ? { l: l.replace(COUNTED, '').replace(/([+-])x\b/g, '$11'), count: words } : null;
+}
+function splitPer(l) {
   const m = l.match(PER);
   if (!m || m[1] === 'loyalty') return null;
   const per = !m[1] ? 'any' : m[1] === '+1/+1' ? 'plus' : m[1] === '-1/-1' ? 'minus' : /^[a-z]+$/.test(m[1]) ? 'mark' : null;
   if (!per) return null;
-  l = l.replace(PER, '').replace(' of the chosen type', ' of that type').replace(/([+-])x\b/g, '$11');
+  l = l.replace(PER, '').replace(/([+-])x\b/g, '$11');
   return { l, per, on: m[2] === '~' || /^~ /.test(l) ? 'src' : 'each' };
 }
 function parseBoosts(text, name) {
-  const out = [], names = name ? [...new Set([name, name.split(',')[0]])].map(x => x.toLowerCase()) : [];
+  const out = [], names = namesOf(name);
   const t = text.replace(/\([^)]*\)/g, '').replace(/"[^"]*"/g, '').replace(/[−–]/g, '-').replace(/[’]/g, "'");
   for (const line of t.split(/\n|(?<=[.!?])\s+/)) {
-    let l = line.trim().replace(/\.$/, '').toLowerCase();
-    const per = splitPer(l, names);
-    if (per) l = per.l;
-    if (!l || /^(when|whenever|at|if|as|during|until|you may)\b|:|\b(until|as long as|for each|during|unless|where|equal to|number of|instead|chosen|target|if)\b|\bx\b/.test(l)) continue;
-    const m = l.match(/^(.+?)\s+gets?\s+([+-]\d+)\/([+-]\d+)\b(.*)$/);
-    if (!m || !/^(?:and\b.*|,.*)?$/.test(m[4].trim())) continue;
-    const cnt = per ? { per: per.per, on: per.on } : {};
-    if (per && m[1] === '~') { out.push({ p: +m[2], t: +m[3], self: true, other: false, who: 'you', filter: null, ...cnt }); continue; }
-    if (!per && /^(?:equipped|enchanted) creature(?: has .+ and)?$/.test(m[1])) { out.push({ p: +m[2], t: +m[3], attached: true }); continue; }
-    const subs = m[1].split(/(?<=\bcontrols?) and /).map(parseSubject);
-    // Who gets it isn't understood ("of the chosen type"): its numbers are still right for the card's own setting (BOOST).
-    if (subs.includes(null)) { if (per?.on === 'src') out.nums ||= { p: +m[2], t: +m[3], ...cnt }; continue; }
-    for (const x of subs) out.push({ p: +m[2], t: +m[3], ...x, ...cnt });
+    const raw = line.trim().replace(/\.$/, '').toLowerCase(), l = selfless(raw, names), turn = DURING.test(l), c = /^(?:when|whenever|at|if) /.test(raw) ? null : splitCond(l.replace(DURING, ''));
+    if (c) for (const st of statements(c.l)) boostIn(st, c.cond, turn, out);
   }
   return out.length || out.nums ? out : NO_BOOSTS;
+}
+// One statement ("other zombies you control get +1/+1"), that holds only while `cond` (none: always).
+function boostIn(l, cond, turn, out) {
+  const per = splitPer(l), counted = !per && splitCount(l);
+  if (per || counted) l = (per || counted).l;
+  if (!l || /^(when|whenever|at|if|as|during|until|you may)\b|:|\b(until|as long as|for each|during|unless|where|equal to|number of|instead|(?<!@)chosen|target|if)\b|\bx\b/.test(l)) return;
+  const m = l.match(/^(.+?)\s+gets?\s+([+-]\d+)\/([+-]\d+)\b(.*)$/);
+  if (!m || !/^(?:and\b.*|,.*)?$/.test(m[4].trim())) return;
+  const cnt = { ...(per && { per: per.per, on: per.on }), ...(counted?.count && { count: counted.count }), ...(counted?.mates && { mates: counted.mates }), ...(cond && { cond }), ...(turn && { turn }) };
+  if ((per || counted || cond || turn) && m[1] === '~') { out.push({ p: +m[2], t: +m[3], self: true, other: false, who: 'you', filter: null, ...cnt }); return; }
+  if (!per && /^(?:equipped|enchanted) creature(?: has .+ and)?$/.test(m[1])) { out.push({ p: +m[2], t: +m[3], attached: true, ...cnt }); return; }
+  const subs = m[1].split(/(?<=\bcontrols?) and /).map(parseWho);
+  // Who gets it isn't understood: its numbers are still right for the card's own setting (BOOST).
+  if (subs.includes(null)) { if (per?.on === 'src' || counted) out.nums ||= { p: +m[2], t: +m[3], ...cnt }; return; }
+  for (const x of subs) out.push({ p: +m[2], t: +m[3], ...x, ...cnt });
 }
 /** `name`: the card's, so "counter on Kangee" is read as "on this creature". */
 export function boosts(text, name = '') {
@@ -99,16 +159,19 @@ export function boosts(text, name = '') {
   if (!r) boostCache.set(key, r = parseBoosts(text, name));
   return r;
 }
+const limitWords = b => [b.has && ` with ${b.has}`, b.plus && ' with a +1/+1 counter', b.pt && ` with ${{ p: 'power', t: 'toughness', m: 'mana value' }[b.pt.what]} ${b.pt.n} or ${b.pt.op}`, b.plain && ' with no abilities',
+  b.chosen && ' of the chosen kind', b.attacking && ' that attack'].filter(Boolean).join('');
 const cap = w => w[0].toUpperCase() + w.slice(1);
 /** A bonus in words: "+1/+1 to other Zombies you control". */
 export function describeBoost(b) {
-  const atom = a => a[0] === 'sub' ? cap(a[1]) : a[0] === 'token' ? 'tokens' : a[0] === 'nontoken' ? 'nontoken creatures' : a[0] === 'color' ? !a[1] ? 'colorless' : Object.keys(COLOR_LETTER).find(k => COLOR_LETTER[k] === a[1]) : a[1];
+  const atom = a => a[0] === 'not' ? 'non-' + atom(a[1]) : a[0] === 'commander' ? 'commander' : a[0] === 'sub' ? cap(a[1]) : a[0] === 'token' ? 'tokens' : a[0] === 'nontoken' ? 'nontoken creatures' : a[0] === 'color' ? !a[1] ? 'colorless' : Object.keys(COLOR_LETTER).find(k => COLOR_LETTER[k] === a[1]) : a[1];
   const per = b.n !== undefined ? ` (${b.n} counter${b.n === 1 ? '' : 's'})`
     : b.per ? ` for each ${{ plus: '+1/+1 counter', minus: '−1/−1 counter' }[b.per] || 'counter'} on it` : '';
-  if (b.self) return `${signedPT(b.p, b.t)} to itself${per}`;
-  if (b.attached) return `${signedPT(b.p, b.t)} to the creature it's attached to`;
+  const tail = per + (b.count ? /^the number of /.test(b.count) ? ` for each ${b.count.slice(14)}` : ` for each of ${b.count}` : '').replace(/~/g, 'it') + (b.mates ? ` for each other creature with the same ${b.mates.by}` : '') + (b.cond ? ` as long as ${b.cond.replace(/~/g, 'it')}` : '') + (b.turn ? ' during your turn' : '');
+  if (b.self) return `${signedPT(b.p, b.t)} to itself${tail}`;
+  if (b.attached) return `${signedPT(b.p, b.t)} to the creature it's attached to${tail}`;
   const what = b.filter ? b.filter.map(alt => alt.map(atom).join(' ')).join(' and ') : 'creatures';
-  return `${signedPT(b.p, b.t)} to ${b.other ? 'other ' : ''}${what}${b.who === 'you' ? ' you control' : b.who === 'opp' ? ' your opponents control' : ''}${per}`;
+  return `${signedPT(b.p, b.t)} to ${b.other ? 'other ' : ''}${what}${b.who === 'you' ? ' you control' : b.who === 'opp' ? ' your opponents control' : ''}${limitWords(b)}${tail}`;
 }
 
 /* ---------- keyword abilities ---------- */
@@ -135,44 +198,47 @@ export function ownKeywords(text) {
 }
 
 // kwGrants(text) lists the keywords a card gives while it's on the battlefield: boosts() subjects with `kw` ({ kw, other, who,
-// filter }), { attached: true } (Equipment, Auras) or { self: true }; `turn`: only during its controller's turn, `attacking`: only
-// attackers, `plus`: only creatures with a +1/+1 counter; `entering` (haste only): "Whenever a creature you control enters, it
-// gains haste". As with boosts, other conditions, activated and one-shot text are skipped: the switches cover those.
+// filter } and its limits, see parseWho), { attached: true } (Equipment, Auras) or { self: true }; `turn`: only during its controller's turn; `cond`: only while it is so (as in boosts); `entering` (haste only): "Whenever a creature you control enters, it
+// gains haste". As with boosts, conditions it can't read, activated and one-shot text are skipped: the switches cover those.
 const GIVEN = new Set(['flying', 'reach', 'menace', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'indestructible', 'infect',
   'wither', 'vigilance', 'haste', 'defender']);
 const grantCache = new Map();
-function parseGrants(text) {
-  const out = [];
+function parseGrants(text, name) {
+  const out = [], names = namesOf(name);
   for (const line of plain(text).split(/\n|(?<=[.!?])\s+/)) {
-    let l = line.trim().replace(/\.$/, '').toLowerCase();
-    const turn = /^during your turn, | during your turn$/.test(l);
-    if (turn) l = l.replace(/^during your turn, | during your turn$/, '');
-    if (/:|\b(if|unless|as long as|may|pay|instead|chosen|target|loses?|during)\b/.test(l)) continue;
+    let l = line.trim().replace(/\.$/, '').toLowerCase().replace(/ of the chosen (?:creature )?(?:type|color)\b/g, ' @chosen');
+    const turn = DURING.test(l);
+    if (turn) l = l.replace(DURING, '');
+    if (/:|\b(if|unless|may|pay|instead|(?<!@)chosen|target|loses?|during)\b/.test(l)) continue;
     const e = l.match(/^whenever (.+?) enters?(?: the battlefield)?( under your control)?, (?:it|they|that creature|those creatures)\b.*\bgains? (?:.+ )?haste\b/);
     if (e) {
       const h = e[1].replace(/^.+ or another /, 'each ').replace(/^another /, 'each other ').replace(/^one or more (other )?/, 'all $1').replace(/^an? /, 'each ');
-      const x = parseSubject(h + (e[2] ? ' you control' : ''));
+      const x = parseWho(h + (e[2] ? ' you control' : ''));
       if (x) out.push({ kw: 'haste', ...x, entering: true });
       continue;
     }
-    const m = l.match(/^(.+?) (?:gets? [+-]\d+\/[+-]\d+,? (?:and )?)?(?:has|have) (.+)$/);
-    if (!m || /^(when|whenever|at|until)\b/.test(l)) continue;
-    const kws = m[2].split(/,? and |, /).map(x => x.trim().replace(/^(?:has|have) /, '')).filter(x => GIVEN.has(x));
-    if (!kws.length) continue;
-    let who = m[1];
-    const more = { ...(turn && { turn }) };
-    if (/^(other )?attacking /.test(who)) { more.attacking = true; who = who.replace('attacking ', ''); }
-    if (/ with a \+1\/\+1 counter on (?:it|them)$/.test(who)) { more.plus = true; who = who.replace(/ with a \+1\/\+1 counter on (?:it|them)$/, ''); }
-    const subs = /^(?:equipped|enchanted) creature$/.test(who) ? [{ attached: true }] : who === 'this creature' ? [{ self: true, other: false, who: 'you', filter: null }]
-      : who.split(/(?<=\bcontrols?) and /).map(parseSubject);
-    if (!subs.includes(null)) for (const kw of kws) out.push(...subs.map(x => ({ kw, ...x, ...more })));
+    const c = splitCond(selfless(l, names));
+    if (c && !/^(when|whenever|at|until)\b/.test(l)) for (const st of statements(c.l)) grantIn(st, { ...(turn && { turn }), ...(c.cond && { cond: c.cond }) }, out);
   }
   return out;
 }
-export function kwGrants(text) {
+// One statement ("creatures you control have trample and haste") with what limits it (`when`).
+function grantIn(l, when, out) {
+  const m = l.replace(COUNTED, '').match(/^(.+?) (?:gets? [+-](?:\d+|x)\/[+-](?:\d+|x),? (?:and )?)?(?:has|have) (.+)$/);
+  if (!m) return;
+  const kws = m[2].split(/,? and |, /).map(x => x.trim().replace(/^(?:has|have) /, '')).filter(x => GIVEN.has(x));
+  if (!kws.length) return;
+  const who = m[1];
+  const subs = /^(?:equipped|enchanted) creature$/.test(who) ? [{ attached: true }] : who === '~' ? [{ self: true, other: false, who: 'you', filter: null }]
+    : who.split(/(?<=\bcontrols?) and /).map(parseWho);
+  if (!subs.includes(null)) for (const kw of kws) out.push(...subs.map(x => ({ kw, ...x, ...when })));
+}
+/** `name`: the card's, as in boosts(). */
+export function kwGrants(text, name = '') {
   if (!text || !/\b(?:ha(?:s|ve)|gains?)\b/i.test(text)) return NO_BOOSTS;
-  let r = grantCache.get(text);
-  if (!r) grantCache.set(text, r = parseGrants(text));
+  const key = name + '\0' + text;
+  let r = grantCache.get(key);
+  if (!r) grantCache.set(key, r = parseGrants(text, name));
   return r;
 }
 
@@ -201,6 +267,44 @@ export function selfEntersTapped(text, name = '') {
   const self = ['this [a-z]+', ...(name ? [name, name.split(',')[0]].map(n => n.toLowerCase().replace(/[^a-z0-9 ]/g, '\\$&')) : [])].join('|');
   return plain(text).toLowerCase().split('\n').some(l => new RegExp(`^(?:${self}) enters (?:the battlefield )?tapped\\.`).test(l.trim()));
 }
+
+/** "This land enters tapped unless you control a Forest", "If you control two or more other lands, this land enters tapped":
+ * { words, unless }, or null when its text says nothing of the kind. Whether the words can be read: effects/conditions.js. */
+export function entersTappedIf(text, name = '') {
+  if (!/enters (?:the battlefield )?tapped/i.test(text || '')) return null;
+  const names = namesOf(name);
+  for (const line of plain(text).toLowerCase().split(/\n|(?<=\.)\s+/)) {
+    const l = selfless(line.trim().replace(/\.$/, ''), names);
+    let m = l.match(/^~ enters (?:the battlefield )?tapped (unless|if) (.+)$/);
+    if (m) return { words: m[2], unless: m[1] === 'unless' };
+    m = l.match(/^if (.+), ~ enters (?:the battlefield )?tapped$/);
+    if (m) return { words: m[1], unless: false };
+  }
+  return null;
+}
+
+/* ---------- power and toughness that are counted (the * in a corner) ---------- */
+const starCache = new Map();
+/** "~'s power and toughness are each equal to the number of creatures you control" → { p, t }: the words to count, `t` with `plus` when it is "that
+ * number plus 1". Only what can be counted; {} otherwise. */
+export function starValues(text, name = '') {
+  if (!/\b(?:power|toughness)\b[^.]* equal to /i.test(text || '')) return NO_STARS;
+  const key = name + '\0' + text;
+  let r = starCache.get(key);
+  if (r) return r;
+  r = {};
+  for (const line of plain(text).toLowerCase().split(/\n|(?<=\.)\s+/)) {
+    const l = selfless(line.trim().replace(/\.$/, ''), namesOf(name)), both = l.match(/^~'s power and toughness are each equal to (.+)$/);
+    const one = !both && l.match(/^~'s (power|toughness) is equal to (.+?)(?: and its toughness is equal to that number plus (\d+))?$/), words = (both || one)?.[both ? 1 : 2];
+    if (!words || !countable(words)) continue;
+    if (both || one[1] === 'power') r.p = words;
+    if (both || one[1] === 'toughness' || one[3]) r.t = words;
+    if (one?.[3]) r.plus = +one[3];
+  }
+  starCache.set(key, r);
+  return r;
+}
+const NO_STARS = Object.freeze({});
 
 /* ---------- maximum hand size ---------- */
 const HAND_N = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];

@@ -64,9 +64,13 @@ function targetOf(el, x, y, onCard) {
     const r = (el.querySelector('.pile-top') || el).getBoundingClientRect();
     t.pos = y > r.top + r.height * 0.62 ? 'bottom' : 'top';
   }
+  // In a hand, between two cards or past the last one counts as next to the nearest.
+  if (!onCard && t.zone === 'hand' && x != null) onCard = nearest([...el.querySelectorAll('.card:not(.ghost)')].filter(c => c._ids), x);
   if (onCard) { const r = onCard.getBoundingClientRect(); t.card = onCard._ids[0]; t.after = x > r.left + r.width / 2; }
   return t;
 }
+const middle = c => { const r = c.getBoundingClientRect(); return r.left + r.width / 2; };
+const nearest = (cards, x) => cards.reduce((a, c) => (!a || Math.abs(middle(c) - x) < Math.abs(middle(a) - x) ? c : a), null);
 function hitAt(x, y) {
   const under = document.elementFromPoint(x, y);
   const el = under?.closest('[data-drop]');

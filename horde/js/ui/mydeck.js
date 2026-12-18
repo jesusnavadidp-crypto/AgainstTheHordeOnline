@@ -12,6 +12,7 @@ import { editNumber } from './numedit.js';
 import { closePanel } from './sidepanel.js';
 import { handsOver, maxHand } from '../rules.js';
 import { endTurn } from './turn.js';
+import { toast } from './fx.js';
 
 /* ----- your deck: links, pasted lists, saved decks ----- */
 const MYDECKS = 'horde.myDecks';
@@ -103,6 +104,8 @@ async function loadMyDeck(input, saveAs = '') {
     store.viewSeat = mySeat();
     st.textContent = `Loaded ${deckName}: ${entries.length} cards, 7 drawn.` + (missing.length ? ` Not found: ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? '…' : ''}` : '');
     renderAll(store.state); renderDeckDrawer();
+    $('#drawer-deck').classList.remove('on');                     // done: the opening hand waits on the board
+    toast(st.textContent);
   } catch (err) {
     console.warn(err);
     st.textContent = err.message || 'Something went wrong loading the deck.';
@@ -191,6 +194,13 @@ export function renderMull(s) {
     : `<span><b>Opening hand.</b> ${seat.mull ? `Mulligans: ${seat.mull}${seat.freeMull ? ' (the first is free)' : ''}. Keeping puts ${n} card${n === 1 ? '' : 's'} on the bottom.` : 'Keep these 7, or mulligan for a new 7.'}</span>
        <button class="chip gold" data-mull="keep">Keep</button><button class="chip" data-mull="mull">Mulligan</button>`;
   if ($('#mull-bar').innerHTML !== html) $('#mull-bar').innerHTML = html;
+}
+/** Shuffles this player's library. */
+export function shuffleMine() {
+  const me = mySeat(), lib = store.state?.seats?.[me]?.zones.library;
+  if (!lib?.length) return false;
+  dispatch({ t: 'SEAT_SHUFFLE', seat: me, order: shuffle(lib) }).then(r => r.before && toast('You shuffled your library.'));
+  return true;
 }
 export function mulligan() {
   const me = mySeat(), seat = store.state.seats?.[me];

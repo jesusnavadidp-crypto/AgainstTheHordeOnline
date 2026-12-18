@@ -1,8 +1,8 @@
 // A card's menu: every option for a card (or a selection) in each zone, and its submenus.
 import { db } from '../scryfall.js';
 import { KW_TOGGLES, blockersOf, isArea, kwForSide, kwName, seatOf, signedPT, survivorsTurn, zoneOf } from '../game.js';
-import { attackTaps, autoLane, boostValues, canTurnOver, defender, isFaceDown, isWalker, kwOn, kwState, readBoosts } from '../rules.js';
-import { describeBoost } from '../cardtext.js';
+import { asksFor, attackTaps, autoLane, boostValues, canTurnOver, defender, isFaceDown, isWalker, kindsIn, kwOn, kwState, readBoosts } from '../rules.js';
+import { COLOR_LETTER, describeBoost } from '../cardtext.js';
 import { allCopies } from '../copies.js';
 import { myDisplayName, mySeat, store } from './store.js';
 import { dispatch } from './dispatch.js';
@@ -13,6 +13,7 @@ import { showCard } from './showcard.js';
 import { chooseBlocker } from './blocking.js';
 import { playChoices } from './clickrules.js';
 import { cardAbilityItems } from './abilitymenu.js';
+import { activateItems } from './activate.js';
 import { areaTargets } from './droprules.js';
 import { runPlan } from './drag.js';
 import { selIds } from './select.js';
@@ -55,9 +56,10 @@ function buildItems(ids, zone, pile, many) {
   const toCommand = c.commander && zone !== 'command' && !many ? I('Return to command zone', mv('command')) : null;
   const counter = (label, d, kind, extra) => I(label, k => dispatch({ t: 'COUNTER', ids: ids.slice(0, k), d, kind }), extra);
   if (zone === 'battlefield') {
-    if (c.owner && c.creature && survivorsTurn(store.state) && (c.attacking || !defender(store.state, db, c)))
+    const blocks = survivorsTurn(store.state) && store.state.step === 'blocks';
+    if (c.owner && c.creature && survivorsTurn(store.state) && store.state.step === 'combat' && (c.attacking || !defender(store.state, db, c)))
       out.push(I(c.attacking ? 'Stop attacking' : 'Attack the Horde', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: !c.attacking }, false)));
-    if (store.state.phase === 'combat' && c.creature && !c.owner) {
+    if (c.creature && (c.owner ? blocks && c.attacking : store.state.phase === 'combat')) {
       out.push(c.attacking
         ? I('Remove from combat', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: false }))
         : I('Add to the attack', k => dispatch({ t: 'ATTACK', ids: ids.slice(0, k), v: true, tap: attackTaps(store.state, db, ids.slice(0, k)) })));
@@ -69,7 +71,7 @@ function buildItems(ids, zone, pile, many) {
       out.push(counter('+1 loyalty', 1, 'loyalty', { kbd: '+' }));
       out.push(counter('−1 loyalty', -1, 'loyalty', { kbd: '−' }));
     }
-    if (!many) out.push(...cardAbilityItems(c, zone));
+    if (!many) out.push(...activateItems(c), ...cardAbilityItems(c, zone));
     if (pile === 1) {
       if (c.attachedTo) out.push(I(`Unattach from ${store.state.cards[c.attachedTo]?.name || 'it'}`, () => dispatch({ t: 'ATTACH', id: c.id, host: null })));
       else if (!c.creature || isAttachable(c)) out.push(I('Attach to…', () => chooseHost(c.id), { hint: 'Aura, Equipment' }));
@@ -87,6 +89,7 @@ function buildItems(ids, zone, pile, many) {
     const abilities = [];
     if (c.creature) for (const kw of KW_TOGGLES) if (kwForSide(kw, c.owner, store.state)) abilities.push(abilityItem(ids, kw));
     if (!many) abilities.push(boostItem(ids));
+    if (!many && asksFor(db, c)) out.push(chooseItem(ids));
     out.push(...group('Abilities and bonus', 'Abilities and bonus', abilities));
     out.push('sep');
     out.push(I('Destroy', mv('graveyard'), { danger: true, kbd: 'D' }));
@@ -232,6 +235,14 @@ function boostItem(ids) {
     { label: 'Nothing', check: cur === 'none', fn: pick('none') },
     ] };
   } };
+}
+// "Chosen type ›": for a card that asks for a creature type or a color as it enters (CHOOSE, c.chosen).
+function chooseItem(ids) {
+  const c = store.state.cards[ids[0]], what = asksFor(db, c), name = w => w[0].toUpperCase() + w.slice(1);
+  const kinds = what === 'color' ? Object.keys(COLOR_LETTER) : [...new Set([...c.chosen ? [c.chosen] : [], ...kindsIn(store.state, db, c.owner, 'type')])].slice(0, 12);
+  return { label: what === 'color' ? 'Chosen color' : 'Chosen type', hint: c.chosen ? name(c.chosen) : 'none', sub: k => ({ title: `${c.name}: choose a ${what === 'color' ? 'color' : 'creature type'}`,
+    items: [...kinds.map(w => ({ label: name(w), check: w === c.chosen, fn: () => dispatch({ t: 'CHOOSE', ids: ids.slice(0, k), word: w }) })),
+      { label: 'None', check: !c.chosen, fn: () => dispatch({ t: 'CHOOSE', ids: ids.slice(0, k), word: null }) }] }) };
 }
 /** Where a card's ability comes from, for the card menu and the hover preview. */
 export function kwSource(s, c, from, by) {

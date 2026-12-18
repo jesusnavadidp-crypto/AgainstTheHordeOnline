@@ -59,7 +59,7 @@ async function handleNet(m) {
       store.online.seq = m.seq; store.online.canUndo = m.canUndo;
       const mine = pending.has(m.nonce);
       if (!mine && m.a.t === 'END_COMBAT' && store.state.phase === 'combat') await strikeAnimation(m.a);
-      if (!mine && m.a.t === 'SURVIVOR_ATTACK') { banner('THE SURVIVORS STRIKE'); await survivorStrike(m.a.ids || []); }
+      if (!mine && m.a.t === 'SURVIVOR_ATTACK') { if (store.state.step !== 'blocks') banner('THE SURVIVORS STRIKE'); await survivorStrike(m.a.ids || []); }
       const refs = [m.a, ...m.a.acts || []].flatMap(x => [x.t === 'CREATE' && x.ref, ...(x.plus || []).map(y => y.ref)]).filter(ref => ref && !db[ref]);
       if (refs.length) await ensure(refs).catch(() => {});
       if (m.a.t === 'SEAT_DECK') await ensure([...new Set(m.a.entries.map(e => e.ref))]).catch(() => {});
@@ -100,6 +100,7 @@ async function handleNet(m) {
 function cueRemote(a, prev) {
   if (a.t === 'START_HORDE_TURN' && prev.phase === 'horde-ready') banner(`HORDE TURN ${store.state.turn}`);
   if (a.t === 'END_COMBAT' && prev.phase === 'combat' && store.state.phase === 'survivors') banner("SURVIVORS' TURN");
+  if (a.t === 'DECLARE_ATTACK' && prev.step !== 'blocks') banner('THE SURVIVORS STRIKE');
   if (a.t === 'BEGIN_COMBAT') closeAutoPanel();
   if (a.t === 'BEGIN_COMBAT' && a.ids.length && prev.phase !== 'combat') banner('THE HORDE ATTACKS');
   else if (a.t === 'END_SURVIVOR_TURN' && store.state.phase === 'setup') banner(`SETUP TURN ${4 - store.state.setupLeft}`);

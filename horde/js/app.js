@@ -25,6 +25,8 @@ import './ui/select.js';
 import './ui/keys.js';
 import './ui/reveal.js';
 import './ui/dig.js';
+import './ui/dice.js';
+import './ui/activate.js';
 import './ui/showcard.js';
 import './ui/prep.js';
 

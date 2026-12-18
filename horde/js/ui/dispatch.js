@@ -2,7 +2,7 @@
 import { reduce } from '../game.js';
 import { validAction } from '../actions.js';
 import { db } from '../scryfall.js';
-import { entersTapped, settleBoard } from '../rules.js';
+import { choices, entersTapped, entersTappedWhen, lore, settleBoard } from '../rules.js';
 import { toast } from './fx.js';
 import { SAVE, store } from './store.js';
 import { pending } from './room.js';
@@ -77,10 +77,18 @@ async function settle(r, a, byHand) {
   const send = async x => { const y = await apply(x, false); if (y.before) steps.push({ before: y.before, after: y.after, a: x }); };
   // "Creatures your opponents control enter tapped." Only for the cards this action brought in.
   for (const [by, ids] of entersTapped(r.before, r.after, db)) {
-    await send({ t: 'TAP', ids, v: true });
+    await apply({ t: 'TAP', ids, v: true }, false);      // (not among the steps: nothing "becomes tapped")
     const c = r.after.cards[ids[0]];
     await send({ t: 'NOTE', msg: `${ids.length > 1 ? `${ids.length} cards enter` : `${c?.name || 'A card'} enters`} tapped${c?.name === by ? '' : ` (${by})`}.` });
   }
+  for (const { id, tapped } of entersTappedWhen(r.before, r.after, db)) if (tapped === null) await send({ t: 'NOTE', msg: `${r.after.cards[id].name} may enter tapped: check the card.` });
+  // "As this enters, choose a creature type": the most common one on its side, until its player picks another.
+  for (const { id, word } of choices(r.before, r.after, db)) {
+    await send({ t: 'CHOOSE', ids: [id], word });
+    toast(`${r.after.cards[id].name}: ${word[0].toUpperCase()}${word.slice(1)} chosen. Its menu changes it.`);
+  }
+  const sagas = lore(r.before, r.after, db);
+  if (sagas.length) await send({ t: 'COUNTER', ids: sagas, d: 1, kind: 'generic' });
   let before = r.before;
   for (let round = 0; round < 20 && store.state; round++) {
     const cur = store.state;

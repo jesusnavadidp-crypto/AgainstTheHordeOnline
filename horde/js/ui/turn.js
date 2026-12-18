@@ -12,9 +12,10 @@ import { madeTokenRefs, openTokens } from './panels.js';
 import { closeAutoPanel } from './sidepanel.js';
 import { stackGo, todoCount } from './todo.js';
 import { resolvable } from './todorules.js';
-import { survivorAttack, survivorAttackers, survivorHasCreature } from './dock.js';
+import { survivorAttack, survivorAttackers, survivorDamage, survivorHasCreature } from './dock.js';
 import { clickable, survivorPrimary } from './phaserules.js';
 import { mine } from './stack.js';
+import { confirmBlocks } from './blocking.js';
 import { afterResolve } from './cards.js';
 import { afterContinue, continueReveal, revealAck, revealPending } from './reveal.js';
 
@@ -123,7 +124,8 @@ export async function goStep(id) {
   const s = store.state;
   if (s && resolvable(s) && s.stack.some(mine)) { toast('Resolve or skip what is on the stack first.'); return; }
   if (!s || !clickable(s, store.busy, revealPending(s)).has(id)) return;
-  if (id === 'end' && survivorsTurn(s)) await endTurn();
+  if (s.step === 'blocks') await primary();                   // main 2 comes after the damage
+  else if (id === 'end' && survivorsTurn(s)) await endTurn();
   else if (survivorsTurn(s)) await step({ t: 'STEP', step: id, from: s.step || 'main1' });
   else await primary();
 }
@@ -136,6 +138,7 @@ export async function primary() {
   if (survivorsTurn(store.state)) {
     const k = survivorPrimary(store.state.step, survivorAttackers().length, survivorHasCreature());
     if (k === 'attack') await survivorAttack();
+    else if (k === 'damage') await survivorDamage();
     else if (k === 'end') await endTurn();
     else await step({ t: 'STEP', step: k, from: store.state.step || 'main1' });
     return;
@@ -150,13 +153,15 @@ $('#btn-primary').addEventListener('click', primary);
 
 async function resolveCombat() {
   if (store.busy) return;
+  const blocks = await confirmBlocks();                       // what blocking sets off resolves before the damage
+  if (blocks === 'wait' || store.state.phase !== 'combat') return;
   const hits = combatHits();
   store.busy = true;
   hits.kill = hits.kill || []; hits.counters = hits.counters || [];
   renderAll(store.state);
   try {
     await strikeAnimation(hits);
-    await dispatch({ t: 'END_COMBAT', damage: hits.damage, poison: hits.poison, kill: hits.kill, counters: hits.counters, ...(hits.gain && { gain: hits.gain }) });
+    await dispatch({ t: 'END_COMBAT', damage: hits.damage, poison: hits.poison, kill: hits.kill, counters: hits.counters, ...(hits.gain && { gain: hits.gain }) }, blocks !== 'done');
     if (store.state.phase === 'survivors') banner("SURVIVORS' TURN");
   } finally { store.busy = false; store.counting = null; renderAll(store.state); }
 }

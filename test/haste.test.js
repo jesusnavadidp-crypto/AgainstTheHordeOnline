@@ -77,8 +77,8 @@ test('haste from text: what it reads and what it leaves alone', () => {
     'Whenever a Dragon you control enters, it gains haste until end of turn.', 'All Sliver creatures have haste.'])
     assert.equal(n(t), 1, t);
   for (const t of ['', 'Flying, haste', '{R}: Creatures you control gain haste until end of turn.', 'Target creature gains haste until end of turn.',
-    'As long as you control a Mountain, creatures you control have haste.', 'Creatures you control gain haste until end of turn.',
-    'This creature has haste as long as you control another Goblin.', 'Creatures your opponents control lose haste.',
+    'As long as the moon is full, creatures you control have haste.', 'Creatures you control gain haste until end of turn.',
+    'Creatures your opponents control lose haste.',
     'Whenever a creature you control enters, you may pay {1}. If you do, it gains haste until end of turn.'])
     assert.equal(n(t), 0, t);
   assert.ok(kwGrants('Attacking creatures you control have haste.')[0].attacking, 'only once it attacks: it lets nothing attack');

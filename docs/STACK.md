@@ -13,6 +13,8 @@ Triggered abilities and spells wait on one stack and resolve from the top, as in
 7. **Resolve the top one**, its steps in order (608.2c). Each step is an event: back to 2 for each, but triggers wait until this one has finished resolving.
 8. Repeat from 4 until the stack is empty. Only then does the turn go on.
 
+In combat, attacking (`BEGIN_COMBAT`, `DECLARE_ATTACK`), the blocks being final (`BLOCKERS`) and the damage (`END_COMBAT`, `SURVIVOR_ATTACK`) are separate events, so what each sets off resolves before the next.
+
 Last in, first out: what a resolving ability sets off goes on top and resolves before what was already waiting.
 
 ## Where each part is
@@ -82,11 +84,26 @@ One player's tab resolves what goes by itself: the owner's, or the first player'
 - "When you do, …" (603.12): the step `when` puts a trigger on the stack after this one, so others can respond to it. Not if the step before did nothing.
 - "It", "them", "those tokens" in their text become `<them>`: the tokens just made, the cards the step before acted on, or the card that caused it. When that can't be told it becomes `<it>`, and the trigger says "Check the card" when it comes.
 
+## Activated abilities
+
+`activated.js` (pure) reads "cost: effect" lines and a planeswalker's loyalty abilities. The card's menu offers them (`ui/activate.js`).
+
+- The item (`when: 'activated'`, `i`: which of `readActivated`) goes on the stack first, then the table pays: tap, life, counters and loyalty, sacrificing or exiling the card itself. So what the costs set off goes above it (602.2). It's one undo step, and the stack doesn't resolve by itself meanwhile.
+- A cost with a choice ("Sacrifice two other creatures", "Discard a card") is the ability's first step as it resolves, so it uses the same card picker as everything else. In the rulebook it comes earlier; here nobody is waiting on that moment.
+- Mana, and costs the table can't read, are the player's: a message says what to pay.
+- Mana abilities never use the stack: they only pay. A plain "{T}: Add {G}" isn't offered, as tapping the card is the same.
+- The switches for triggered abilities don't affect them: a player asked for this one.
+
+## Dice
+
+`ROLL { die, rolls, seat, coin }`: the page rolls, the action carries what came up, and `s.roll` keeps the last one with a number, so each table shows it once. For a card, the `roll` step asks the page for it (`ask` with `die`), and the total stays on the item (`roll`): "the result" in what follows. Result tables ("1—9 | …"), "if you win the flip" (heads wins) and "if the result is 10 or higher" are `table` steps: the row that came up goes on the stack as a trigger of its own.
+
 ## Not done
 
 - "When that creature dies this turn", "at end of combat", and other delayed triggers with another event.
 - "Enter tapped" is still done just after entering (`settle` in `dispatch.js`), not as part of it.
-- Activated abilities don't use the stack: they are done by hand.
+- Costs a player chooses for are paid as the ability resolves, not before (see Activated abilities); mana isn't tracked.
+- The Horde's activated abilities are used by the players, from the card's menu: it never does so by itself.
 - Colors and additional costs when checking who could respond.
 
 `test/scenarios.test.js` plays whole situations with real card texts: Apex Devastator into Bloodbraid Elf, Ognis with Xorn, Blood Artist and a board wipe, both sides at once, Soul Warden with "whenever you gain life", undo and reload halfway, two players pressing at once.

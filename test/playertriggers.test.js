@@ -48,7 +48,10 @@ test('the wordings on real cards', () => {
     assert.deepEqual(read(`Whenever you sacrifice ${what}`).map(x => x[0]), ['sacrifice'], what);
   assert.deepEqual(read('Whenever you create or sacrifice a token').map(x => x[0]), ['tokens', 'sacrifice']);
   assert.deepEqual(read('Whenever you put one or more +1/+1 counters on a creature you control').map(x => x[0]), ['counter']);
-  for (const no of ['Whenever you lose life', 'Whenever an opponent sacrifices a noncreature token', 'Whenever you put a lore counter on a Saga you control', 'Whenever one or more -1/-1 counters are put on a creature'])
+  assert.deepEqual(read('Whenever you lose life'), [['lose', { who: 'you' }]]);
+  assert.deepEqual(read('Whenever an opponent sacrifices a noncreature token').map(x => x[0]), ['sacrifice']);
+  assert.deepEqual(read('Whenever one or more -1/-1 counters are put on a creature'), [['counter', { minus: true }]]);
+  for (const no of ['Whenever you lose the game', 'Whenever you put a lore counter on a Saga you control'])
     assert.deepEqual(read(no), [], no);
 });
 

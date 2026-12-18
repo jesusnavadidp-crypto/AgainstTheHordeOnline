@@ -1,6 +1,6 @@
 // Combat: what the Horde's attack and its blocks do, worked out from the cards' power, toughness and keywords. Pure.
 import { blockersOf, zoneOf } from './game.js';
-import { face, kwOn, kwState, kwsGiven, power } from './rules.js';
+import { face, kwState, kwsGiven, power } from './rules.js';
 import { ownKeywords } from './cardtext.js';
 
 /** A creature's combat keywords: its text, other cards, and the players' switches (kwState). */
@@ -14,7 +14,7 @@ export function keywords(s, db, c) {
   };
 }
 
-// What the Horde's attack does: damage/poison to the Survivors, and the results of each block
+// What an attack does (the Horde's here, the Survivors' in survivorHits): damage/poison to the Survivors, and the results of each block
 // (creatures that die, -1/-1 counters from infect/wither) and lifelink (`gain`, only when there is any). Simplified: blockers
 // share an attacker's damage in order, damage that isn't lethal is ignored. With trample, what isn't needed to kill the blockers
 // goes through, in the step it is dealt: a trampler killed by first strike deals none.
@@ -29,29 +29,33 @@ export const combatStrikes = (s, db) => combat(s, db).strikes;
 /** Each block, in battlefield order: [{ id: attacker, by: [{ id: blocker, dealt, taken }] }], the damage the attacker
  * deals to that blocker and takes from it. For the animation only. */
 export const combatClashes = (s, db) => combat(s, db).clashes;
-/** What each of these Survivor creatures deals to the Horde: [{ id, damage, poison: 0 }], without those that deal none. */
-export const survivorStrikes = (s, db, ids) => ids.map(id => s.cards[id]).filter(Boolean)
-  .map(c => ({ id: c.id, damage: Math.max(0, power(s, db, c).p) * (kwOn(s, db, c, 'double strike') ? 2 : 1), poison: 0 })).filter(x => x.damage > 0);
-/** The life their lifelink gives for those strikes: [[id, life]]. */
-export const survivorLifelink = (s, db, ids) => survivorStrikes(s, db, ids).filter(x => kwOn(s, db, s.cards[x.id], 'lifelink')).map(x => [x.id, x.damage]);
+/** The same for these Survivor creatures attacking the Horde, whose creatures may block: the payload of SURVIVOR_ATTACK. The Horde
+ * gets no poison: infect and toxic creatures deal plain damage to it. */
+export function survivorHits(s, db, ids) {
+  const { damage, kill, counters, gain } = combat(s, db, ids);
+  return { damage, kill, counters, ...(gain.length && { gain }) };
+}
+/** What each of them deals to the Horde: [{ id, damage, poison: 0 }], without those that deal none. */
+export const survivorStrikes = (s, db, ids) => combat(s, db, ids).strikes;
+export const survivorClashes = (s, db, ids) => combat(s, db, ids).clashes;
 
-function combat(s, db) {
+function combat(s, db, ids = s.zones.battlefield.filter(id => s.cards[id].attacking)) {
   let damage = 0, poison = 0;
   const kill = new Set(), counters = [], strikes = [], clashes = [], gain = [];
   const link = (c, k, n) => { if (k.lifelink && n > 0 && (c.owner || s.hordeLife != null)) gain.push([c.id, n]); };
-  const hit = (id, d, pz) => { damage += d; poison += pz; if (d || pz) strikes.push({ id, damage: d, poison: pz }); };
+  const hit = (id, d, pz) => { if (s.cards[id].owner) pz = 0; damage += d; poison += pz; if (d || pz) strikes.push({ id, damage: d, poison: pz }); };
   const P = c => power(s, db, c);
   const onField = c => zoneOf(s, c.id) === 'battlefield';
-  for (const id of s.zones.battlefield) {
+  for (const id of ids) {
     const a = s.cards[id];
-    if (!a.attacking) continue;
+    if (!a) continue;
     const ka = keywords(s, db, a), pa = Math.max(0, P(a).p);
     const bs = a.blocked ? blockersOf(a).map(i => s.cards[i]).filter(b => b && onField(b)) : [];
     if (a.blocked && !bs.length) continue;               // blocked by something off the table (or already gone)
     if (!bs.length) {
       const dmg = pa * (ka.double ? 2 : 1);
       const extra = pa > 0 ? (ka.toxic + ka.poisonous) * (ka.double ? 2 : 1) : 0;
-      if (ka.infect) hit(id, 0, dmg + extra); else hit(id, dmg, extra);
+      if (ka.infect && !a.owner) hit(id, 0, dmg + extra); else hit(id, dmg, extra);
       for (let i = ka.double ? 2 : 1; i > 0; i--) link(a, ka, pa);
       continue;
     }
@@ -93,7 +97,7 @@ function combat(s, db) {
     for (const B of Bs) if (B.dead) kill.add(B.c.id);
     if (past) {
       const extra = (ka.toxic + ka.poisonous) * pastSteps;
-      if (ka.infect) hit(a.id, 0, past + extra); else hit(a.id, past, extra);
+      if (ka.infect && !a.owner) hit(a.id, 0, past + extra); else hit(a.id, past, extra);
     }
   }
   return { damage, poison, kill: [...kill], counters, strikes, clashes, gain };
