@@ -86,7 +86,7 @@ const PER = /(?:,? where x is (?:equal to )?the number of| for each) (?:([+-]1\/
 const namesOf = name => (name ? [...new Set([name, name.split(',')[0]])].map(x => x.toLowerCase().replace(/[’]/g, "'")) : []);
 function selfless(l, names) {
   for (const n of names) l = l.replace(new RegExp(`(?<![\\w'])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`, 'g'), '~');
-  return l.replace(/^[^—:•]{1,40} — /, '').replace(/\bthis (?:creature|permanent|artifact|enchantment|land|token|vehicle|aura|equipment)\b/g, '~').replace(/ of the chosen (?:creature )?(?:type|color)\b/g, ' @chosen');
+  return l.replace(/^[^—:•]{1,40} — /, '').replace(/\bthis (?:creature|permanent|artifact|enchantment|land|token|vehicle|aura|equipment|saga|class|spacecraft|planet)\b/g, '~').replace(/ of the chosen (?:creature )?(?:type|color)\b/g, ' @chosen');
 }
 // "As long as you control your commander, …" / "… as long as it's attacking" → { l: the statement, cond: the words }, with no `cond` when it
 // has none, or null when the table can't tell whether it is so.

@@ -15,7 +15,7 @@ export const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function plain(effect, name = '') {
   let t = effect.replace(/[’]/g, "'").replace(/[−–]/g, '-').replace(/[“”]/g, '"').replace(/\([^)]*\)/g, '').replace(/\[[^\]]*\]/g, '').replace(/"[^"]*"/g, '<q>');
   for (const n of new Set([name, name.split(',')[0], name.split(' // ')[0]])) if (n.length > 2) t = t.replace(new RegExp(`\\b${esc(n)}\\b`, 'g'), '~');
-  return t.replace(/\bthis (?:creature|permanent|artifact|enchantment|land|vehicle|token|card|spell|aura|equipment|saga|planeswalker)\b/gi, '~');
+  return t.replace(/\bthis (?:creature|permanent|artifact|enchantment|land|vehicle|token|card|spell|aura|equipment|saga|planeswalker|class|spacecraft|planet)\b/gi, '~');
 }
 /** The text of a trigger another one made, as players read it. */
 export const says = (text, name) => text.replace(/<(them|it)>/g, '$1').replace(/~/g, name);

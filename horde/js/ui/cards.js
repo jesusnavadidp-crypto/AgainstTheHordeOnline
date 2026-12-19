@@ -10,6 +10,7 @@ import { openMenu } from './menu.js';
 import { openCardMenu, playItems } from './cardmenu.js';
 import { attackClicks, blockClick, chooseBlocker } from './blocking.js';
 import { pickClick } from './deck.js';
+import { cycle } from './activate.js';
 import { survivorCanAttack } from '../rules.js';
 import { clickAction, toTurn } from './clickrules.js';
 import { attachable } from './droprules.js';
@@ -80,6 +81,7 @@ document.addEventListener('click', e => {
     case 'kill': dispatch({ t: 'MOVE', ids: [ids[0]], to: 'graveyard' }); break;
     case 'resolve': resolveSpell(c.id); break;
     case 'counter': counterSpell(c.id); break;
+    case 'cycle': cycle(c.id); break;
   }
 });
 

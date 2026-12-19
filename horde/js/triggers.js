@@ -7,12 +7,14 @@ import { condition, holds } from './effects/conditions.js';
 import { says } from './effects/words.js';
 import { combatStrikes, survivorStrikes } from './combat.js';
 import { KW_TOGGLES, blockersOf, isArea, seatOf, survivorsTurn, zoneOf } from './game.js';
-import { face, isFaceDown, isSpellCard, kwOn, limits, power, reaches, sidesOf } from './rules.js';
+import { face, isFaceDown, isSpellCard, kwOn, limits, power, printed, reaches, sidesOf } from './rules.js';
+import { levelMark } from './levels.js';
+import { readAgain } from './again.js';
 
 /** Every kind of event, with the tag the Stack tab shows. */
 export const WHENS = { spell: 'Resolves', cast: 'Cast', enters: 'Enters', attacks: 'Attacks', blocks: 'Blocks', blocked: 'Becomes blocked', dies: 'Dies', damaged: 'Damaged',
   hits: 'Deals damage', upkeep: 'Upkeep', combat: 'Combat', end: 'End step', tokens: 'Tokens',
-  wounds: 'Deals damage', lose: 'Life lost', discard: 'Discarded', taps: 'Becomes tapped', untaps: 'Becomes untapped', main: 'Main phase', chapter: 'Chapter',
+  wounds: 'Deals damage', lose: 'Life lost', discard: 'Discarded', taps: 'Becomes tapped', untaps: 'Becomes untapped', main: 'Main phase', chapter: 'Chapter', level: 'Level up', cycle: 'Cycled',
   gain: 'Life gained', draw: 'Card drawn', sacrifice: 'Sacrificed', counter: 'Counters', activated: 'Activated' };
 
 /* ---------- reading card text ---------- */
@@ -72,7 +74,7 @@ const KEYWORDS = [
 ];
 const KEYWORD_ITEM = /^[a-z][a-z' -]*(?: \d+)?$/;
 // Lines of an instant or sorcery that are about casting it, not about what it does.
-const CASTING = /^(?:flashback|convoke|devoid|buyback|cycling|storm|kicker|multikicker|overload|surge|foretell|suspend|cascade|delve|affinity|escape|rebound|split second|replicate|retrace|jump-start|madness|aftermath|spectacle|improvise|a deck can have|this spell costs|you may cast this spell)\b/i;
+const CASTING = /^(?:flashback|convoke|devoid|buyback|(?:basic )?[a-z]*cycling|storm|kicker|multikicker|overload|surge|foretell|suspend|cascade|delve|affinity|escape|rebound|split second|replicate|retrace|jump-start|madness|aftermath|spectacle|improvise|a deck can have|this spell costs|you may cast this spell)\b/i;
 // The table already gives haste from such text (kwGrants), and doesn't track mana.
 const SKIP = /^(?:(?:you may |you )?add \{|(?:it|they|that creature|those creatures) gains? haste(?: until end of turn)?\.?$)/i;
 
@@ -85,7 +87,7 @@ function selfless(t, name) {
   // "When Loran enters", for Loran of the Third Path: its first name, only as what does it.
   const first = front.split(' ')[0];
   if (first !== front) t = t.replace(new RegExp(`^${escRe(clean(first))}(?= (?:enters|attacks|dies|blocks|deals|becomes|and|or) ?)`), '~');
-  return t.replace(/\bthis (?:creature|permanent|enchantment|artifact|vehicle|token|land|aura|equipment|planeswalker|saga)\b/gi, '~').replace(/ of the chosen (?:creature )?(?:type|color)\b/g, ' @chosen');
+  return t.replace(/\bthis (?:creature|permanent|enchantment|artifact|vehicle|token|land|aura|equipment|planeswalker|saga|class|spacecraft|planet|card)\b/gi, '~').replace(/ of the chosen (?:creature )?(?:type|color)\b/g, ' @chosen');
 }
 // "… with haste": any keyword the table knows (kwOn: by text, from another card or switched on).
 const WITH_KW = new RegExp(` with (${KW_TOGGLES.join('|')})(?:$|(?= enters))`);
@@ -164,6 +166,10 @@ function playerEvent(e) {
     if (nth.includes(0) || (nth.length && (!m[6] || /except/.test(m[6])))) return null;
     return [{ when: 'draw', by: tidyBy({ who: WHO[m[1]], nth: nth.length && nth, during: duringOf(e), notStep: /except/.test(m[6] || '') }), ...(m[3] && { once: true }) }];
   }
+  // Cycling is discarding too: "cycle or discard" is one event. `self`: "when you cycle this card", from wherever it went.
+  if (e === 'you cycle ~') return [{ when: 'cycle', by: { who: 'you', self: true } }];
+  m = e.match(/^(you|an opponent|a player) cycles?( or discards?)? (?:a|another) card( for the first time each turn)?$/);
+  if (m) return m[2] && m[3] ? null : [{ when: m[2] ? 'discard' : 'cycle', by: tidyBy({ who: WHO[m[1]], nth: m[3] && [1] }) }];
   if (e === 'you create or sacrifice a token') return [...parseEvent('you create a token'), ...playerEvent('you sacrifice a token')];
   m = e.match(/^(you|an opponent|a player) sacrifices? (.+?)( during your turn)?$/);
   if (m) { const r = sacSubject(m[2], WHO[m[1]]); return r && [{ when: 'sacrifice', ...r, ...(m[3] && { by: { during: 'you' } }) }]; }
@@ -239,10 +245,12 @@ function keywordEntries(line) {
 function parseTriggers(text, type, name) {
   const lines = joinLines(clean(text).split('\n').map(l => l.trim()).filter(Boolean)), out = [];      // (with its modes, its die's table)
   if (isSpellType(type)) {
-    const t = lines.filter(l => !CASTING.test(l)).join('\n');
-    return [...(t ? [entry({ when: 'spell' }, t, t)] : []), ...lines.flatMap(l => keywordEntries(l).filter(x => x.when === 'cast'))];
+    const own = lines.filter(l => /^When you cycle /i.test(l)), t = lines.filter(l => !CASTING.test(l) && !own.includes(l)).join('\n');
+    return [...(t ? [entry({ when: 'spell' }, t, t)] : []), ...own.length ? parseTriggers(own.join('\n'), 'Enchantment', name) : [], ...lines.flatMap(l => keywordEntries(l).filter(x => x.when === 'cast'))];
   }
   for (const line of lines) {
+    const lv = line.match(/^When this class becomes level (\d+), ([\s\S]+)$/i);
+    if (lv) { out.push({ ...entry({ when: 'level' }, lv[2], line), n: +lv[1] }); continue; }
     const m = line.replace(/^[^—"•\n]{1,40} — (?=When|At )/, '').match(/^(?:When|Whenever|At the beginning of) ([\s\S]+)$/);       // without "Enrage — "
     if (m) {
       // The event ends at the first comma that leaves one it knows ("a Kraken, Leviathan, or Serpent you control attacks, …").
@@ -291,7 +299,7 @@ export function triggerOf(db, item) {
 /* ---------- which ones an action set off ---------- */
 // Actions that move whole decks around, or change nothing a card reacts to.
 const QUIET = new Set(['ROLL', 'STACK_PUSH', 'STACK_POP', 'STACK_ORDER', 'STACK_STEP', 'DELAY', 'NOTE', 'SEAT', 'SEAT_DECK', 'SEAT_MULLIGAN', 'SEAT_SHUFFLE', 'SHUFFLE', 'POISON', 'ANTHEM',
-  'PUMP', 'KW', 'SIDE_KW', 'BOOST', 'CHOOSE', 'LANE', 'ORDER', 'SEAT_MOD', 'SET_OPT', 'AREA_NAME', 'SEAT_TOP', 'REVEAL', 'REVEAL_OK', 'TAKE', 'FLIP', 'COPY', 'ATTACH']);
+  'PUMP', 'ANIMATE', 'KW', 'SIDE_KW', 'BOOST', 'CHOOSE', 'LANE', 'ORDER', 'SEAT_MOD', 'SET_OPT', 'AREA_NAME', 'SEAT_TOP', 'REVEAL', 'REVEAL_OK', 'TAKE', 'FLIP', 'COPY', 'ATTACH']);
 const onBoards = s => new Set(sidesOf(s).flatMap(zs => zs.battlefield));
 const isCreature = (db, c) => { const t = face(db, c).type; return t ? /\bCreature\b/.test(t) : !!c.creature; };
 // A token taken off the battlefield is gone from the state: the action says whether it died.
@@ -305,7 +313,7 @@ export function newTriggers(prev, s, db, a) {
   const turnNow = [prev.turn, prev.sTurn || 1, prev.setupLeft || 0, +survivorsTurn(prev)].join('.');
   const add = (src, i, t, of, amt = 0) => {
     if (t.cap && items.some(x => x.srcs[0] === src.id && x.when === t.when && x.i === i)) return;          // once each turn (the reducer knows about earlier in the turn)
-    const it = { ref: src.ref, name: src.name, ...(src.flipped && { flipped: true }), when: t.when, i, ...(src.owner && { owner: src.owner }), ...(t.cap && { cap: turnNow }), srcs: [src.id],
+    const it = { ref: src.ref, name: src.name, ...(src.flipped && { flipped: true }), when: t.when, i, ...(src.owner && { owner: src.owner }), ...(t.cap && { cap: turnNow }), srcs: [src.id], ...levelMark(printed(db, src), src),
       ...(of.length && { of: of.slice(0, 500) }), ...(amt > 0 && { amt: Math.min(99999, amt) }) };
     const cond = condition(t.effect, src.name);
     if (!cond || holds(s, db, it, cond.words) !== false) items.push(it);
@@ -394,11 +402,19 @@ export function newTriggers(prev, s, db, a) {
     for (const { c: w, ts } of watch(false)) ts.forEach((t, i) => { if (t.when === 'lose' && (t.by.who === 'you') === (!w.owner === horde) && (!t.by.combat || fight)) add(w, i, t, [], n); });
   if (a.t === 'MOVE' && a.to === 'graveyard') for (const id of a.ids || []) {
     const c = prev.cards[id], k = c?.owner || '';
-    if (c && zoneWas(id) === 'hand' && s.cards[id] && zoneOf(s, id) === 'graveyard') byPlayer('discard', k, (w, i, t) => add(w, i, t, [id]));
+    if (c && zoneWas(id) === 'hand' && s.cards[id] && zoneOf(s, id) === 'graveyard') {
+      byPlayer('discard', k, (w, i, t) => add(w, i, t, [id]));
+      if (!a.cycle) continue;
+      triggersOf(db, s.cards[id]).forEach((t, i) => { if (t.when === 'cycle' && t.by.self) add(s.cards[id], i, t, []); });
+      byPlayer('cycle', k, (w, i, t) => { if (!t.by.self && !(t.by.nth && of(prev, k).cycled)) add(w, i, t, [id]); });
+    }
   }
   // Tapped and untapped, by an attack, a click or a new turn. (What enters tapped doesn't become tapped.)
   const turned = v => [...now].filter(id => was.has(id) && !!prev.cards[id].tapped !== v && !!s.cards[id].tapped === v).map(id => s.cards[id]);
   fire('untaps', turned(false)); fire('taps', turned(true));
+  if (a.t === 'LEVEL') for (const id of new Set(a.ids)) if (now.has(id)) triggersOf(db, s.cards[id]).forEach((t, i) => {
+    if (t.when === 'level' && t.n > (prev.cards[id]?.level || 1) && t.n <= (s.cards[id].level || 1)) add(s.cards[id], i, t, []);
+  });
   if (a.t === 'COUNTER' || (['END_COMBAT', 'SURVIVOR_ATTACK'].includes(a.t) && a.counters)) {
     const up = (c, o, k) => Math.max(0, (c[k] || 0) - (o?.[k] || 0)), plus = c => Math.max(0, c?.counters || 0), minus = c => Math.max(0, -(c?.counters || 0));
     const put = [...new Set(a.ids || a.counters.map(x => x[0]))].filter(id => now.has(id)).map(id => {
@@ -471,5 +487,22 @@ export function newTriggers(prev, s, db, a) {
   if (s.phase === 'main' && prev.phase !== 'main') turn('main', false);
   if (s.phase === 'combat' && prev.phase !== 'combat') turn('combat', false);
   if (survivorsTurn(s) && s.step === 'combat' && prev.step !== 'combat') turn('combat', true);
-  return items.filter(x => !x.owner || seatOf(s, x.owner));
+  const out = items.filter(x => !x.owner || seatOf(s, x.owner));
+
+  // "That ability triggers an additional time" (again.js): once more for each card that says so. Those that left with what set it off
+  // still count for that (603.10). Not for what an earlier effect left for later (`from`): that is no permanent's ability.
+  const more = ids => [...ids].flatMap(id => { const c = s.cards[id] && now.has(id) ? s.cards[id] : prev.cards[id], f = c && !isFaceDown(db, c) && face(db, c); return f ? readAgain(f.text, f.name || c.name).map(r => ({ c, r })) : []; });
+  const here = out.length ? more(now) : [], gone = out.some(x => x.when === 'dies' || x.when === 'sacrifice') ? more([...was].filter(id => !now.has(id))) : [];
+  if (!here.length && !gone.length) return out;
+  const card = id => (now.has(id) ? s.cards[id] : was.has(id) ? prev.cards[id] : null), isOne = (w, id, groups) => { const c = card(id); return !!c && groups.some(b => seen(w, c, b)); };
+  const again = (x, { c: w, r }) => {
+    const src = card(x.srcs[0]);
+    if (!src || x.from !== undefined || (w.owner || '') !== (src.owner || '')) return false;
+    if (r.cond && holds(s, db, { ref: w.ref, owner: w.owner, srcs: [w.id] }, r.cond) !== true) return false;
+    if (r.of) return isOne(w, src.id, r.of);
+    // What set it off: the cards it names, or the card itself ("when this creature enters").
+    const by = x.of?.length ? x.of : [src.id];
+    return r.whens.includes(x.when) && (!r.by || by.some(id => isOne(w, id, r.by))) && (!r.types || by.some(id => r.types.some(t => new RegExp(`\\b${t}\\b`, 'i').test(face(db, s.cards[id] || prev.cards[id]).type || ''))));
+  };
+  return out.flatMap(x => [x, ...[...here, ...(['dies', 'sacrifice'].includes(x.when) ? gone : [])].filter(d => again(x, d)).map(() => ({ ...x }))]);
 }

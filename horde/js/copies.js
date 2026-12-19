@@ -4,7 +4,7 @@ import { autoLane, showsSick } from './rules.js';
 
 // Abilities and bonus settings made by hand keep a card out of a stack, and so does being a copy (of what: what it really is underneath).
 const kwKey = c => (c.kw ? JSON.stringify(c.kw) : '') + (c.boost ? '|b:' + c.boost : '') + (c.chosen ? '|ch:' + c.chosen : '') + (c.copy ? '|copy:' + c.copy.ref : '')
-  + (c.eot ? '|eot:' + JSON.stringify(c.eot) : '');
+  + (c.eot ? '|eot:' + JSON.stringify(c.eot) : '') + (c.level > 1 ? '|level:' + c.level : '') + (c.anim ? '|anim' : '');
 
 // The stack a battlefield card belongs to, or null if it never stacks. Horde tokens stack; on a Survivor
 // board (`seat`: its id) tokens and lands do, per lane. Cards differing in anything shown stay apart; with the

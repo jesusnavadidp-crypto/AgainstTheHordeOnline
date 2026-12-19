@@ -41,6 +41,7 @@ export function keyStaysOnControl(isControl, focusedByPointer) {
 // reach cards drawn there (the Horde's exile has none); A, B and F have their own checks.
 const KEY_ZONES = {
   t: ['battlefield'],
+  c: ['hand'],
   s: ['battlefield'],
   d: ['battlefield', 'hand'],
   e: ['battlefield', 'hand', 'graveyard', 'stack'],

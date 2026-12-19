@@ -32,3 +32,11 @@ export function bigBox(r, hz) {
   const w = r.width * hz, h = r.height * hz, cx = r.left + r.width / 2, bottom = r.top + r.height - 8;
   return { left: cx - w / 2, right: cx + w / 2, top: bottom - h, bottom };
 }
+
+/** The card width that shows `n` hand cards within `w` × `h`, 8px apart, in one row or two, whichever makes them bigger: to choose from them on a phone. */
+export function handRows(n, w, h) {
+  const size = rows => { const cols = Math.ceil(n / rows); return Math.min((w - (cols - 1) * 8) / cols, (h - (rows - 1) * 8) / rows / 1.4, 110); };
+  return Math.max(30, Math.floor(Math.max(size(1), size(2))));
+}
+/** How far the enlarged card, `w` wide around `cx`, moves sideways to stay inside a window `vw` wide. */
+export const nudge = (cx, w, vw) => (w >= vw - 16 ? vw / 2 - cx : Math.max(0, 8 - (cx - w / 2)) - Math.max(0, cx + w / 2 - (vw - 8)));

@@ -22,16 +22,16 @@ const plain = o => o && typeof o === 'object' && (Object.getPrototypeOf(o) === O
 const pile = p => plain(p) && Object.keys(p).every(k => ['ids', 'to', 'pos'].includes(k)) && idList(p.ids) && p.ids.length >= 1
   && DIG_TO.includes(p.to) && (p.to === 'library' ? p.pos === 'top' || p.pos === 'bottom' : p.pos === undefined);
 const piles = v => Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every(pile) && v.reduce((n, p) => n + p.ids.length, 0) <= 5000;
-const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end', 'tokens', 'gain', 'draw', 'sacrifice', 'counter', 'blocks', 'blocked', 'activated', 'wounds', 'lose', 'discard', 'taps', 'untaps', 'main', 'chapter'];
+const CAUSES = ['spell', 'cast', 'enters', 'attacks', 'dies', 'damaged', 'hits', 'upkeep', 'combat', 'end', 'tokens', 'gain', 'draw', 'sacrifice', 'counter', 'blocks', 'blocked', 'activated', 'wounds', 'lose', 'discard', 'taps', 'untaps', 'main', 'chapter', 'level', 'cycle'];
 // Something for the stack (stack.js, triggers.js): a trigger and what set it off. `text`: one that another made, as its effect is in no card.
 // `from`: the delayed one it was; `turn`: whose step a delayed one waits for (DELAY).
-const ITEM_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part', 'cap', 'next', 'text', 'from', 'turn', 'who', 'roll'];
+const ITEM_KEYS = ['ref', 'name', 'flipped', 'when', 'i', 'owner', 'srcs', 'of', 'amt', 'part', 'cap', 'next', 'text', 'from', 'turn', 'who', 'roll', 'level', 'marks'];
 const waiting = x => plain(x) && Object.keys(x).every(k => ITEM_KEYS.includes(k)) && str(x.ref, 64) && str(x.name, 200) && CAUSES.includes(x.when)
   && int(x.i, 0, 50) && seatId(x.owner) && ['flipped', 'next'].every(k => x[k] === undefined || bool(x[k])) && (x.cap === undefined || str(x.cap, 60)) && (x.who === undefined || aimId(x.who)) && idList(x.srcs) && x.srcs.length >= 1 && x.srcs.length <= 200
   && (x.of === undefined || (idList(x.of) && x.of.length <= 500)) && (x.text === undefined || str(x.text, 2000)) && (x.from === undefined || cardId(x.from)) && (x.turn === undefined || ['you', 'each'].includes(x.turn))
-  && (x.amt === undefined || int(x.amt, 1, 99999)) && (x.roll === undefined || int(x.roll, 1, 20 * DICE_MAX)) && (x.part === undefined || x.part === '' || seatId(x.part));
+  && (x.amt === undefined || int(x.amt, 1, 99999)) && (x.level === undefined || int(x.level, 2, 20)) && (x.marks === undefined || int(x.marks, 1, 9999)) && (x.roll === undefined || int(x.roll, 1, 20 * DICE_MAX)) && (x.part === undefined || x.part === '' || seatId(x.part));
 // What a step of it may do, besides what any player may: a spell that says so makes every Survivor draw.
-export const STEP_ACTIONS = new Set(['MOVE', 'TAP', 'COUNTER', 'TAKE', 'PUMP', 'CREATE', 'CLONE', 'MILL', 'DIG', 'DRAW', 'SEAT_DRAW', 'LIFE', 'POISON', 'HORDE_LIFE', 'DAMAGE_HORDE', 'NOTE', 'STACK_PUSH', 'DELAY', 'ROLL']);
+export const STEP_ACTIONS = new Set(['MOVE', 'TAP', 'COUNTER', 'LEVEL', 'ANIMATE', 'TAKE', 'PUMP', 'CREATE', 'CLONE', 'MILL', 'DIG', 'DRAW', 'SEAT_DRAW', 'LIFE', 'POISON', 'HORDE_LIFE', 'DAMAGE_HORDE', 'NOTE', 'STACK_PUSH', 'DELAY', 'ROLL']);
 const byStep = f => v => plain(v) && Object.keys(v).length <= 60 && Object.entries(v).every(([k, x]) => /^\d{1,4}$/.test(k) && f(x));
 // Keywords a PUMP may give until end of turn.
 export const PUMP_KW = ['trample', 'flying', 'haste', 'vigilance', 'menace', 'reach', 'lifelink', 'deathtouch', 'first strike', 'double strike',
@@ -52,10 +52,11 @@ const plus = v => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every
 // What each field must look like in any action that has it.
 const FIELDS = {
   d: num, damage: num, poison: num,
-  eot: (v, a) => bool(v) && a.t === 'TAKE',                                   // until end of turn
+  eot: (v, a) => bool(v) && ['TAKE', 'ANIMATE'].includes(a.t),                                   // until end of turn
   flipped: bool,
   word: v => v === null || (typeof v === 'string' && /^[a-z'-]{1,30}$/.test(v)),        // a creature type or a color
   sac: (v, a) => bool(v) && a.t === 'MOVE' && a.to === 'graveyard',
+  cycle: (v, a) => bool(v) && a.t === 'MOVE' && a.to === 'graveyard',
   dp: modBy, dt: modBy,
   v: (v, a) => num(v) || bool(v) || (a.t === 'SIDE_KW' && v === null),          // null: Auto
   n: (v, a) => int(v, 0, a.t === 'DAMAGE_HORDE' ? 1e9 : 500), hand: v => int(v, 0, 30), setupLeft: v => int(v, 0, 3),
@@ -92,7 +93,7 @@ const RULES = {
   CREATE: any, CLONE: a => cardId(a.id) && int(a.n, 1, 100), COPY: a => cardId(a.id) && 'of' in a,
   KW: a => cards(a) && KW_TOGGLES.includes(a.kw) && (a.on === null || bool(a.on)),
   BOOST: a => cards(a) && [null, 'all', 'other', 'none'].includes(a.mode),
-  CHOOSE: a => cards(a) && 'word' in a,
+  CHOOSE: a => cards(a) && 'word' in a, LEVEL: a => cards(a) && int(a.n, 1, 20), ANIMATE: a => cards(a) && bool(a.v),
   PUMP: a => cards(a) && (a.kw === undefined || (Array.isArray(a.kw) && a.kw.length <= 10 && a.kw.every(k => PUMP_KW.includes(k)))),
   GY_TO_LIBRARY: any,
   // The stack: triggered abilities and spells waiting to resolve

@@ -25,12 +25,12 @@ export function renderDock(s) {
   const me = mySeat(), seats = s.seats || {};
   if (!store.viewSeat || (!seats[store.viewSeat] && store.viewSeat !== me)) store.viewSeat = me;
   const others = Object.values(seats).filter(st => st.id !== me);
-  const info = st => st?.deckName ? `${st.zones.hand.length} in hand · ${st.zones.library.length} in library` : 'no deck yet';
-  // Alone: a plain title. With other players: tabs to switch whose board is shown.
-  const tab = (id, label, st) => `<button class="seat-tab ${store.viewSeat === id ? 'on' : ''}" data-seat="${esc(id)}"><b>${label}</b><small>${info(st)}</small></button>`;
+  const info = st => (st?.deckName ? '' : '<small>no deck yet</small>');
+  // Alone: a plain title. With other players: tabs to switch whose board is shown (on a phone just "You" and their names).
+  const tab = (id, label, st) => `<button class="seat-tab ${store.viewSeat === id ? 'on' : ''}" data-seat="${esc(id)}"><b>${label}</b>${info(st)}</button>`;
   const th = others.length
-    ? [tab(me, 'Your board', seats[me]), ...others.map(st => tab(st.id, `${esc(st.name)}'s board`, st))].join('')
-    : `<div class="seat-title"><b>Your board</b><small>${info(seats[me])}</small></div>`;
+    ? [tab(me, 'You<span>r board</span>', seats[me]), ...others.map(st => tab(st.id, `${esc(st.name)}<span>'s board</span>`, st))].join('')
+    : `<div class="seat-title"><b>Your board</b>${info(seats[me])}</div>`;
   if ($('#seat-tabs').innerHTML !== th) $('#seat-tabs').innerHTML = th;
 
   const seat = seats[store.viewSeat], mine = store.viewSeat === me;
@@ -70,6 +70,7 @@ export function renderDock(s) {
   renderCmdDeaths(s, store.viewSeat, mine);
   renderMod(s, seat, mine);
   renderMull(s);
+  document.body.classList.toggle('hand-choice', !$('#mull-bar').hidden);
 }
 /* ----- "My creatures ⚔ − +0 + 🛡 − +0 +": the player's standing power / toughness bonus for all their creatures ----- */
 const signed = n => (n < 0 ? '-' : '+') + Math.abs(n);

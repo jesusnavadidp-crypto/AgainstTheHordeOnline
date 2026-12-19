@@ -232,8 +232,8 @@ function giveBack(s) {
 }
 function turnOver(s, next = false) {
   giveBack(s);
-  for (const id in s.cards) delete s.cards[id].eot;
-  for (const o of [s, ...Object.values(s.seats || {})]) { delete o.drew; delete o.gained; }
+  for (const id in s.cards) { delete s.cards[id].eot; if (s.cards[id].anim === 'eot') calm(s.cards[id]); }
+  for (const o of [s, ...Object.values(s.seats || {})]) { delete o.drew; delete o.gained; delete o.cycled; }
   endOfTurn(s, next);
 }
 // How far a +N/+N set by hand can go (a Survivor's bonus, the Horde's, until end of turn), either way.
@@ -278,13 +278,15 @@ const playFrom = z => PLAY_FROM.includes(z) || isArea(z);
 const keepsToken = z => ['battlefield', 'reveal', 'stack'].includes(z) || isArea(z);
 const staysBorrowed = z => z === 'battlefield' || z === 'stack' || isArea(z);
 
+/** A Vehicle or Spacecraft stops being a creature (c.anim: it is one that isn't printed as one; 'eot': until end of turn). */
+function calm(c) { if (c.anim) { c.creature = false; delete c.anim; c.attacking = false; c.blocking = null; } }
 /** Move one card. Returns 'vanish' if a token ceased to exist. */
 function put(s, id, to, pos) {
   const c = s.cards[id];
   if (!c) return 'vanish';                          // an Aura token already gone with the creature it was on
   const from = detach(s, id);
   if (from !== to) {
-    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw; delete c.boost; delete c.chosen; delete c.eot;
+    c.loy = 0; c.marks = 0; c.lane = null; delete c.kw; delete c.boost; delete c.chosen; delete c.eot; delete c.level; calm(c);
     // A double-faced card is played or cast on the face its player turned up (a Pathway on its
     // back face is that land); anywhere else it goes back to its front face.
     if (!(playFrom(from) && ['battlefield', 'stack'].includes(to))) c.flipped = false;
@@ -402,6 +404,9 @@ export function reduce(s0, a) {
       const c0 = s.cards[ids[0]];
       const hiddenMove = c0.owner && ['hand', 'library'].includes(zoneOf(s, ids[0])) && ['hand', 'library'].includes(a.to);
       const label = hiddenMove ? `${ids.length} card${ids.length > 1 ? 's' : ''}` : names(s, ids);
+      // `cycle`: discarded to cycle it. How many each player cycled this turn is kept, as for cards drawn.
+      const cycled = a.cycle && a.to === 'graveyard' && ids.every(id => zoneOf(s, id) === 'hand');
+      if (cycled) for (const id of ids) { const o = seatOf(s, s.cards[id].owner) || s; o.cycled = (o.cycled || 0) + 1; }
       let gone = 0;
       for (const id of ids) if (put(s, id, a.to, a.pos) === 'vanish') gone++;
       const owner = s.cards[ids[0]]?.owner;
@@ -410,7 +415,8 @@ export function reduce(s0, a) {
       if (owner) where = a.to === 'library' ? `the ${a.pos === 'bottom' ? 'bottom' : 'top'} of ${seatName(s, owner)}'s library`
         : ['battlefield', 'stack'].includes(a.to) ? ZONE_LABEL[a.to] : `${seatName(s, owner)}'s ${a.to === 'command' ? 'command zone' : a.to}`;
       // `sac`: sacrificed, which other cards may care about (a plain move to the graveyard isn't).
-      if (a.sac && a.to === 'graveyard') log(s, `${label} ${ids.length > 1 ? 'are' : 'is'} sacrificed.`);
+      if (cycled) log(s, `${owner ? seatName(s, owner) : 'The Horde'} cycles ${label}.`);
+      else if (a.sac && a.to === 'graveyard') log(s, `${label} ${ids.length > 1 ? 'are' : 'is'} sacrificed.`);
       else log(s, gone === ids.length && ids.length
         ? `${label} left the battlefield (token${gone > 1 ? 's' : ''} cease to exist).`
         : `${label} → ${where}.`);
@@ -761,7 +767,7 @@ export function reduce(s0, a) {
       const bf = owner ? s.seats[owner].zones.battlefield : z.battlefield;
       for (let i = 0; i < a.n; i++) {
         const id = s.nextId++;
-        const c = s.cards[id] = mkCard(id, { ref: src.ref, name: src.name, type: 'token', creature: src.creature, cantAttack: src.cantAttack }, owner);
+        const c = s.cards[id] = mkCard(id, { ref: src.ref, name: src.name, type: 'token', creature: !!src.creature && !src.anim, cantAttack: src.cantAttack }, owner);
         if (a.dfc && src.flipped) c.flipped = true;
         arrive(s, c);
         bf.push(id);
@@ -777,15 +783,16 @@ export function reduce(s0, a) {
       if (a.of == null) {
         if (!c.copy) break;
         const was = c.name;
-        Object.assign(c, c.copy); delete c.copy;
+        calm(c); Object.assign(c, c.copy); delete c.copy;
         log(s, `${was} stops being a copy and is ${c.name} again.`);
         break;
       }
       const t = s.cards[a.of];
       if (!t || t.id === c.id || zoneOf(s, t.id) !== 'battlefield') break;
+      calm(c);
       if (!c.copy) c.copy = { ref: c.ref, name: c.name, creature: !!c.creature, spell: !!c.spell, cantAttack: !!c.cantAttack, flipped: !!c.flipped };
       const was = c.name;
-      Object.assign(c, { ref: t.ref, name: t.name, creature: !!t.creature, cantAttack: !!t.cantAttack, flipped: !!(a.dfc && t.flipped) });
+      Object.assign(c, { ref: t.ref, name: t.name, creature: !!t.creature && !t.anim, cantAttack: !!t.cantAttack, flipped: !!(a.dfc && t.flipped) });
       log(s, `${was} becomes a copy of ${t.name}.`);
       break;
     }
@@ -1021,6 +1028,22 @@ export function reduce(s0, a) {
       log(s, `${names(s, ids)}: ${a.word ? `${a.word[0].toUpperCase()}${a.word.slice(1)} is chosen` : 'nothing is chosen'}.`);
       break;
     }
+    case 'LEVEL': {
+      // A Class's level (c.level; 1 when there is none).
+      const ids = [...new Set(a.ids || [])].filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield' && (s.cards[id].level || 1) !== a.n);
+      if (!ids.length) break;
+      for (const id of ids) { if (a.n > 1) s.cards[id].level = a.n; else delete s.cards[id].level; }
+      log(s, `${names(s, ids)}: level ${a.n}.`);
+      break;
+    }
+    case 'ANIMATE': {
+      // A card that isn't printed as a creature becomes one: a crewed Vehicle (`eot`), a Spacecraft with enough counters. Or stops.
+      const ids = [...new Set(a.ids || [])].filter(id => { const c = s.cards[id]; return c && zoneOf(s, id) === 'battlefield' && (a.v ? !c.creature || (c.anim === 'eot' && !a.eot) : c.anim); });
+      if (!ids.length) break;
+      for (const id of ids) { const c = s.cards[id]; if (a.v) { c.creature = true; c.anim = a.eot ? 'eot' : true; } else calm(c); }
+      log(s, `${names(s, ids)} ${a.v ? 'becomes a creature' : 'stops being a creature'}${a.v && a.eot ? ' until end of turn' : ''}.`);
+      break;
+    }
     case 'PUMP': {
       // +N/+N and keywords until end of turn (c.eot), on top of what the card has had this turn.
       const ids = [...new Set(a.ids || [])].filter(id => s.cards[id] && zoneOf(s, id) === 'battlefield');
@@ -1096,7 +1119,7 @@ export function seatEntries(s, seat) {
   return Object.values(s.cards)
     .filter(c => !c.token && (c.orig !== undefined ? c.orig : c.owner) === seat)
     .sort((a, b) => a.id - b.id)
-    .map(c => { const o = c.copy || c; return { ref: o.ref, name: o.name, type: 'card', creature: !!o.creature, spell: !!o.spell, section: c.commander ? 'commander' : 'main' }; });
+    .map(c => { const o = c.copy || c; return { ref: o.ref, name: o.name, type: 'card', creature: !!o.creature && !o.anim, spell: !!o.spell, section: c.commander ? 'commander' : 'main' }; });
 }
 
 /** A rematch: the seats of `old` sit down at the fresh game `s` (from initState), each with the deck it

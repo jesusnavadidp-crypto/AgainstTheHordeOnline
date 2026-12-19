@@ -238,6 +238,30 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 - [x] Finish now is as quick in a room as offline: 100 triggers in about 0.1 s with 120 ms of lag.
 - [x] "Target player loses 1 life" doesn't ask when there's one opponent.
 
+## Wave 12: cards that level up (2026-12-19)
+
+- [x] Classes: level 1 as they enter, the next level in the card's menu, "when this Class becomes level N", a badge, and "Set level" by hand.
+- [x] "Level up" creatures: size and abilities of their level counters.
+- [x] Station (Spacecraft, Planets): tap a creature from the menu; a creature once it has enough counters.
+- [x] Crew: Vehicles couldn't attack at all. The menu offers who can be tapped for it. War Balloon and Phoenix Fleet Airship (Fire Nation) become creatures by themselves.
+- [ ] The Horde's Vehicles are crewed by the players, from the menu; nothing does it for them.
+
+## Wave 13: cycling (2026-12-19)
+
+- [x] A Cycle button on the enlarged hand card, with what it costs now; also in its menu, and C. Landcycling and the like too.
+- [x] "Whenever you cycle…", "cycle or discard", "for the first time each turn", "when you cycle this card". Gavi, Nest Warden: the first one each turn is free, and the second draw makes her token.
+- [x] A player who could cycle in response is asked to pass, as for any ability they can pay for.
+- [ ] "Cards with cycling in your graveyard" (Zenith Flare, Vile Manifestation) isn't counted.
+
+## Playtest feedback, 2026-12-19
+
+- [x] Bug: Delney, Streetwise Lookout didn't make Homunculus Horde trigger twice. "Triggers an additional time" wasn't read for any card; 31 of the 39 that say it work now.
+- [x] Phones: the cards weren't visible while choosing to keep or mulligan. The hand now shows whole, in two rows, with the board and piles hidden until you choose (the same when discarding at the end of turn).
+- [x] Small phones: your board was an 18px strip during play. Your piles stand in a column beside it, pile labels sit on the piles, and the bottom bar is two lines.
+- [ ] Phones on their side: still too little height for both boards (side by side would fit).
+- [x] No "N in hand · N in library" next to a board's name: the piles say it.
+- [ ] Not read yet: Echoes of Eternity, Cloud, Midgar Mercenary, Gandalf the White, The Masamune, Panoptic Projektor, Lwaxana Troi, Jabs, Valiant Emberkin.
+
 ## Noticed, not yet planned
 
 - Nothing right now.

@@ -1,7 +1,7 @@
 // The hand carousel (ui/handrules.js): the big card is picked from the cards' resting slots.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bigBox, handZone, slotAt } from '../horde/js/ui/handrules.js';
+import { bigBox, handRows, handZone, nudge, slotAt } from '../horde/js/ui/handrules.js';
 
 // n cards `w` wide whose left edges are `step` apart (a step under w: they overlap)
 const slots = (n, w, step, x0 = 100) => Array.from({ length: n }, (_, i) => ({ left: x0 + i * step, width: w }));
@@ -38,4 +38,22 @@ test('handZone: the row picks by slot, the enlarged card above it keeps, away is
 test('bigBox scales around the bottom centre and lifts 8px', () => {
   const b = bigBox({ left: 100, width: 80, top: 500, height: 100 }, 2);
   assert.deepEqual(b, { left: 60, right: 220, top: 592 - 200, bottom: 592 });
+});
+
+test('handRows: a phone shows the whole hand, in one row or two that fit', () => {
+  for (const [n, w, h] of [[7, 322, 320], [7, 322, 220], [7, 280, 227], [10, 322, 320], [3, 322, 320], [7, 780, 156]]) {
+    const cw = handRows(n, w, h), rows = Math.ceil(n / Math.floor((w + 8) / (cw + 8)));
+    assert.ok(rows <= 2 && rows * cw * 1.4 + (rows - 1) * 8 <= h + 1, `${n} cards in ${w} × ${h}`);
+  }
+  assert.ok(handRows(7, 322, 320) >= 70, 'big enough to recognise');
+  assert.ok(handRows(7, 780, 156) >= 95, 'on its side: one row');
+});
+
+test('nudge: the enlarged card stays inside the window', () => {
+  for (const cx of [40, 195, 350]) {
+    const at = cx + nudge(cx, 260, 390);
+    assert.ok(at - 130 >= 8 && at + 130 <= 382, `card at ${cx}`);
+  }
+  assert.equal(nudge(195, 260, 390), 0);
+  assert.equal(nudge(40, 400, 390), 155, 'wider than the window: centred');
 });

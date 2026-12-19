@@ -24,7 +24,7 @@ export function matchesSearch(db, c, query) {
   let parts = [shown.name || c?.name];
   if (!isFaceDown(db, c)) {
     const d = db[c?.ref];
-    parts = [...parts, shown.type, shown.text, ...(d?.back ? [...bits(d), ...bits(d.back)] : [])];
+    parts = [...parts, shown.type, shown.whole || shown.text, ...(d?.back ? [...bits(d), ...bits(d.back)] : [])];
   }
   const hay = norm(parts.filter(Boolean).join('\n'));
   return words.every(w => hay.includes(w));

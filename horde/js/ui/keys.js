@@ -15,6 +15,7 @@ import { cardKeyWorks, closesShownCard, isFlipKey, isTextEntry, keyStaysOnContro
 import { shuffleMine } from './mydeck.js';
 import { hideCard, showingCard } from './showcard.js';
 import { canBlock } from './blockrules.js';
+import { cycle, cycleItems } from './activate.js';
 import { clearSel, selIds } from './select.js';
 import { clickAction } from './clickrules.js';
 import { handCardFor } from './handhover.js';
@@ -89,6 +90,7 @@ function letterKey(k) {
       case 'd': if (ok) { mv('graveyard').then(afterResolve); return true; } break;
       case 's': if (ok) { dispatch({ t: 'MOVE', ids, to: 'graveyard', sac: true }); return true; } break;
       case 'e': if (ok) { mv('exile').then(afterResolve); return true; } break;
+      case 'c': if (ok && cycleItems(c).length) { cycle(id); return true; } break;
       case 'h': if (ok) { mv('hand'); return true; } break;
       case 'p': if (!ok) break;
         // From an area, P asks how (face up, transformed, face down), as a click does; P again plays it face up.

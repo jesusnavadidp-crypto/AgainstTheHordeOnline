@@ -2,14 +2,21 @@
 // pointer and the cards' resting slots), and says which card a click, drag, key or menu on the hand means.
 import { $ } from './dom.js';
 import { store } from './store.js';
-import { bigBox, handZone, slotAt } from './handrules.js';
+import { bigBox, handZone, nudge, slotAt } from './handrules.js';
 
 let ptr = null, hov = null, touch = false;
 function set(card) {
   if (card === hov) return;
   hov?.classList.remove('hov');
   hov = card;
-  card?.classList.add('hov');
+  if (!card) return;
+  // Touch: the big card of one at the edge would be cut off by the screen.
+  const row = $('#seat-hand'), o = card.offsetParent?.getBoundingClientRect() || { left: 0, top: 0 }, left = o.left + card.offsetLeft, hz = parseFloat(getComputedStyle(row).getPropertyValue('--hz')) || 2.6;
+  card.style.setProperty('--nudge', (touch ? Math.round(nudge(left + card.offsetWidth / 2, card.offsetWidth * hz, innerWidth)) : 0) + 'px');
+  // (And its name must not go under the top bar, when it grows from the upper of two rows.)
+  const top = bigBox({ left, width: card.offsetWidth, top: o.top + card.offsetTop, height: card.offsetHeight }, hz).top, bar = $('.topbar').offsetHeight + 8;
+  card.style.setProperty('--nudge-y', (touch ? Math.round(Math.max(0, bar - top)) : 0) + 'px');
+  card.classList.add('hov');
 }
 /** The enlarged hand card, if any. */
 export const hovCard = () => (hov?.isConnected && hov.classList.contains('hov') ? hov : null);

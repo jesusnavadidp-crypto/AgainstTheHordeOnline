@@ -1,7 +1,7 @@
 // A card's menu: every option for a card (or a selection) in each zone, and its submenus.
 import { db } from '../scryfall.js';
 import { KW_TOGGLES, blockersOf, isArea, kwForSide, kwName, seatOf, signedPT, survivorsTurn, zoneOf } from '../game.js';
-import { asksFor, attackTaps, autoLane, boostValues, canTurnOver, defender, isFaceDown, isWalker, kindsIn, kwOn, kwState, readBoosts } from '../rules.js';
+import { asksFor, attackTaps, autoLane, boostValues, canTurnOver, defender, isFaceDown, isWalker, kindsIn, kwOn, kwState, levelShown, readBoosts } from '../rules.js';
 import { COLOR_LETTER, describeBoost } from '../cardtext.js';
 import { allCopies } from '../copies.js';
 import { myDisplayName, mySeat, store } from './store.js';
@@ -13,7 +13,7 @@ import { showCard } from './showcard.js';
 import { chooseBlocker } from './blocking.js';
 import { playChoices } from './clickrules.js';
 import { cardAbilityItems } from './abilitymenu.js';
-import { activateItems } from './activate.js';
+import { activateItems, cycleItems } from './activate.js';
 import { areaTargets } from './droprules.js';
 import { runPlan } from './drag.js';
 import { selIds } from './select.js';
@@ -86,6 +86,8 @@ function buildItems(ids, zone, pile, many) {
     counters.push(counter('Add a counter', 1, 'generic', { hint: 'any kind' }));
     if (c.marks) counters.push(counter('Remove a counter', -1, 'generic'));
     out.push(...group('Counters', 'Counters', counters, { hint: countersHint(c) }));
+    const lv = levelShown(db, c);
+    if (lv?.kind === 'class') out.push(...group('Set level', `${c.name}: level`, Array.from({ length: lv.max }, (_, k) => ({ label: `Level ${k + 1}`, check: lv.now === k + 1, fn: () => dispatch({ t: 'LEVEL', ids: [...ids], n: k + 1 }) })), { hint: `now ${lv.now}` }));
     const abilities = [];
     if (c.creature) for (const kw of KW_TOGGLES) if (kwForSide(kw, c.owner, store.state)) abilities.push(abilityItem(ids, kw));
     if (!many) abilities.push(boostItem(ids));
@@ -128,6 +130,7 @@ function buildItems(ids, zone, pile, many) {
     if (isArea(zone)) out.push(...playItems(c, k => ids.slice(0, k)));
     else out.push(I(c.owner ? (isSpell(c) ? 'Cast it' : ['hand', 'command', 'library'].includes(zone) ? 'Play it' : 'Put onto the battlefield')
       : isSpell(c) ? 'Cast it now' : 'Put onto the battlefield', k => castIds(ids.slice(0, k))));
+    if (zone === 'hand' && !many) out.push(...cycleItems(c));
     if (zone !== 'hand') out.push(I(c.owner ? 'Put into hand' : "Put into Horde's hand", mv('hand')));
     if (zone !== 'graveyard') out.push(I(zone === 'hand' ? 'Discard' : 'Put into graveyard', mv('graveyard'), { danger: zone === 'hand' }));
     if (zone !== 'exile') out.push(I('Exile', mv('exile')));
