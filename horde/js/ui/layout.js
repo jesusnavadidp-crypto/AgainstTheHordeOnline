@@ -3,6 +3,7 @@ import { $ } from './dom.js';
 import { store } from './store.js';
 import { renderAll } from './render.js';
 import { refreshHand } from './handhover.js';
+import { handRows } from './handrules.js';
 import { RATIO, flowNeed, lanesNeed, largest, mostPiles, perLine, spreadIn } from '../stacks.js';
 
 /* =================== view size preferences =================== */
@@ -124,11 +125,10 @@ export function fitBoards() {
   $('#attack-lane').style.setProperty('--cw', attackCw() + 'px');      // first: it changes the room left above it
   fitFlow([$('#bf-creatures'), $('#bf-other')], sz.horde[0], hordeMax());
   if (split) {
-    fitLanes(sz.seat[0], sz.seat[2]);
+    fitLanes(phone ? 34 : sz.seat[0], sz.seat[2]);
     // Your piles stand in a column beside the board, as big as its height allows.
     const piles = $('#dock-piles'), n = piles.children.length;
-    if (phone) piles.style.removeProperty('--cw');
-    else if (n) piles.style.setProperty('--cw', Math.max(34, Math.min(96, Math.floor(($('.dock-body').clientHeight - (n - 1) * 8 - 4) / n / 1.4))) + 'px');
+    if (n) piles.style.setProperty('--cw', Math.max(phone ? 26 : 34, Math.min(phone ? 40 : 96, Math.floor(($('.dock-body').clientHeight - (n - 1) * 8 - 4) / n / 1.4))) + 'px');
   }
   fitHand();
 }
@@ -137,8 +137,11 @@ const HAND_ZOOM = { s: 210, m: 260, l: 320 };
 function fitHand() {
   const row = $('#seat-hand'), n = row.children.length;
   if (!n) return;
+  // A phone, choosing from the hand (keep or mulligan, discard): all of them, as big as they fit (the styles for .hand-choice go with it).
+  const big = matchMedia('(max-width: 760px), (max-height: 500px)').matches && document.body.classList.contains('hand-choice') ? handRows(n, row.clientWidth - 16, innerHeight * (innerWidth > innerHeight ? 0.3 : 0.4)) : 0;
+  big ? row.style.setProperty('--cw', big + 'px') : row.style.removeProperty('--cw');
   const cw = row.children[0].offsetWidth || 80, W = row.clientWidth - 16;
-  const ov = n > 1 ? Math.min(8, Math.max(-cw * 0.72, (W - n * cw) / (n - 1))) : 0;
+  const ov = n > 1 && !big ? Math.min(8, Math.max(-cw * 0.72, (W - n * cw) / (n - 1))) : 0;
   row.style.setProperty('--ov', ov + 'px');
   const hz = Math.max(1.3, (HAND_ZOOM[viewPref.zoom] || 260) / cw);
   row.style.setProperty('--hz', hz.toFixed(2));
@@ -150,7 +153,7 @@ function fitHand() {
 // areas (areas.js). Each lane wraps.
 function seatSpace() {
   const box = $('.dock-board'), areas = $('#seat-areas');
-  const side = areas?.offsetParent && innerWidth > 760 ? { w: areas.offsetWidth + 14, h: areas.offsetHeight } : { w: 0, h: 0 };
+  const side = areas?.offsetParent && (innerWidth > 760 || !areas.querySelector('.area')) ? { w: areas.offsetWidth + 14, h: areas.offsetHeight } : { w: 0, h: 0 };
   return { W: box.clientWidth - 40, H: (box.clientHeight - 18) * 0.97, side };
 }
 function fitLanes(min, max) {

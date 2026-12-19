@@ -1,9 +1,10 @@
 // Board renderer. Cards are keyed DOM elements that persist between renders;
 // every move between zones is animated with FLIP (First-Last-Invert-Play).
 import { PILES, areasOf, boardZones, survivorsTurn } from './game.js';
-import { defender, face, autoLane, isFaceDown, isWalker, kwOn, power, ptBonus, showsSick, survivorCanAttack } from './rules.js';
+import { defender, face, autoLane, isFaceDown, isWalker, kwOn, marksText, power, ptBonus, showsSick, survivorCanAttack } from './rules.js';
 import { chunks } from './stacks.js';
 import { topOf } from './stack.js';
+import { cyclings } from './cycling.js';
 import { familyKey, inPlace, stackKey } from './copies.js';
 
 const els = new Map();          // entity key -> element
@@ -172,7 +173,7 @@ function update(el, e, s, db) {
   const loy = el.querySelector('.loy');
   const base = parseInt(d?.loyalty);
   loy.textContent = isWalker(db, c) && onBattlefield(s, c) ? String((isNaN(base) ? 0 : base) + (c.loy || 0)) : '';
-  el.querySelector('.mk').textContent = c.marks ? '◆ ' + c.marks : '';
+  el.querySelector('.mk').textContent = onBattlefield(s, c) ? marksText(db, c) : c.marks ? '◆ ' + c.marks : '';
 
   // contextual action buttons on the card
   let acts = '';
@@ -188,6 +189,9 @@ function update(el, e, s, db) {
     const ready = survivorCanAttack(s, db, c);
     if (c.attacking) acts = `<button class="act danger" data-act="s-attack">Attacking ✕</button>`;
     else if (ready) acts = `<button class="act" data-act="s-attack">${n > 1 ? 'Attack 1' : 'Attack'}</button>`;
+  } else if (e.cont === 'seat-hand') {                     // shown on the enlarged card
+    const x = cyclings(s, db, view.me, c)[0];
+    if (x) acts = `<button class="act" data-act="cycle" title="Discard it: ${esc(x.effect)}">${x.name === 'Cycling' ? 'Cycle' : x.name} · ${esc(x.cost)}</button>`;
   } else if (c.blocking && (seatBoard || e.cont === 'bf-creatures')) {
     acts = `<span class="act tag">Blocking ${esc(s.cards[c.blocking]?.name || '')}</span>`;
   }

@@ -3,7 +3,7 @@ import { reduce } from '../game.js';
 import { validAction } from '../actions.js';
 import { stampLog } from '../stamp.js';
 import { db } from '../scryfall.js';
-import { choices, entersTapped, entersTappedWhen, lore, settleBoard } from '../rules.js';
+import { animated, choices, entersTapped, entersTappedWhen, lore, settleBoard } from '../rules.js';
 import { toast } from './fx.js';
 import { SAVE, store } from './store.js';
 import { pending } from './room.js';
@@ -101,6 +101,7 @@ async function settle(r, a, byHand) {
   }
   const sagas = lore(r.before, r.after, db);
   if (sagas.length) await send({ t: 'COUNTER', ids: sagas, d: 1, kind: 'generic' });
+  for (const x of animated(store.state, db)) await send({ t: 'ANIMATE', ...x });
   let before = r.before;
   for (let round = 0; round < 20 && store.state; round++) {
     const cur = store.state;

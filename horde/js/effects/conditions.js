@@ -12,6 +12,7 @@ const CONDITIONS = [
   // Yours: the one you brought, not one you took. The Horde has none.
   [/^you control your commander$/, (m, { s, item, zs }) => zs.battlefield.some(id => { const c = s.cards[id]; return !!c?.commander && !!item.owner && (c.orig !== undefined ? c.orig : c.owner) === item.owner; })],
   [/^you control a commander$/, (m, { s, zs }) => zs.battlefield.some(id => !!s.cards[id]?.commander)],
+  [new RegExp(`^you control ${N} or more permanents named (.+)$`), (m, { s, zs, src }) => least(zs.battlefield.filter(id => s.cards[id]?.name.toLowerCase() === (m[2] === '~' ? src?.name.toLowerCase() : m[2])).length, m[1])],
   [new RegExp(`^you control ${N} or (more|fewer) (.+)$`), (m, k) => least(k.n(`the number of ${m[3]} you control`), m[1], m[2] === 'fewer')],
   [/^you (?:control no|don't control an?|don't control any) (.+)$/, (m, k) => { const v = k.n(`the number of ${m[1]} you control`); return v === null ? null : !v; }],
   [/^you control (an?|another) (.+)$/, (m, k) => { const v = k.n(`the number of ${m[1] === 'another' ? 'other ' : ''}${m[2]} you control`); return v === null ? null : v > 0; }],

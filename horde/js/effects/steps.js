@@ -164,7 +164,7 @@ function planMove({ s, db, item, step, r, act }) {
 }
 const child = (item, step) => {
   const of = step.them === 'made' ? item.made || [] : step.them === 'on' ? item.on || [] : item.of;
-  return { ref: item.ref, name: item.name, ...(item.flipped && { flipped: true }), ...(item.owner && { owner: item.owner }), when: item.when, i: item.i, srcs: item.srcs, ...(of && { of: of.slice(0, 500) }), ...(item.amt && { amt: item.amt }), ...(item.who !== undefined && { who: item.who }), ...(item.roll && { roll: item.roll }), text: step.text };
+  return { ref: item.ref, name: item.name, ...(item.flipped && { flipped: true }), ...(item.owner && { owner: item.owner }), when: item.when, i: item.i, srcs: item.srcs, ...(item.level && { level: item.level }), ...(item.marks && { marks: item.marks }), ...(of && { of: of.slice(0, 500) }), ...(item.amt && { amt: item.amt }), ...(item.who !== undefined && { who: item.who }), ...(item.roll && { roll: item.roll }), text: step.text };
 };
 /** Every kind of step: `plan(k)` says what it does now: it sets k.r (label, n, edit, guess, missing) and adds ordinary actions to
  * k.act. `k`: { s, db, item, step, n, times, owner, seat, r, act } and the helpers of plan1. `chosen`: its verb when a player picks
@@ -283,6 +283,16 @@ export const STEPS = {
     r.n = ids.length;
     r.label = `Return ${describe(s, item, 'of', ids)} to the battlefield${step.tapped ? ' tapped' : ''}`;
     if (ids.length) act.push({ t: 'MOVE', ids, to: 'battlefield' }, ...(step.tapped ? [{ t: 'TAP', ids, v: true }] : []));
+  } },
+  level: { plan({ s, db, item, step, r, act }) {
+    const ids = targets(s, db, item, 'self');
+    r.label = `${item.name} becomes level ${step.n}`;
+    if (ids.length) act.push({ t: 'LEVEL', ids, n: step.n });
+  } },
+  animate: { plan({ s, db, item, r, act }) {
+    const ids = targets(s, db, item, 'self');
+    r.label = `${item.name} becomes a creature until end of turn`;
+    if (ids.length) act.push({ t: 'ANIMATE', ids, v: true, eot: true });
   } },
   // Triggers this effect makes (read.js `later`): one waits in the state for its step, the other goes on the stack after this.
   delay: { plan({ item, step, r, act }) {

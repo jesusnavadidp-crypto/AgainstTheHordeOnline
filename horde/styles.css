@@ -142,6 +142,11 @@ body.horde-blocks #bf-creatures .card:not(.can-pick, .facedown) .face.front { fi
 .acts { position: absolute; left: 50%; bottom: -24px; transform: translateX(-50%); display: flex; gap: 4px; z-index: 3; }
 .act { border: 1px solid rgba(255,255,255,.2); background: #10141c; border-radius: 6px; padding: 3px 7px; font-size: 11px; font-weight: 600; white-space: nowrap; transition: .15s; }
 .act:hover { background: #1b2230; }
+/* a hand card's own button (Cycle), on the enlarged one */
+#seat-hand .card .acts { display: none; bottom: 14px; }
+#seat-hand .card.hov .acts { display: flex; }
+#seat-hand .act { padding: 6px 12px; font-size: 12.5px; border-color: var(--gold); background: var(--bg0); color: var(--gold2); }
+body:is(.mull-picking, .discarding, .dragging) #seat-hand .acts { display: none; }
 .act.danger { border-color: rgba(216,71,61,.6); color: #ffb3aa; }
 .act.primary { background: var(--gold); color: #1b1407; border-color: var(--gold); }
 
@@ -643,7 +648,6 @@ body.dragging .dock.mine .seat-hand-wrap:not(:has(.has-cards))::before { content
 
 @media (max-width: 760px) {
   .dock { padding: 6px 12px 8px; max-height: 46vh; --cw: 52px; }
-  .dock-body { grid-template-columns: 1fr; gap: 8px; }
   .dock-piles { --cw: 36px; }
   .seat-tab small { display: none; }
 }
@@ -782,7 +786,7 @@ body.dock-compact .dock-body { grid-template-columns: minmax(0, 1fr); }
 #seat-hand .card .tilt { transform-origin: 50% 100%; }
 /* the big card is the one JS marks .hov (handhover.js), picked from the cards' resting slots: :hover would follow the moving cards */
 #seat-hand .card.hov { z-index: 20; }
-#seat-hand .card.hov .tilt { transform: translateY(-8px) scale(var(--hz, 2.6)); }
+#seat-hand .card.hov .tilt { transform: translate(var(--nudge, 0px), calc(var(--nudge-y, 0px) - 8px)) scale(var(--hz, 2.6)); }
 #seat-hand .card.hov .face.front { box-shadow: 0 0 0 1px var(--gold), 0 18px 50px rgba(0,0,0,.85); }
 
 /* Auras and Equipment tucked behind the card they're attached to, their name bar showing */
@@ -800,16 +804,13 @@ body.dock-compact .dock-body { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 760px) {
   .topbar { overflow-x: auto; }
   .top-dmg .life-label, .top-dmg .sub { display: none; }
-  .dock-piles { flex-direction: row; }
-  .dock-body { grid-template-columns: 1fr; }
+  .dock-body { gap: 8px; }
 }
 /* your piles: label sits inside the pile, so the column fits four big piles */
-@media (min-width: 761px) {
-  .dock-piles .pile { position: relative; }
-  .dock-piles .pile-label { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; width: auto; padding: 10px 5px 3px; border-radius: 0 0 var(--radius) var(--radius);
-    background: linear-gradient(transparent, rgba(0,0,0,.85) 45%); color: #e9e4d8; font-size: 10px; pointer-events: none; }
-  .dock-piles .pile.empty .pile-top { border: 1px dashed rgba(255,255,255,.14); }
-}
+.dock-piles .pile { position: relative; }
+.dock-piles .pile-label { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; width: auto; padding: 10px 5px 3px; border-radius: 0 0 var(--radius) var(--radius);
+  background: linear-gradient(transparent, rgba(0,0,0,.85) 45%); color: #e9e4d8; font-size: 10px; pointer-events: none; }
+.dock-piles .pile.empty .pile-top { border: 1px dashed rgba(255,255,255,.14); }
 /* two lanes: creatures across the top; lands | other permanents below. Lane names run down the left edge. */
 .dock-board { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-rows: min-content; align-content: start; gap: 6px 14px !important; padding: 6px 10px 10px; }
 .dock-board .lane { padding: 4px 0 4px 18px; border-top: none; border-radius: 10px; background: rgba(255,255,255,.018); min-height: 40px; }
@@ -823,7 +824,8 @@ body.split .seat-hand-wrap { --cw: clamp(44px, 6.4vh, 84px); }
 .card.attached .face.front { box-shadow: 0 0 0 1px rgba(217,180,91,.55), 0 4px 10px rgba(0,0,0,.6); }
 #seat-hand { gap: 0; }
 @media (max-width: 760px) {
-  .dock-piles .pile-label { flex-direction: column; align-items: center; width: var(--cw); gap: 0; font-size: 10px; }
+  .dock-piles .pile-label { flex-direction: column; align-items: center; padding: 8px 0 2px; gap: 0; font-size: 8px; line-height: 1.2; }
+  .dock-piles .pile-label b { font-size: 12px; }
 }
 
 /* ---------- round 4: counters, transform, commanders, mulligan, hand carousel ---------- */
@@ -863,6 +865,61 @@ body.mull-picking #seat-hand .card { cursor: pointer; }
 #seat-hand .card.picked::after { content: var(--pick, 'Bottom'); position: absolute; left: 50%; top: -30px; transform: translateX(-50%); font-size: 10px; font-weight: 700;
   background: var(--blood2); color: #fff; border-radius: 6px; padding: 1px 6px; }
 body.discarding #seat-hand .card.picked::after { --pick: 'Discard'; }
+
+/* phones held upright: what isn't cards takes as little height as it can, so your board and the Horde's both have room */
+@media (max-width: 760px) {
+  body.split { grid-template-rows: 48px minmax(0, 1fr) minmax(0, 1.2fr) auto; }
+  .rail { --cw: 44px; padding: 6px 8px; }
+  .rail > .pile { position: relative; }
+  .rail > .pile .pile-label { position: absolute; inset: auto 0 2px; margin: 0; gap: 0; font-size: 9px; line-height: 1.2; pointer-events: none; text-shadow: 0 1px 3px var(--bg0), 0 0 6px var(--bg0); }
+  .rail > .pile .pile-label b { font-size: 13px; }
+  /* the life total stands on the seam: no card ends under it; and the Horde's empty hand makes room for its attack */
+  body.split .board { padding: 6px 16px 22px; gap: 6px; }
+  body.phase-combat:not(.dragging) .hand-wrap:not(:has(.has-cards)):not(:has(.area)) { display: none; }
+  body.split .attack-zone { padding: 4px 6px; }
+  .attack-zone .lane-label { display: none; }                 /* the red frame says it */
+  #attack-lane .acts { gap: 3px; }
+  #attack-lane .act { padding: 5px 4px; font-size: 10.5px; }
+  body .attack-zone #attack-lane { column-gap: 36px; }        /* each one's Block and Kill clear of the next one's */
+  /* the bottom bar: the steps, then the main button beside your creatures' bonus */
+  .hud { gap: 6px 8px; padding: 6px 12px 8px; align-items: center; }
+  .hud-center, .hud-row { display: contents; }
+  .hud-life { display: none; }
+  .phasebar, .block-bar, .combat-tools { flex: 1 0 100%; box-sizing: border-box; }
+  .phasebar { justify-content: space-between; }
+  .pb-label { white-space: nowrap; }
+  .pb-steps li:not(.pb-marker):not(:last-child)::after { width: 7px; }
+  .hud .primary { flex: 1 1 130px; width: auto; min-height: 44px; padding: 6px 10px; font-size: 14px; line-height: 1.15; }
+  .hud-dmg { margin: 0; }
+  .my-mod { gap: 2px; padding: 3px 5px; }
+  .my-mod .mm { margin-left: 0; }
+  .my-mod b { min-width: 2.1em; }
+  .my-mod .step { width: 26px; height: 26px; }
+  /* "+ New area" stands beside the lands; areas you made keep a line of their own */
+  .dock-board { padding: 4px 6px; }
+  body .dock-board .lane-oth::before { content: 'Other'; }
+  /* a commander's deaths take the title's place, without the name when there's only one */
+  .dock-head { gap: 4px 8px; }
+  .seat-tab b span { display: none; }
+  body.split .seat-tab { padding: 4px 9px; }
+  .dock-head:has(.cd) .seat-title, .cmd-deaths .cd:only-child .nm { display: none; }
+  .cmd-deaths { flex: 0 1 auto; gap: 4px; }
+  .cmd-deaths:empty { display: none; }
+  .cmd-deaths .cd { padding-left: 6px; gap: 3px; }
+  .cmd-deaths .nm { max-width: 70px; }
+  .dock-board .lane-row:not(:has(.area)) { flex-wrap: nowrap; }
+  .dock-board .lane-row:not(:has(.area)) > .areas { flex: 0 0 auto; }
+  body:not(.dragging) .dock-board .area-new { min-height: 100%; }
+}
+
+/* phones: the hand comes first while choosing from it (keep or mulligan, discard); your board and piles come back after */
+@media (max-width: 760px), (max-height: 500px) {
+  body.hand-choice.split { grid-template-rows: 48px minmax(0, 1fr) auto auto; }
+  body.hand-choice :is(.dock-piles, .dock-board, .dock-tools) { display: none !important; }
+  body.hand-choice .dock-body { grid-template-columns: minmax(0, 1fr); }
+  body.hand-choice #seat-hand { flex-wrap: wrap; gap: 8px; }
+  body.hand-choice #seat-hand .card .tilt { --push: 0px; }
+}
 
 /* hand carousel: the hovered card grows, the others slide aside */
 #seat-hand .card .tilt { transition: transform .28s var(--ease); }

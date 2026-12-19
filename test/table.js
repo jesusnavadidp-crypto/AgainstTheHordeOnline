@@ -3,7 +3,7 @@
 import { reduce } from '../horde/js/game.js';
 import { validAction } from '../horde/js/actions.js';
 import { replaceTokens } from '../horde/js/replace.js';
-import { settleBoard } from '../horde/js/rules.js';
+import { animated, settleBoard } from '../horde/js/rules.js';
 import { eventsOf, nextStep, planLine, setOff } from '../horde/js/effects.js';
 import { topOf } from '../horde/js/stack.js';
 
@@ -13,6 +13,7 @@ export function act(s, db, a, send = () => {}) {
   const change = x => (x.acts ? { ...x, acts: x.acts.map(change) } : replaceTokens(s, db, x).a);
   a = change(a);
   const steps = eventsOf(s, s = go(s, a), a);
+  if (steps.length) for (const x of animated(s, db)) { const before = s, y = { t: 'ANIMATE', ...x }; s = go(s, y); steps.push({ before, after: s, a: y }); }
   for (let before = steps[0]?.before; before;) {
     const { die } = settleBoard(before, s, db);
     if (!die.length) break;

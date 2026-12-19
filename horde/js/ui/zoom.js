@@ -2,7 +2,7 @@
 import { db } from '../scryfall.js';
 import { KW_TOGGLES, kwForSide, kwName, zoneOf, signedPT } from '../game.js';
 import { esc } from '../view.js';
-import { bonusParts, defender, face, givenBy, hasKw, isFaceDown, isWalker, kwState, peekFace, power, showsSick } from '../rules.js';
+import { bonusParts, defender, face, givenBy, hasKw, isFaceDown, isWalker, kwState, levelShown, marksText, peekFace, power, showsSick } from '../rules.js';
 import { describeBoost } from '../cardtext.js';
 import { kwSource } from './cardmenu.js';
 import { $ } from './dom.js';
@@ -57,9 +57,10 @@ export function showZoom(t) {
   if (db[c.ref]?.back) tags.push(`<span class="tag hot">Double-faced · F to transform${c.flipped ? ' back' : ''}</span>`);
   else if (down) tags.push('<span class="tag hot">Face down: plays as a 2/2 with no name or abilities · F to turn face up</span>');
   if (isWalker(db, c) && zone === 'battlefield') tags.push(`<span class="tag hot">Loyalty ${(parseInt(d.loyalty) || 0) + (c.loy || 0)}</span>`);
-  if (c.marks) tags.push(`<span class="tag">${c.marks} counter${c.marks > 1 ? 's' : ''}</span>`);
+  if (zone === 'battlefield' && levelShown(db, c)) tags.push(`<span class="tag hot">${marksText(db, c)}</span>`);
+  else if (c.marks) tags.push(`<span class="tag">${c.marks} counter${c.marks > 1 ? 's' : ''}</span>`);
   if (c.commander && c.deaths) tags.push(`<span class="tag">Died ${c.deaths}×</span>`);
-  z.querySelector('.zoom-info').innerHTML = `<h4>${esc(p.name || c.name)} <span class="t">${esc(p.cost || '')}</span></h4><div class="t">${esc(p.type || '')}</div>${p.text ? `<div class="o">${esc(p.text)}</div>` : ''}<div class="tags">${tags.join('')}</div>`;
+  z.querySelector('.zoom-info').innerHTML = `<h4>${esc(p.name || c.name)} <span class="t">${esc(p.cost || '')}</span></h4><div class="t">${esc(p.type || '')}</div>${p.text ? `<div class="o">${esc(p.whole || p.text)}</div>` : ''}<div class="tags">${tags.join('')}</div>`;
   const r = t.getBoundingClientRect();
   z.classList.toggle('left', r.left + r.width / 2 > innerWidth * 0.58);
   z.classList.add('on');

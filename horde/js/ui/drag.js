@@ -230,7 +230,9 @@ document.addEventListener('pointerup', e => {
     }
     // Left click: the card's main action, after the double-click window (a double click shows the card full screen instead).
     const x = e.clientX, y = e.clientY;
-    cardClick(card._ids[0], x, y, () => cardMainAction(card, x, y));
+    // On a phone a tap is also how you read a card: it doesn't play one from a hand you haven't kept yet.
+    const reading = e.pointerType === 'touch' && card.parentElement?.id === 'seat-hand' && document.body.classList.contains('hand-choice');
+    cardClick(card._ids[0], x, y, () => reading || cardMainAction(card, x, y));
     return;
   }
   // What's under the pointer, measured while the board still has its "dragging" layout

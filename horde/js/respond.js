@@ -6,6 +6,7 @@ import { parseGroup, select } from './effects/groups.js';
 import { NUMW } from './effects/words.js';
 import { readActivated } from './activated.js';
 import { started } from './stack.js';
+import { cyclings } from './cycling.js';
 
 const lines = text => (text || '').replace(/\s*\([^)]*\)/g, '').split('\n').map(l => l.trim()).filter(Boolean);
 // The mana in a cost: "{2}{U}" is 3, "{X}" and "{T}" nothing.
@@ -41,7 +42,10 @@ export function responses(s, db, id) {
     const free = /without paying (?:its|this spell's) mana cost|rather than pay/i.test(text), less = /\bconvoke\b|\bdelve\b|\baffinity\b|\bimprovise\b|\bcosts? \{\d+\} less\b/i.test(text);
     if (free || have >= (less ? 1 : d.cmc || 0) + more) out.add(c.name);
   };
-  for (const x of zs.hand) cast(s.cards[x]);
+  for (const x of zs.hand) {
+    cast(s.cards[x]);
+    if (cyclings(s, db, id, s.cards[x]).some(y => manaOf(y.mana) <= have)) out.add(`${s.cards[x].name} (cycle)`);
+  }
   for (const x of zs.command) cast(s.cards[x], 2 * (s.cards[x].deaths || 0));
   for (const a of areasOf(s, id)) for (const x of zs[a.key] || []) cast(s.cards[x]);
   for (const c of board) for (const a of abilities(db, c)) {

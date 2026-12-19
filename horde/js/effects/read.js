@@ -127,6 +127,8 @@ const PATTERNS = [
   [new RegExp(`^draws? ${AMT} cards?$`, 'i'), (m, ctx, who) => { const v = amount(m[1], ctx); return v === undefined ? null : ok({ do: 'draw', who, n: v }); }, true],
   [/^draws? cards equal to (.+)$/i, (m, ctx, who) => ok({ do: 'draw', who, n: { x: m[1].toLowerCase() } }), true],
   [new RegExp(`^mills? ${AMT} cards?$`, 'i'), (m, ctx, who) => { const v = amount(m[1], ctx); return v === undefined ? null : ok({ do: 'mill', who, n: v }); }, true],
+  [/^~ becomes level (\d+)$/i, m => ok({ do: 'level', n: +m[1] }), false],
+  [/^~ becomes an? (?:artifact )?creature until end of turn$/i, () => ok({ do: 'animate' }), false],
   [new RegExp(`^put ${AMT} (\\+1/\\+1|-1/-1|[a-z]+) counters? on (.+)$`, 'i'), (m, ctx) => {
     const v = amount(m[1], ctx), kind = m[2].toLowerCase(), on = onWhat(m[3], ctx);
     if (v === undefined || !on || NOT_COUNTERS.includes(kind)) return null;

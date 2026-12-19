@@ -3,6 +3,7 @@
 // Reading the text itself: cardtext.js. Combat: combat.js.
 import { homeOf, seatOf, survivorSick, survivorsTurn, zoneOf } from './game.js';
 import { COLOR_LETTER, NO_BOOSTS, boosts, entersTappedIf, entersTappedRules, starValues, selfEntersTapped, handLimits, kwGrants, ownKeywords } from './cardtext.js';
+import { atLevel, charged, levelOf } from './levels.js';
 import { count } from './effects/amounts.js';
 import { holds } from './effects/conditions.js';
 
@@ -18,8 +19,10 @@ export const isSpellCard = (db, c) => !!c && !isFaceDown(db, c) && !!(db[c.ref]?
 /** Whether a card can be turned over in this zone: a double-faced card anywhere, any other card on the battlefield or in a hand. */
 export const canTurnOver = (db, c, zone) => !!c && (!!db[c.ref]?.back || zone === 'battlefield' || zone === 'hand');
 
-// The face a card shows: the back of a double-faced card once it has transformed, or nothing at all face down.
-export function face(db, c) {
+// The face a card shows: the back of a double-faced card once it has transformed, or nothing at all face down. `printed`: as it is on
+// the card; `face`: as it is now, at its level (levels.js).
+export const face = (db, c) => atLevel(printed(db, c), c);
+export function printed(db, c) {
   const d = db[c?.ref] || {};
   if (!d.back) return c?.flipped ? FACE_DOWN : d;
   return c?.flipped ? { ...d, ...d.back } : { ...d, name: d.name.split(' // ')[0] };
@@ -331,6 +334,32 @@ export function entersTapped(prev, s, db) {
     if (by !== null) out.set(by, [...out.get(by) || [], id]);
   }
   return out;
+}
+
+/** A card's level or station, for its badge and menu (levels.js levelOf), or null. */
+export const levelShown = (db, c) => (isFaceDown(db, c) ? null : levelOf(printed(db, c), c));
+/** Its badge for any-kind counters and levels: "Level 2", "◆ 5/7", "◆ 3". */
+export function marksText(db, c) {
+  const l = levelShown(db, c);
+  if (l?.kind === 'class') return [`Level ${l.now}`, c.marks ? '◆ ' + c.marks : ''].filter(Boolean).join(' · ');
+  return l ? `◆ ${l.now}${l.next ? '/' + l.next : ''}` : c.marks ? '◆ ' + c.marks : '';
+}
+// "As long as this Vehicle has three or more fire counters on it, it's an artifact creature": the words of the condition, or null.
+const CREATURE_WHILE = /^As long as (.+), (?:it's|it is|this [a-z]+ is) an? (?:artifact )?creature\b/im;
+const creatureWhile = f => (f.text || '').replace(/[’‘]/g, "'").match(CREATURE_WHILE)?.[1].replace(/\bthis (?:vehicle|artifact|permanent|enchantment|land)\b/gi, '~').toLowerCase() ?? null;
+// Whether a card that isn't printed as a creature is one now: undefined when it has nothing that says so, or the table can't tell.
+function creatureNow(s, db, c) {
+  const f = printed(db, c), cond = creatureWhile(f);
+  return charged(f, c) ?? (cond ? ask(c, cond, item => holds(s, db, item, cond), null) ?? undefined : undefined);
+}
+/** Those that become creatures, or stop being ones, as the table is now: Station cards, and "as long as…": [{ ids, v }] for ANIMATE. */
+export function animated(s, db) {
+  const on = [], off = [];
+  for (const zs of sidesOf(s)) for (const id of zs.battlefield) {
+    const c = s.cards[id], now = c && !isFaceDown(db, c) ? creatureNow(s, db, c) : undefined;
+    if (now === true && (!c.creature || c.anim === 'eot')) on.push(id); else if (now === false && c.anim === true) off.push(id);
+  }
+  return [[on, true], [off, false]].filter(([ids]) => ids.length).map(([ids, v]) => ({ ids, v }));
 }
 
 /* ---------- Sagas ---------- */

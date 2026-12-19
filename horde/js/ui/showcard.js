@@ -2,7 +2,7 @@
 // everything else blurred. Any click or Esc closes it. Only on this screen: nothing goes to the room.
 import { db } from '../scryfall.js';
 import { zoneOf } from '../game.js';
-import { isFaceDown, isWalker, power } from '../rules.js';
+import { isFaceDown, isWalker, levelShown, marksText, power } from '../rules.js';
 import { esc } from '../view.js';
 import { $ } from './dom.js';
 import { store } from './store.js';
@@ -37,7 +37,8 @@ export function showCard(id) {
   if (bf && c.creature && !isWalker(db, c)) { const { p, t } = power(s, db, c); tags.push(`<span class="sc-tag hot">${p}/${t}</span>`); }
   if (bf && isWalker(db, c)) tags.push(`<span class="sc-tag hot">Loyalty ${(parseInt(faces[0].loyalty) || 0) + (c.loy || 0)}</span>`);
   if (c.counters) { const k = (c.counters > 0 ? '+' : '') + c.counters; tags.push(`<span class="sc-tag">${k}/${k} counters</span>`); }
-  if (c.marks) tags.push(`<span class="sc-tag">◆ ${c.marks} counter${c.marks > 1 ? 's' : ''}</span>`);
+  if (bf && levelShown(db, c)) tags.push(`<span class="sc-tag hot">${marksText(db, c)}</span>`);
+  else if (c.marks) tags.push(`<span class="sc-tag">◆ ${c.marks} counter${c.marks > 1 ? 's' : ''}</span>`);
   if (bf && c.tapped) tags.push('<span class="sc-tag">Tapped</span>');
   if (c.token) tags.push('<span class="sc-tag">Token</span>');
   if (c.copy) tags.push(`<span class="sc-tag hot">Copy · really ${esc(c.copy.name)}</span>`);
