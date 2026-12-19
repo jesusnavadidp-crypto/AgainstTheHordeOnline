@@ -54,6 +54,9 @@ function plan(s, db, item, choice) {
   return line;
 }
 const forced = p => !p.upTo && p.need === p.pool.length;
+// "Target player loses 1 life" with one opponent: nobody would aim it elsewhere. "Target player draws two cards" is for the player to say.
+const HURTS = ['discard', 'mill', 'damage', 'poison', 'sacrifice'];
+const obvious = line => line.aim.chosen !== undefined && line.steps.every(st => !st.aim || HURTS.includes(st.do) || (st.do === 'life' && st.n < 0));
 /** Whether there is nothing (more) to choose and nothing the table isn't sure of: it can resolve by itself. */
-export const automatic = (line, item) => !!line.gone || (!!line.trig && (started(item) || (!line.modal && !line.check && !(line.aim?.options.length > 1)))
+export const automatic = (line, item) => !!line.gone || (!!line.trig && (started(item) || (!line.modal && !line.check && (!(line.aim?.options.length > 1) || obvious(line))))
   && line.plans.slice(item.at).every(p => (!p.ask || p.ask.die) && !p.guess && (!p.pick || forced(p.pick))));

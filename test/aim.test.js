@@ -107,3 +107,14 @@ test('Second Harvest copies each token once, and not what is not a token', () =>
   assert.equal(idsOf(many, 'Saproling').length, 260, 'a big board too');
   assert.equal(readEffects("create a token that's a copy of target creature you control, except it has haste.").check, true);
 });
+
+test('"target player loses 1 life" needs nobody while there is one opponent to aim it at', () => {
+  const one = seat(skipSetup(game(Array.from({ length: 8 }, () => card('X')))), 's1', 'Ann');
+  const dies = s0 => { const s = make(make(s0, 'artist'), 'saproling'); return act(s, DB, { t: 'MOVE', ids: [idOf(s, 'Saproling')], to: 'graveyard' }); };
+  const s = dies(one), two = dies(table());
+  assert.equal(topOf(s).name, 'Blood Artist');
+  assert.equal(automatic(planLine(s, DB, topOf(s)), topOf(s)), true);
+  assert.equal(automatic(planLine(two, DB, topOf(two)), topOf(two)), false, 'two Survivors: one of them is chosen');
+  const draw = cast(one, 'sign', 's1');
+  assert.equal(automatic(planLine(draw, DB, topOf(draw)), topOf(draw)), false, 'drawing cards is for the player to aim');
+});

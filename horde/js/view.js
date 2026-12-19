@@ -341,6 +341,8 @@ export function render(s, db, opts = {}) {
   document.body.classList.toggle('show-spotlight', s.zones.reveal.length + stackCards(s).length > 0);
   // A Survivor's own spell doesn't cover the board: its player may have to choose something there.
   document.body.classList.toggle('spot-aside', !s.zones.reveal.length && stackCards(s).every(id => s.cards[id].owner));
+  // With no card being revealed, what is on the stack is shown by the deck on a wide screen (ui/deck.js).
+  document.body.classList.toggle('spot-deck', !s.zones.reveal.length);
   document.body.classList.toggle('show-attack', s.zones.battlefield.some(id => s.cards[id].attacking));
 
   // Build / reuse elements

@@ -1,6 +1,7 @@
 // Applying actions: offline straight to the reducer (with an undo stack), online through the room server.
 import { reduce } from '../game.js';
 import { validAction } from '../actions.js';
+import { stampLog } from '../stamp.js';
 import { db } from '../scryfall.js';
 import { choices, entersTapped, entersTappedWhen, lore, settleBoard } from '../rules.js';
 import { toast } from './fx.js';
@@ -53,6 +54,7 @@ function apply(a, undoable) {
   if (!store.state) return Promise.resolve({ before: null, after: null });
   if (store.online) {
     const nonce = `${store.online.me.id}:${++nonceN}`;
+    if (store.ahead) return runAhead(a, undoable, nonce);
     return new Promise(res => { pending.set(nonce, res); store.net.send({ t: 'act', a, checkpoint: undoable, nonce }); });
   }
   // A room server would reject this action: flag it here, so it shows up when testing solo too.
@@ -63,6 +65,16 @@ function apply(a, undoable) {
   try { localStorage.setItem(SAVE, JSON.stringify(store.state)); } catch {}
   renderAll(prev);
   return Promise.resolve({ before: prev, after: store.state });
+}
+// "Finish now" in a room (stack.js): what comes next is worked out here without waiting for the server each time, which could take a
+// minute for a long chain. Everything is still sent, and the server's state takes over once it has caught up (room.js: catchUp).
+function runAhead(a, undoable, nonce) {
+  const before = store.state;
+  pending.set(nonce, () => {});
+  store.net.send({ t: 'act', a, checkpoint: undoable, nonce });
+  store.state = stampLog(reduce(before, a), store.online.me.name);
+  renderAll(before);
+  return Promise.resolve({ before, after: store.state });
 }
 export const step = a => dispatch(a, false);
 // After this player's action: cards that entered get the +1/+1 counters their text gives them, and creatures

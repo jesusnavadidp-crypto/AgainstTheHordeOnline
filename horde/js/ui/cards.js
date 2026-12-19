@@ -9,6 +9,7 @@ import { enterMain } from './turn.js';
 import { openMenu } from './menu.js';
 import { openCardMenu, playItems } from './cardmenu.js';
 import { attackClicks, blockClick, chooseBlocker } from './blocking.js';
+import { pickClick } from './deck.js';
 import { survivorCanAttack } from '../rules.js';
 import { clickAction, toTurn } from './clickrules.js';
 import { attachable } from './droprules.js';
@@ -94,7 +95,7 @@ export function cardMainAction(card, x, y) {
   if (!card.isConnected || store.busy || !store.state) return;
   const sel = selIds(card._ids), id = sel[0], c = store.state.cards[id];
   if (!c) return;
-  if (blockClick(card._ids)) return;
+  if (pickClick(card._ids) || blockClick(card._ids)) return;
   switch (clickAction(zoneOf(store.state, id), c, store.state.phase, { attack: attackClicks(c), blocks: store.state.step === 'blocks' })) {
     case 'tap': dispatch({ t: 'TAP', ids: sel === card._ids ? [id] : sel, v: !c.tapped }); break;
     case 'play': castIds([id]); break;

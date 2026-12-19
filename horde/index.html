@@ -92,6 +92,13 @@
   </div>
 </main>
 
+<!-- The stack, as a deck of cards over the seam between the boards (deck.js). On a phone: the Stack tab. -->
+<section class="stack-deck" id="stack-deck" aria-label="The stack">
+  <div class="dk-say" id="dk-say"></div>
+  <div class="dk-cards" id="dk-cards"><div class="dk-tools"><button class="chip" id="dk-more" aria-expanded="false"></button><button class="chip" id="dk-peek" title="Hold to see the table under it">Peek</button><span class="dk-info" id="dk-info"></span></div></div>
+</section>
+<svg class="dk-arrows" id="dk-arrows" aria-hidden="true"></svg>
+
 <!-- Survivor boards: yours, or another player's (tabs) -->
 <section class="dock" id="dock">
   <div class="dock-head">
@@ -149,7 +156,7 @@
     <button class="sp-btn" id="sp-close" title="Close (Esc)">✕</button>
   </div>
   <section class="sp-tab" data-tab="todo">
-    <label class="toggle td-auto"><input type="checkbox" id="td-auto" checked> Resolve by itself what needs no choice</label>
+    <label class="toggle td-auto"><input type="checkbox" id="td-auto"> Resolve by itself what needs no choice</label>
     <div class="td-top"><p class="td-sub" id="td-sub"></p><button class="td-link" id="td-skipall" hidden>Skip all</button></div>
     <div class="td-list" id="td-list"></div>
   </section>
@@ -167,6 +174,8 @@
         <div class="kw-seg two" role="radiogroup" aria-label="The Horde's cards" data-pref="horde"><button type="button" role="radio" data-v="1">On</button><button type="button" role="radio" data-v="0">Off</button></div></div>
       <div class="kw-row"><span class="kw-name">My cards</span>
         <div class="kw-seg two" role="radiogroup" aria-label="My cards" data-pref="mine"><button type="button" role="radio" data-v="1">On</button><button type="button" role="radio" data-v="0">Off</button></div></div>
+      <div class="kw-row"><span class="kw-name" title="What needs no choice, one after another">The stack resolves by itself</span>
+        <div class="kw-seg two" role="radiogroup" aria-label="The stack resolves by itself" data-opt="auto"><button type="button" role="radio" data-v="1">On</button><button type="button" role="radio" data-v="0">Off</button></div></div>
       <div class="kw-row"><span class="kw-name" title="Twice that many, those tokens plus…">Cards that add tokens</span>
         <div class="kw-seg two" role="radiogroup" aria-label="Cards that add tokens" data-opt="replace"><button type="button" role="radio" data-v="1">On</button><button type="button" role="radio" data-v="0">Off</button></div></div>
     </div>
@@ -185,7 +194,7 @@
       <p><kbd>N</kbd><span>Draw a card (your deck)</span></p>
       <p><kbd>U</kbd><span>Untap all your permanents</span></p>
       <p><kbd>S</kbd><span>Shuffle your library (over a battlefield card: sacrifice it)</span></p>
-      <p><kbd>J</kbd><span>The stack: abilities and spells waiting to resolve</span></p>
+      <p><kbd>J</kbd><span>The stack: spread out what waits, or put it back together</span></p>
       <p><kbd>K</kbd><span>Tokens panel</span> </p>
       <p><kbd>L</kbd><span>Game log</span></p>
       <p><kbd>?</kbd><span>This list</span></p>

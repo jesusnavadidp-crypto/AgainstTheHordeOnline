@@ -30,7 +30,9 @@ Last in, first out: what a resolving ability sets off goes on top and resolves b
 | The next action | `effects/resolve.js`: `nextStep` |
 | Who could respond | `horde/js/respond.js` (pure): `responses`, `mustPass` |
 | Resolving on the page, by itself or by hand | `horde/js/ui/stack.js` |
-| The Stack tab | `horde/js/ui/todo.js`, its rules in `todorules.js` |
+| How long each one stays, and the summary after All | `horde/js/ui/runrules.js` (pure) |
+| The deck on the table, its targets and order | `horde/js/ui/deck.js` |
+| What the next one does, with its buttons (beside the deck; on phones, the Stack tab) | `horde/js/ui/todo.js`, rules for both in `todorules.js` |
 
 ## Decisions
 
@@ -43,9 +45,11 @@ Last in, first out: what a resolving ability sets off goes on top and resolves b
 The owner's answers (2026-12-15):
 
 1. **Passing priority.** Everyone passes, but only those who could do something are asked: a player who holds an instant or a flash card, or has an activated ability, that their untapped mana can pay for. If nobody can, it resolves by itself. Only the Horde's things wait: the Survivors don't respond to each other. A player can pass once, or for the rest of the turn. The check doesn't look at colors, so it may ask for nothing, but never skips someone for their colors.
-2. **Auto-resolve.** A switch in the Stack tab, on by default: what needs no choice resolves one after another, about half a second apart. A long run goes faster, and after 200 in a row it stops and asks.
-3. **The order of your own triggers.** The table picks one (what happened first resolves first); drag to change it, or use the arrow keys on the handle.
-4. **Replacement effects** apply by themselves, with a log line. Only a "may" goes on the stack, for the player to decide. A switch in the Abilities tab turns them off.
+2. **Resolving many** (changed 2026-12-18). Resolve does the next one, All goes on until one needs a choice. 0.7 seconds each; a long run gets faster, down to half of that, and copies of the same trigger in a row go by quickly. While All runs the buttons are Finish now (the rest at once, only the end result is drawn) and Stop. All is one undo step. After 200 in a row it stops and asks. A switch in the Abilities tab (off by default) does the same without pressing anything.
+   "Target player loses 1 life" with only one opponent needs no choice; anything good for its target still asks.
+3. **The order of your own triggers.** The table picks one (what happened first resolves first); open the deck and drag, or click a card to put it first.
+4. **Where it shows** (2026-12-18). In the middle of the table, as one deck seen from the side, the next one in front and the only one that glows, right of the Survivors' life so that stays in sight. Every trigger is its own card, new ones go in front. Phones have no room for it and keep the Stack tab.
+5. **Replacement effects** apply by themselves, with a log line. Only a "may" goes on the stack, for the player to decide. A switch in the Abilities tab turns them off.
 
 ## Shape
 
@@ -77,6 +81,8 @@ s.delayed = [];                               // "at the beginning of the next e
 In a room, only a seat's player may resolve, skip or order that seat's items. Once they leave, anyone may.
 
 One player's tab resolves what goes by itself: the owner's, or the first player's for the Horde. The others step in after a pause if it doesn't. Sending a step twice is harmless.
+
+Finish now doesn't wait for the server after each step, which could take a minute for a long run: the page works ahead and sends everything (`runAhead` in `dispatch.js`), keeps what the server has confirmed apart (`store.ahead.base`), and switches to it once all has come back (`catchUp` in `room.js`). So the server's order always wins, also when somebody else does something meanwhile.
 
 ## Delayed and "when you do" triggers
 
