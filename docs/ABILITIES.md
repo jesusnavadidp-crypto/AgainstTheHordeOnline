@@ -142,7 +142,7 @@ Read from a card's text by `cardtext.js` and worked out on the table by `rules.j
 
 ## Triggered abilities and spells
 
-When something happens that a card reacts to ("When this creature enters…", "Whenever this attacks…", a spell resolving), the table puts it on the stack, shown in the side panel's **Stack** tab: the card, its text, and **Resolve** for the part it understands. The top one resolves first, by itself if there is nothing to choose. The player can change the numbers, or skip it. What it can't read for sure it only shows, as a reminder. How the stack works: `STACK.md`.
+When something happens that a card reacts to ("When this creature enters…", "Whenever this attacks…", a spell resolving), the table puts it on the stack, shown as a deck in the middle of the table (on a phone, the side panel's **Stack** tab): the card, its text, and **Resolve** for the part it understands. The top one resolves first; **All** goes on until one needs a choice. The player can change the numbers, or skip it. What it can't read for sure it only shows, as a reminder. How the stack works: `STACK.md`.
 
 | Layer | File | What it does |
 | --- | --- | --- |
@@ -151,7 +151,7 @@ When something happens that a card reacts to ("When this creature enters…", "W
 | State | `stack.js` (pure), `game.js`: `STACK_*`, `DELAY`, `PUMP`, `CREATE` | The stack, shared by everyone in the room; "until end of turn" bonuses |
 | Replacements | `horde/js/replace.js` (pure) | Cards that change what tokens an action makes, before it happens |
 | Resolving | `horde/js/ui/stack.js` | The top one's next step, by itself or by hand |
-| Panel | `horde/js/ui/todo.js` | The Stack tab |
+| Showing it | `horde/js/ui/deck.js`, `todo.js` | The deck on the table; what the next one does, and the Stack tab on phones |
 
 The player whose action caused it (the one client that settles it, see `settle` in `dispatch.js`) works out the triggers and sends them, so a room gets each once, in the same undo step as the action.
 

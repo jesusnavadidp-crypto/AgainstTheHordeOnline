@@ -1,11 +1,10 @@
-// The Stack tab: who may do what, how it is drawn, and when it opens by itself.
+// The stack on the page: who may do what with it, and how it is drawn.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrived, badgeText, emptied, groupPool, mayAct, pruneChoices, resolvable, shouldAutoOpen, stackGroups, togglePick } from '../horde/js/ui/todorules.js';
+import { badgeText, causeText, deckPlaces, groupPool, mayAct, placeAt, pruneChoices, reorderTo, resolvable, stackGroups, togglePick } from '../horde/js/ui/todorules.js';
 
 const item = (id, extra = {}) => ({ id, kind: 'trigger', ref: 'x', name: 'X', when: 'enters', i: 0, b: 1, at: 0, srcs: [1], ...extra });
 const st = (stack, extra = {}) => ({ stack, nextStack: Math.max(1, ...stack.map(x => x.id + 1)), phase: 'main', zones: { reveal: [] }, ...extra });
-const closed = { open: false, tab: 'tokens', by: null, pinned: false };
 
 test('who may resolve it: anyone the Horde\'s, its player their own, anyone what someone who left has there', () => {
   const may = x => ['ann', 'bob'].map(me => mayAct(x, me, ['ann', 'bob']));
@@ -26,34 +25,14 @@ test('what was chosen is kept until it leaves the stack', () => {
   assert.deepEqual(pruneChoices(c, []), {});
 });
 
-test('what just arrived: an undo bringing one back isn\'t news', () => {
-  const ids = (a, b) => arrived(a, b).map(x => x.id);
-  assert.deepEqual(ids(st([item(1)]), st([item(1), item(2)])), [2]);
-  assert.deepEqual(ids(st([], { nextStack: 3 }), st([item(2)])), []);
-  assert.deepEqual(ids(null, st([item(1)])), [], 'joining a room');
-});
-
 test('nothing resolves while the Horde reveals: its upkeep comes before, what it cast after', () => {
   const at = (phase, reveal = [], lastCast = []) => resolvable(st([item(1)], { phase, zones: { reveal }, lastCast }));
   assert.deepEqual([at('main'), at('horde'), at('horde', [5]), at('horde', [], [5]), at('resolve', [], [5])], [true, true, false, false, true]);
   assert.equal(resolvable(st([])), false);
 });
 
-test('the tab opens for what needs the player, unless another tab is pinned or in use, or it has to wait', () => {
-  const s = st([item(1)]), go = (panel, n = s) => shouldAutoOpen(n, panel);
-  assert.equal(go(closed), true);
-  assert.equal(go({ open: true, tab: 'tokens', pinned: false, using: false }), true);
-  assert.equal(go({ open: true, tab: 'log', pinned: false, using: true }), false);
-  assert.equal(go({ open: true, tab: 'tokens', pinned: true, using: false }), false);
-  assert.equal(go({ open: true, tab: 'todo', pinned: false, using: false }), false, 'already showing it');
-  assert.equal(go(closed, { ...s, phase: 'horde', lastCast: [1] }), false);
-});
-
-test('the badge and the moment the list empties', () => {
+test('the badge', () => {
   assert.deepEqual([0, 1, 12, 150].map(badgeText), ['', '1', '12', '99+']);
-  assert.equal(emptied(2, 0), true);
-  assert.equal(emptied(0, 0), false);
-  assert.equal(emptied(2, 1), false);
 });
 
 test('choosing cards: identical ones are one pile; each click takes one more, then none', () => {
@@ -65,4 +44,31 @@ test('choosing cards: identical ones are one pile; each click takes one more, th
   assert.deepEqual(togglePick([1], [3], 1), [3]);                // one to choose: the new one replaces it
   assert.deepEqual(togglePick([1, 3], [4], 2), [3, 4]);
   assert.deepEqual(togglePick([], [4], 0), []);
+});
+
+test('the deck: the others peek out behind the front card, or lie in a row beside it that always fits', () => {
+  const shut = deckPlaces(20, 150, 600, false), open = deckPlaces(20, 150, 900, true);
+  assert.equal(shut[0], 0);
+  assert.ok(shut.at(-1) <= 200 && shut.every((x, i) => !i || x > shut[i - 1]), 'from left to right');
+  assert.ok(open[1] >= 150 && open.at(-1) <= 750, 'the front one is clear, the last one whole');
+  assert.deepEqual(deckPlaces(3, 150, 900, true), [0, 164, 324], 'room enough: side by side');
+  assert.deepEqual(deckPlaces(1, 150, 900, true), [0]);
+});
+test('which card of the open row the mouse is on: the part of it that shows', () => {
+  const at = [0, 164, 184, 204];
+  assert.deepEqual([10, 155, 170, 190, 300, 400, -5].map(x => placeAt(x, at, 150)), [0, -1, 1, 2, 3, -1, -1]);
+});
+test('a waiting one takes another\'s place only among its own', () => {
+  const s = [item(1, { b: 1 }), item(2), item(3), item(4)].map((x, i) => (i ? { ...x, b: 2 } : x)), key = x => `${x.b}|${x.owner || ''}`;
+  assert.deepEqual(reorderTo(s, 2, 4, key), [3, 4, 2]);             // from the bottom up: 2 is now the top
+  assert.deepEqual(reorderTo(s, 4, 3, key), [2, 4, 3]);
+  assert.equal(reorderTo(s, 1, 4, key), null, 'set off at another time');
+  assert.equal(reorderTo([s[1], { ...s[3], at: 1 }], 2, 4, key), null, 'that one has started');
+  assert.equal(reorderTo(s, 2, 2, key), null);
+});
+test('what set it off', () => {
+  assert.equal(causeText('Enters', []), 'Enters');
+  assert.equal(causeText('Enters', ['Grave Titan']), 'Enters: Grave Titan');
+  assert.equal(causeText('Dies', ['Bear', undefined, 'Elf']), 'Dies: Bear and 2 more');
+  assert.equal(causeText('Dies', [undefined]), 'Dies', 'gone, so it has no name');
 });

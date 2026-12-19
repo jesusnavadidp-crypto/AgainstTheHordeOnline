@@ -46,7 +46,7 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
   - One dialog for all of them: two groups (found / the rest), a click moves a card to the other one, and each group has its own destination (top, bottom, bottom in random order, hand, play, graveyard, exile). Nothing is shuffled unless "random order" is picked. One undo step (`DIG`).
   - Cascade and discover skip a Horde library's tokens: a token can't be cast. "Reveal until" counts them.
   - In a room only the player who opened it sees the dialog; the others read the result in the log, which never names hidden cards (scry, surveil).
-- **Stack tab (triggers and spells).** When a card's text reacts to something that just happened (it enters, attacks, dies, an upkeep…), or a spell is cast, it goes on the stack in the rulebook's order, shown in the side panel's Stack tab (J): the top one in full, with Resolve for the part the table understands and numbers you can change, or Skip; the others under it. What needs no choice resolves by itself, half a second apart (a switch, on by default). The Horde's wait for each Survivor who could respond. Your own, put on together, can be dragged into another order. The tab opens by itself when the top one needs you, never over a tab you're using; phones keep the badge. The turn goes on when the stack is empty. What isn't certain (a condition, "may") says "Check the card". Each player can turn off the Horde's triggers or their own (Abilities tab). How it works: `docs/STACK.md`; how it reads cards: `docs/ABILITIES.md`. (It replaced the To do tab of waves 7 to 9.)
+- **The stack (triggers and spells).** Since 2026-12-18 it's a deck in the middle of the table, and nothing resolves by itself unless the switch is on (`docs/STACK.md`, Decisions 2 and 4); what follows describes the tab phones still have. When a card's text reacts to something that just happened (it enters, attacks, dies, an upkeep…), or a spell is cast, it goes on the stack in the rulebook's order, shown in the side panel's Stack tab (J): the top one in full, with Resolve for the part the table understands and numbers you can change, or Skip; the others under it. The Horde's wait for each Survivor who could respond. Your own, put on together, can be dragged into another order. Phones show a badge. The turn goes on when the stack is empty. What isn't certain (a condition, "may") says "Check the card". Each player can turn off the Horde's triggers or their own (Abilities tab). How it works: `docs/STACK.md`; how it reads cards: `docs/ABILITIES.md`. (It replaced the To do tab of waves 7 to 9.)
 - **Playing a card puts it in its own lane** (creatures, lands, other), wherever on your board it's dropped; after that, drag it to any lane.
 - **Your hand.** The big card is picked from the pointer's position over the cards' resting places (`ui/handrules.js`, tested), not `:hover`, so the next card is always the next one.
 - **Card images are stored per browser.** "Download all card images" fills the browser's cache on that computer only. Each player who plays from their own device presses it on theirs.
@@ -230,6 +230,13 @@ Changes from the first playtest with friends (2026-11-27), grouped into waves. W
 
 - [x] Activated abilities, planeswalkers' included: in the card's menu, on the stack, the table pays what it can (`docs/STACK.md`).
 - [x] Dice: a button for d2 to d20 and coins, shown to everyone; cards that roll, with "the result" and result tables.
+
+## Wave 11: the stack on the table (2026-12-18)
+
+- [x] The stack is a deck of cards in the middle of the table, left to right, one card per trigger, a light glow on the next one only. Open it to look through and reorder. Targets are picked on the table, with an arrow.
+- [x] Resolve, All (0.7 s each, stops when one needs you), and while it runs Finish now and Stop. Resolving by itself is off by default.
+- [x] Finish now is as quick in a room as offline: 100 triggers in about 0.1 s with 120 ms of lag.
+- [x] "Target player loses 1 life" doesn't ask when there's one opponent.
 
 ## Noticed, not yet planned
 

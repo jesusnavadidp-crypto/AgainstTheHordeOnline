@@ -12,6 +12,7 @@ export const store = {
   viewSeat: null,             // whose Survivor board the dock shows
   net: null,
   online: null,
+  ahead: null,                // "Finish now" in a room, ahead of the server: { base: what it has confirmed, on } (see room.js)
   createWith: null,           // state to open a new room with, once connected
   lastActAt: 0,               // when the last action arrived (to tell a stalled Horde turn from a running one)
   counting: null,             // the Horde's strikes being counted down: { base state, life, poison, done } (see fx.js)

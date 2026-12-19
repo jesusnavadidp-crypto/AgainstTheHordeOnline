@@ -44,7 +44,16 @@ export const combatHits = () => computeCombat(store.state, db);
 let stallTimer = 0;
 export function hordeStalled() { return store.state?.phase === 'horde' && !store.state.stack.length && !store.busy && Date.now() - store.lastActAt > 4000; }
 let refitRaf = 0, settling = false;
+// While many things happen at once ("Finish now"), nothing is drawn: then the end result, as one change.
+let hushed = null;
+export function hush(on) {
+  if (on) { hushed ||= {}; return; }
+  const h = hushed;
+  hushed = null;
+  if (h && store.state) renderAll('prev' in h ? h.prev : store.state);
+}
 export function renderAll(prev) {
+  if (hushed) { if (!('prev' in hushed)) hushed.prev = prev; return; }
   const s = store.state;
   // Classes and boxes that change the layout come first, so card sizes are fitted to the final space.
   document.body.className = document.body.className.replace(/\bphase-\S+/g, '').trim();

@@ -8,7 +8,7 @@ import { $ } from './dom.js';
 import { store } from './store.js';
 import { beginWith, showSetup } from './setup.js';
 import { dispatch, dropRun } from './dispatch.js';
-import { renderAll } from './render.js';
+import { hush, renderAll } from './render.js';
 import { banner, strikeAnimation, survivorStrike, toast } from './fx.js';
 import { madeTokenRefs, openTokens } from './panels.js';
 import { closeAutoPanel } from './sidepanel.js';
@@ -22,13 +22,31 @@ export const pending = new Map();
 let inbox = Promise.resolve();
 let resync = false;         // a gap in seq: ignore updates until the fresh `joined`
 // Settle every in-flight action as "lost" so awaiting code (the Horde turn) stops instead of hanging.
-function dropPending() { for (const res of pending.values()) res({ before: null, after: null }); pending.clear(); }
+function dropPending() { store.ahead = null; for (const res of pending.values()) res({ before: null, after: null }); pending.clear(); }
+
+/** From now on this page runs ahead of the server (dispatch.js: runAhead). `base`: what the server has confirmed so far. */
+export function startAhead() { if (store.online) store.ahead ||= { base: store.state, on: true }; }
+export function endAhead() { if (store.ahead) { store.ahead.on = false; catchUp(); } }
+// All that was sent has come back: the server's state is the one that counts (another player may have done something in between).
+function catchUp() {
+  if (!store.ahead || store.ahead.on || pending.size) return;
+  const prev = store.state;
+  store.state = store.ahead.base;
+  store.ahead = null;
+  renderAll(prev);
+}
+// A long run by another player: only its end result is drawn, not every step as it comes in.
+let waiting = 0, skipping = false;
+function skipAhead(a) {
+  if (!skipping && waiting > 8 && a?.t.startsWith('STACK_')) { skipping = true; hush(true); }
+  else if (skipping && !waiting) { skipping = false; hush(false); }
+}
 
 function myName() { return ($('#net-name').value.trim() || 'Survivor').slice(0, 24); }
 function ensureNet() {
   if (store.net) return store.net;
   store.net = connectNet({
-    onMessage: m => { inbox = inbox.then(() => handleNet(m)).catch(err => console.error(err)); },
+    onMessage: m => { waiting++; inbox = inbox.then(() => { waiting--; if (m.t === 'act' && !store.ahead) skipAhead(m.a); return handleNet(m); }).catch(err => console.error(err)).then(() => skipAhead()); },
     onStatus: st => { netStatus = st; if (st !== 'online') dropPending(); renderRoom(); if (st === 'unreachable' && !store.online) setNetMsg('Can\'t reach the room server. Online play needs it running (see README).'); },
   });
   return store.net;
@@ -58,11 +76,18 @@ async function handleNet(m) {
       store.lastActAt = Date.now();
       store.online.seq = m.seq; store.online.canUndo = m.canUndo;
       const mine = pending.has(m.nonce);
-      if (!mine && m.a.t === 'END_COMBAT' && store.state.phase === 'combat') await strikeAnimation(m.a);
-      if (!mine && m.a.t === 'SURVIVOR_ATTACK') { if (store.state.step !== 'blocks') banner('THE SURVIVORS STRIKE'); await survivorStrike(m.a.ids || []); }
+      if (!mine && !store.ahead && m.a.t === 'END_COMBAT' && store.state.phase === 'combat') await strikeAnimation(m.a);
+      if (!mine && !store.ahead && m.a.t === 'SURVIVOR_ATTACK') { if (store.state.step !== 'blocks') banner('THE SURVIVORS STRIKE'); await survivorStrike(m.a.ids || []); }
       const refs = [m.a, ...m.a.acts || []].flatMap(x => [x.t === 'CREATE' && x.ref, ...(x.plus || []).map(y => y.ref)]).filter(ref => ref && !db[ref]);
       if (refs.length) await ensure(refs).catch(() => {});
       if (m.a.t === 'SEAT_DECK') await ensure([...new Set(m.a.entries.map(e => e.ref))]).catch(() => {});
+      if (store.ahead) {
+        const before = store.ahead.base;
+        store.ahead.base = stampLog(reduce(before, m.a), m.by.name);
+        if (mine) { pending.get(m.nonce)({ before, after: store.ahead.base }); pending.delete(m.nonce); }
+        catchUp();
+        break;
+      }
       const prev = store.state;
       store.state = stampLog(reduce(store.state, m.a), m.by.name);
       renderAll(prev);
@@ -73,7 +98,7 @@ async function handleNet(m) {
     case 'state': {
       if (!store.online || resync) break;
       if (m.seq !== store.online.seq + 1) { resync = true; dropPending(); store.net.send({ t: 'join', clientId: clientId(), name: store.online.me.name, room: store.online.room }); break; }
-      store.online.seq = m.seq; store.online.canUndo = m.canUndo;
+      store.online.seq = m.seq; store.online.canUndo = m.canUndo; store.ahead = null;
       if (m.reason === 'reset') { beginWith(await withCards(m.state)); toast(`${m.by?.name || 'Someone'} started a new game.`); }
       else { const prev = store.state; dropRun(); store.state = upgrade(m.state); renderAll(prev); if (m.reason === 'undo') toast(`${m.by?.name || 'Someone'} pressed undo.`); }
       break;
@@ -87,7 +112,7 @@ async function handleNet(m) {
       } else if (m.code === 'room-full') setNetMsg('That room is full.');
       else if (m.code === 'no-undo') toast('Nothing to undo.');
       else if (m.code === 'busy') toast(m.msg);
-      else if (m.code === 'bad-action') { if (pending.has(m.nonce)) { pending.get(m.nonce)({ before: null, after: null }); pending.delete(m.nonce); } else dropPending(); console.warn('server rejected an action:', m.msg); }
+      else if (m.code === 'bad-action') { if (pending.has(m.nonce)) { pending.get(m.nonce)({ before: null, after: null }); pending.delete(m.nonce); catchUp(); } else dropPending(); console.warn('server rejected an action:', m.msg); }
       else if (m.code === 'not-in-room') dropPending();
       else if (m.code === 'outdated') { store.net.close(); store.net = null; store.online = null; dropPending(); renderRoom(); showUpdateBar(); }
       else if (m.code === 'replaced') { store.net.close(); store.net = null; store.online = null; dropPending(); renderRoom(); showSetup(); setNetMsg('This game was opened in another tab.'); }

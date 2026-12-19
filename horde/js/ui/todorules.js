@@ -1,4 +1,4 @@
-// What the Stack tab shows, who may do what with it, and when it opens by itself. Pure, so it is tested (see todo.js, stack.js).
+// What the stack shows, on the table and in its tab, and who may do what with it. Pure, so it is tested (see todo.js, stack.js).
 import { started } from '../stack.js';
 
 /** The saved switches for triggered abilities: the Horde's, and the player's own. Both on unless saved otherwise. */
@@ -23,6 +23,17 @@ export function stackGroups(stack, keyOf) {
   }
   return out;
 }
+/** Moves `id` to the place of `at` among those a player may reorder (`can(item)`: the same key and not started): the STACK_ORDER ids,
+ *  from the bottom up, or null when they can't swap. */
+export function reorderTo(stack, id, at, keyOf) {
+  const x = stack.find(i => i.id === id), key = x && keyOf(x);
+  const own = stack.filter(i => !started(i) && keyOf(i) === key).map(i => i.id);
+  if (!x || id === at || started(x) || !own.includes(at)) return null;
+  const to = own.indexOf(at);
+  own.splice(own.indexOf(id), 1);
+  own.splice(to, 0, id);
+  return own;
+}
 /** What was chosen on the screen, without what has left the stack. */
 export function pruneChoices(choices, stack) {
   const ids = new Set((stack || []).map(x => x.id));
@@ -43,23 +54,6 @@ export function togglePick(chosen, group, need) {
   return need > 0 && free.length ? [...chosen, free[0]].slice(-need) : chosen;
 }
 
-/** What was put on the stack with this change. An id below `prev.nextStack` existed once: an undo brings it back, which isn't news. */
-export function arrived(prev, next) {
-  if (!prev || !next) return [];
-  const had = new Set((prev.stack || []).map(x => x.id)), from = prev.nextStack || 1;
-  return next.stack.filter(x => !had.has(x.id) && x.id >= from);
-}
-/** Should the tab open by itself, now that the top one needs this player (a choice, a pass, the card to check)? `panel`: { open, tab,
- *  pinned, using } of the side panel. Not over another tab that is pinned or being used (the pointer or a text field in it): then only
- *  the badge shows. */
-export function shouldAutoOpen(next, panel) {
-  if (!resolvable(next)) return false;
-  return !panel.open || (panel.tab !== 'todo' && !panel.pinned && !panel.using);
-}
-
-/** The last line just went. */
-export const emptied = (before, after) => before > 0 && after === 0;
-
 /** The badge text: nothing at 0. */
 export const badgeText = n => (n > 0 ? (n > 99 ? '99+' : String(n)) : '');
 
@@ -79,4 +73,24 @@ export const toggleMode = (chosen, k, max) => (chosen.includes(k) ? chosen.filte
 export function modeText({ min, max }, n) {
   const w = ['none', 'one', 'two', 'three', 'four', 'five'], what = min === max ? w[max] || max : !min ? `up to ${w[max] || max}` : max === 2 ? 'one or both' : `${w[min]} or more`;
   return `Choose ${what}${max > 1 && n ? `: ${n} chosen` : ''}`;
+}
+
+/* The deck on the table (deck.js). */
+/** Where the left edge of each of `n` cards goes, the front one first. Closed: the others' edges peek out to its right, closer together
+ *  the more there are. Open: in a row beside it, overlapped when `room` is short. `w`: a card's width. */
+export function deckPlaces(n, w, room, open) {
+  const last = Math.max(0, room - w), edge = Math.min(14, Math.min(200, last) / Math.max(1, n - 1)), x0 = w + 14;
+  const gap = n > 2 ? Math.max(0, Math.min(w + 10, (last - x0) / (n - 2))) : 0;
+  return Array.from({ length: n }, (_, i) => (!i ? 0 : open ? x0 + (i - 1) * gap : i * edge));
+}
+/** Which card is at `x` in the open row, by the part of it that shows: -1 for none. */
+export function placeAt(x, places, w) {
+  if (x < 0 || x > places.at(-1) + w) return -1;
+  const i = places.findLastIndex(p => p <= x);
+  return i === 0 && x > w ? -1 : i;
+}
+/** What set one off: "Enters: Grave Titan", "Dies: Bear and 2 more". A card that is gone has no name left. */
+export function causeText(when, names) {
+  const known = names.filter(Boolean);
+  return known.length ? `${when}: ${known[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ''}` : when;
 }
